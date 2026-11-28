@@ -78,6 +78,7 @@ export type Alert =
   | { kind: 'hold'; pause: PauseKind; reason: string; cause?: HoldCause; provider?: string }
 /** 世界日志一行的种类：出发与到达、模型请求台账，其余是世界里发生的事 */
 export type EventKind = 'world' | 'movement' | 'model'
+export type PublicEventKind = 'world' | 'culture' | 'relationship' | 'economy'
 /** 日志说的是谁：编号与当时的名字 */
 export interface EventActor {
   id: string
@@ -392,9 +393,26 @@ export interface RelationshipView {
   affinity: number
   trust: number
   fear: number
+  delta?: RelationshipDeltaView
+}
+
+export interface RelationshipDeltaView {
+  at: number
+  affinity: number
+  trust: number
+  fear: number
 }
 
 export interface EmotionView {
+  valence: number
+  stress: number
+  grief: number
+  reason?: string
+  at?: number
+  delta?: EmotionDeltaView
+}
+
+export interface EmotionDeltaView {
   valence: number
   stress: number
   grief: number
@@ -414,7 +432,13 @@ export interface CultureNormView {
 
 export interface CultureView {
   norms: CultureNormView[]
-  stories?: string[]
+  stories?: CultureStoryView[]
+}
+
+export interface CultureStoryView {
+  text: string
+  at: number
+  actors?: string[]
 }
 
 export interface WalletView {
@@ -445,7 +469,12 @@ export interface OwnedPropView {
   id: string
   name: string
   locale: string
+  quantity: number
+  source: OwnedPropSource
+  tradable: boolean
 }
+
+export type OwnedPropSource = 'claim' | 'gift' | 'inheritance' | 'purchase' | 'unknown'
 
 export interface PendingGoalAdjustmentView {
   reason: string
@@ -1238,6 +1267,7 @@ export type ServerMsg =
       clock: string
       text: string
       kind: EventKind
+      event_kind?: PublicEventKind
       actor?: EventActor
       alert?: Alert
       speech?: EventSpeech

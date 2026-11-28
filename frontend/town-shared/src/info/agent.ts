@@ -6,10 +6,15 @@ import {
   gatherSkillLabels,
   goalStatusLabels,
   interactionStatusLabels,
+  labelOrUnknown,
+  loanStatusLabels,
   memoryKindLabels,
   memorySourceLabels,
   memoryStatusLabels,
+  ownedPropSourceLabels,
+  ownedPropTradeLabels,
   toolKindLabels,
+  emotionStateLabel,
 } from '../labels'
 
 type Goal = ResidentDetailView['goals'][number]
@@ -108,6 +113,102 @@ function section<T>(title: string, items: T[], empty: string, row: (item: T) => 
   return nodes
 }
 
+type OwnedProp = NonNullable<ResidentDetailView['owned_props']>[number]
+type CultureStory = NonNullable<NonNullable<ResidentDetailView['culture']>['stories']>[number]
+
+function fold(
+  title: string,
+  key: string,
+  body: Node[],
+  openSections: Set<string>
+): HTMLDetailsElement {
+  const details = document.createElement('details')
+  details.className = 'agent-fold'
+  details.open = openSections.has(key)
+  details.append(text('summary', title), ...body)
+  details.addEventListener('toggle', () => {
+    if (details.open) openSections.add(key)
+    else openSections.delete(key)
+  })
+  return details
+}
+
+function deltaText(value: number): string {
+  if (Math.abs(value) < 0.05) return ''
+  return `${value > 0 ? '↑' : '↓'} ${value > 0 ? '+' : ''}${value.toFixed(1)}`
+}
+
+function assetRow(prop: OwnedProp): HTMLElement {
+  const row = text('div', '', 'agent-asset')
+  const name = text('strong', prop.name, 'agent-asset-name')
+  name.title = prop.name
+  row.append(
+    name,
+    text('span', ` ×${prop.quantity}`, 'agent-asset-meta'),
+    text(
+      'span',
+      ` · ${labelOrUnknown(ownedPropSourceLabels, prop.source)} · ${
+        prop.tradable ? ownedPropTradeLabels.yes : ownedPropTradeLabels.no
+      } · ${prop.locale}`,
+      'agent-asset-meta'
+    )
+  )
+  return row
+}
+
+function assetSection(props: OwnedProp[], openSections: Set<string>): HTMLElement {
+  const body: Node[] = []
+  if (!props.length) body.push(text('p', '暂无持有资产', 'dim'))
+  else {
+    const visible = props.slice(0, 5)
+    body.push(...visible.map(assetRow))
+    if (props.length > 5) {
+      const rest = text('div')
+      rest.hidden = true
+      rest.append(...props.slice(5).map(assetRow))
+      const more = text('button', `展开全部（${props.length - 5}）`, 'agent-more')
+      more.type = 'button'
+      more.addEventListener('click', () => {
+        rest.hidden = !rest.hidden
+        more.textContent = rest.hidden ? `展开全部（${props.length - 5}）` : '收起'
+      })
+      body.push(rest, more)
+    }
+  }
+  return fold(`持有资产（${props.length}）`, 'assets', body, openSections)
+}
+
+function storyRow(story: CultureStory): HTMLElement {
+  const row = text('div', '', 'agent-story')
+  const body = text('p', story.text, 'agent-story-text')
+  row.append(
+    text(
+      'p',
+      `${clock(story.at)}${story.actors?.length ? ` · ${story.actors.join('、')}` : ''}`,
+      'agent-story-meta'
+    ),
+    body
+  )
+  if (story.text.length > 72) {
+    body.classList.add('clamp')
+    const more = text('button', '展开', 'agent-more')
+    more.type = 'button'
+    more.addEventListener('click', () => {
+      body.classList.toggle('clamp')
+      more.textContent = body.classList.contains('clamp') ? '展开' : '收起'
+    })
+    row.append(more)
+  }
+  return row
+}
+
+function cultureStories(stories: CultureStory[] | undefined): HTMLElement[] {
+  const nodes: HTMLElement[] = [text('h4', '小镇故事')]
+  if (!stories?.length) nodes.push(text('p', '还没有故事', 'dim'))
+  else nodes.push(...stories.slice(0, 5).map(storyRow))
+  return nodes
+}
+
 function goalRow(goal: Goal) {
   const row = text('article', '', 'agent-goal')
   row.dataset.goalId = goal.id
@@ -184,6 +285,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
   box.classList.add('resident-agent')
   const head = text('div')
   const lists = text('div')
+  const openSections = new Set<string>()
   /** 上次画的状态和原因；空串是还没画过这个人 */
   let drawn = ''
   function clear() {
@@ -261,22 +363,39 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     if (view.relationships?.length)
       fragment.append(
         text('h4', '关系'),
-        ...view.relationships.map((rel) =>
-          text(
+        ...view.relationships.map((rel) => {
+          const delta = rel.delta
+          const changed = delta
+            ? [deltaText(delta.affinity), deltaText(delta.trust), deltaText(delta.fear)]
+                .filter(Boolean)
+                .join(' ')
+            : ''
+          return text(
             'p',
-            `${rel.name} · 好感 ${rel.affinity.toFixed(0)} · 信任 ${rel.trust.toFixed(0)} · 畏惧 ${rel.fear.toFixed(0)}`,
+            `${rel.name} · 好感 ${rel.affinity.toFixed(0)} · 信任 ${rel.trust.toFixed(0)} · 畏惧 ${rel.fear.toFixed(0)}${changed ? ` · ${changed}` : ''}`,
             'dim'
           )
-        )
+        })
       )
-    if (view.emotions)
+    if (view.emotions) {
+      const e = view.emotions
+      const delta = e.delta
+        ? [deltaText(e.delta.valence), deltaText(e.delta.stress), deltaText(e.delta.grief)]
+            .filter(Boolean)
+            .join(' ')
+        : ''
       fragment.append(
         text(
           'p',
-          `情绪 · 心情 ${view.emotions.valence.toFixed(0)} · 压力 ${view.emotions.stress.toFixed(0)} · 悲伤 ${view.emotions.grief.toFixed(0)}`,
+          `情绪 · ${emotionStateLabel(e.valence)} · 心情 ${e.valence.toFixed(0)} · 压力 ${e.stress.toFixed(0)} · 悲伤 ${e.grief.toFixed(0)}${delta ? ` · ${delta}` : ''}`,
           'dim'
         )
       )
+      if (e.reason)
+        fragment.append(
+          text('p', `最近：${playerText(e.reason)}${e.at ? ` · ${clock(e.at)}` : ''}`, 'dim')
+        )
+    }
     if (view.conflicts?.length)
       fragment.append(
         text('h4', '过节'),
@@ -288,14 +407,16 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           )
         )
       )
-    if (view.culture?.norms.length)
-      fragment.append(
-        text('h4', '小镇风气'),
-        ...view.culture.norms.map((norm) =>
-          text('p', `${norm.name} · ${norm.weight.toFixed(0)}`, 'dim')
-        ),
-        ...(view.culture.stories ?? []).map((story) => text('p', story, 'dim'))
-      )
+    if (view.culture) {
+      if (view.culture.norms.length)
+        fragment.append(
+          text('h4', '小镇风气'),
+          ...view.culture.norms.map((norm) =>
+            text('p', `${norm.name} · ${norm.weight.toFixed(0)}`, 'dim')
+          )
+        )
+      fragment.append(...cultureStories(view.culture.stories))
+    }
     if (view.wallet)
       fragment.append(
         text(
@@ -318,16 +439,13 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         ...view.loans.map((loan) =>
           text(
             'p',
-            `${loan.id} · 未还 ${loan.outstanding}/${loan.principal} · 到期 D${loan.due_day} · ${loan.status}`,
+            `${loan.id} · 未还 ${loan.outstanding}/${loan.principal} · 到期 D${loan.due_day} · ${labelOrUnknown(loanStatusLabels, loan.status)}`,
             'dim'
           )
         )
       )
-    if (view.owned_props?.length)
-      fragment.append(
-        text('h4', '名下产业'),
-        ...view.owned_props.map((prop) => text('p', `${prop.name} · ${prop.locale}`, 'dim'))
-      )
+    if (view.owned_props || view.wallet)
+      fragment.append(assetSection(view.owned_props ?? [], openSections))
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

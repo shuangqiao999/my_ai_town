@@ -2539,3 +2539,29 @@ svg.zoom-detail .pp {
     padding: 20px;
   }
 }
+
+/* �����¼�����Ļ�����ϵ�������������¼���δ֪���Ͳ����� */
+#event-list .ev-kind,
+#event-list .ev-actor {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--dim);
+  font-size: 11px;
+}
+#event-list .ev-kind {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+#event-list .ev-kind-culture {
+  color: var(--accent);
+}
+#event-list .ev-kind-relationship {
+  color: var(--band-warn, var(--accent));
+}
+#event-list .ev-kind-economy {
+  color: var(--band-safe, var(--accent));
+}
+#event-list .ev-kind-unknown {
+  color: var(--caption);
+}

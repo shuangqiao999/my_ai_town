@@ -8,11 +8,12 @@
 // 列表按天分段，一天只写一次「第 N 天」；对话和想法名字单独一行、正文另起，世界里的事一行小字。
 
 import { triggerLabel } from './display'
-import { type ServerMsg } from './protocol'
+import { type PublicEventKind, type ServerMsg } from './protocol'
 import type { RosterFrame } from './shell/panel'
 import { $, query } from './dom'
 import { iconLabel } from './game/icons'
 import { displayClock, playerText, shortClock } from './format'
+import { publicEventKindLabels, labelOrUnknown } from './labels'
 import { detailsOf, importantEvent, importantLine, type ImportantEvent } from './importantEvents'
 import { installFeedDock } from './shell/feedDock'
 
@@ -36,6 +37,10 @@ interface TownEvent {
   say?: Said
   /** 重要事件：text 已换成平实写法，原文在 important.detail */
   important?: ImportantEvent
+  /** 后端标注的公开事件类别；未知时兜底“其他事件” */
+  eventKind?: PublicEventKind | string
+  /** 公开事件涉及的人；没有就不显示 */
+  actor?: string
 }
 
 export interface EventsHandle {
@@ -135,6 +140,12 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
     const div = el('div', '', 'ev-line')
     if (e.alert) div.classList.add('alert')
     if (e.important) div.classList.add('important')
+    if (e.eventKind) {
+      const kind = e.eventKind in publicEventKindLabels ? (e.eventKind as PublicEventKind) : null
+      div.classList.add(kind ? `ev-kind-${kind}` : 'ev-kind-unknown')
+      div.append(el('span', kind ? publicEventKindLabels[kind] : '其他事件', 'ev-kind'))
+    }
+    if (e.actor) div.append(el('span', e.actor, 'ev-actor'))
     div.append(clock, playerText(e.text))
     if (e.important?.detail) div.append(detailsOf(e.important.detail))
     return div
@@ -218,8 +229,15 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
     maybeScroll()
   }
 
-  function push(text: string, alert: boolean, at?: string, say?: Said) {
-    add({ clock: at, alert, text: withoutClock(text), say })
+  function push(
+    text: string,
+    alert: boolean,
+    at?: string,
+    say?: Said,
+    eventKind?: PublicEventKind | string,
+    actor?: string
+  ) {
+    add({ clock: at, alert, text: withoutClock(text), say, eventKind, actor })
   }
 
   const dock = installFeedDock(dockable)
@@ -326,11 +344,18 @@ export function initEvents(game: boolean, dockable: boolean): EventsHandle {
             ? importantEvent(msg.alert, msg.actor, withoutClock(msg.text))
             : null
         if (important)
-          add({ clock: msg.clock, alert: true, text: importantLine(important), important })
+          add({
+            clock: msg.clock,
+            alert: true,
+            text: importantLine(important),
+            important,
+            eventKind: msg.event_kind,
+            actor: msg.actor?.name,
+          })
         else {
-          // 玩法里的一段话：发言人、座号、场合都在标记里，正文照旧写在一行里给收起时看
+          // 玩法里的一段话：发言人、座号、场合都在标记里，正文照旧写在一行里给收起时用
           const said = msg.speech && msg.actor ? { ...msg.speech, who: msg.actor.name } : undefined
-          push(msg.text, false, msg.clock, said)
+          push(msg.text, false, msg.clock, said, msg.event_kind, msg.actor?.name)
         }
         return true
       }

@@ -8,7 +8,9 @@ import type {
   MemoryKind,
   MemoryStatus,
   NoteStatus,
+  OwnedPropSource,
   PauseKind,
+  PublicEventKind,
   RequestKind,
   RequestStatus,
   TemplateStatus,
@@ -122,4 +124,52 @@ export const interactionStatusLabels: Record<InteractionStatus, string> = {
   cancelled: '已取消',
   expired: '已过期',
   interrupted: '已中断',
+}
+
+export const ownedPropSourceLabels: Record<OwnedPropSource, string> = {
+  claim: '认领',
+  gift: '受赠',
+  inheritance: '继承',
+  purchase: '购买',
+  unknown: '未知',
+}
+
+export const ownedPropTradeLabels = {
+  yes: '可交易',
+  no: '不可交易',
+}
+
+export const publicEventKindLabels: Record<PublicEventKind, string> = {
+  world: '小镇事件',
+  culture: '文化事件',
+  relationship: '关系事件',
+  economy: '经济事件',
+}
+
+export const loanStatusLabels = {
+  active: '履行中',
+  repaid: '已还清',
+  defaulted: '已违约',
+} as const
+
+export const relationshipDirectionLabels = {
+  up: '上升',
+  down: '下降',
+  flat: '持平',
+}
+
+export const emotionStateLabels = {
+  low: '低落',
+  calm: '平静',
+  good: '愉快',
+}
+
+export function labelOrUnknown<T extends string>(map: Record<T, string>, key: T | string): string {
+  return (map as Record<string, string>)[key] ?? '未知'
+}
+
+export function emotionStateLabel(valence: number): string {
+  if (valence <= -10) return emotionStateLabels.low
+  if (valence >= 10) return emotionStateLabels.good
+  return emotionStateLabels.calm
 }
