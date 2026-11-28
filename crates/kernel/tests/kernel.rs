@@ -3,6 +3,7 @@ mod common;
 
 mod agent_actions;
 mod avatar;
+mod bank;
 mod conflicts;
 mod culture;
 mod economy;

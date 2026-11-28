@@ -42,6 +42,24 @@ pub struct Grievance {
     pub last_at: f64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BankAccount {
+    #[serde(default)]
+    pub deposits: i64,
+    #[serde(default)]
+    pub debt: i64,
+    #[serde(default)]
+    pub credit_limit: i64,
+    #[serde(default)]
+    pub credit_score: i64,
+    #[serde(default)]
+    pub last_interest_day: i64,
+}
+
+fn is_empty_bank(bank: &BankAccount) -> bool {
+    bank == &BankAccount::default()
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Actor {
     #[serde(default)]
@@ -97,6 +115,9 @@ pub struct Actor {
     /// 现金余额；旧存档和未开经济时都是 0。
     #[serde(default, skip_serializing_if = "is_zero_money")]
     pub wallet: i64,
+    /// 银行账户；旧存档没有就是没开过户。
+    #[serde(default, skip_serializing_if = "is_empty_bank")]
+    pub bank: BankAccount,
 }
 
 fn is_zero_money(value: &i64) -> bool {
@@ -132,6 +153,7 @@ impl Actor {
             emotions: Default::default(),
             grievances: Default::default(),
             wallet: 0,
+            bank: Default::default(),
         }
     }
 

@@ -36,9 +36,137 @@ impl World {
         Some(protocol::WalletView {
             currency: self.economy_rules.currency.clone(),
             balance: a.wallet,
-            debt: 0,
-            credit_limit: 0,
+            debt: a.bank.debt,
+            credit_limit: self.credit_limit(&a.bank),
         })
+    }
+
+    pub fn bank_view(&self, actor: &str) -> Option<protocol::BankAccountView> {
+        if !self.features.finance {
+            return None;
+        }
+        let bank = &self.actors.get(actor)?.bank;
+        Some(protocol::BankAccountView {
+            deposits: bank.deposits,
+            debt: bank.debt,
+            credit_limit: self.credit_limit(bank),
+            credit_score: bank.credit_score,
+        })
+    }
+
+    fn credit_limit(&self, bank: &crate::actor::BankAccount) -> i64 {
+        if bank.credit_limit > 0 {
+            bank.credit_limit
+        } else {
+            self.economy_rules.bank.credit_limit
+        }
+    }
+
+    pub fn has_bank(&self, actor: &str) -> bool {
+        if !self.features.finance {
+            return false;
+        }
+        let Some(a) = self.actors.get(actor) else {
+            return false;
+        };
+        self.topo.props().iter().any(|p| {
+            p.locale == a.locus.locale
+                && !p.withdrawn
+                && self.sees_prop(actor, &p.id)
+                && p.verbs
+                    .iter()
+                    .filter_map(|v| v.action.as_ref())
+                    .any(|a| a.bank)
+        })
+    }
+
+    pub fn bank_deposit(&mut self, actor: &str, amount: i64) -> Result<()> {
+        ensure!(self.features.finance, KernelError::props("金融开关未开启"));
+        ensure!(amount > 0, KernelError::props("金额必须大于 0"));
+        ensure!(
+            self.actors[actor].wallet >= amount,
+            KernelError::props("现金不足")
+        );
+        self.actor_mut(actor).wallet -= amount;
+        self.actor_mut(actor).bank.deposits += amount;
+        Ok(())
+    }
+
+    pub fn bank_withdraw(&mut self, actor: &str, amount: i64) -> Result<()> {
+        ensure!(self.features.finance, KernelError::props("金融开关未开启"));
+        ensure!(amount > 0, KernelError::props("金额必须大于 0"));
+        ensure!(
+            self.actors[actor].bank.deposits >= amount,
+            KernelError::props("存款不足")
+        );
+        self.actor_mut(actor).bank.deposits -= amount;
+        self.actor_mut(actor).wallet += amount;
+        Ok(())
+    }
+
+    pub fn bank_borrow(&mut self, actor: &str, amount: i64) -> Result<()> {
+        ensure!(self.features.finance, KernelError::props("金融开关未开启"));
+        ensure!(amount > 0, KernelError::props("金额必须大于 0"));
+        let account = &self.actors[actor].bank;
+        let limit = self.credit_limit(account);
+        let room = (limit - account.debt).max(0);
+        ensure!(amount <= room, KernelError::props("超过信用额度"));
+        ensure!(
+            self.economy.treasury >= amount,
+            KernelError::props("银行准备金不足")
+        );
+        self.economy.treasury -= amount;
+        let account = self.actor_mut(actor);
+        account.wallet += amount;
+        account.bank.debt += amount;
+        account.bank.credit_limit = limit;
+        account.bank.credit_score = (account.bank.credit_score - 1).max(0);
+        Ok(())
+    }
+
+    pub fn bank_repay(&mut self, actor: &str, amount: i64) -> Result<()> {
+        ensure!(self.features.finance, KernelError::props("金融开关未开启"));
+        ensure!(amount > 0, KernelError::props("金额必须大于 0"));
+        ensure!(
+            self.actors[actor].wallet >= amount && self.actors[actor].bank.debt >= amount,
+            KernelError::props("现金或欠款不足")
+        );
+        self.actor_mut(actor).wallet -= amount;
+        let account = self.actor_mut(actor);
+        account.bank.debt -= amount;
+        if account.bank.debt == 0 {
+            account.bank.credit_score = (account.bank.credit_score + 2).min(100);
+        }
+        self.economy.treasury += amount;
+        Ok(())
+    }
+
+    pub(crate) fn settle_bank_day(&mut self) {
+        if !self.features.finance {
+            return;
+        }
+        let day = crate::calendar::day_index(self.minutes);
+        for actor in self.actors.values_mut() {
+            if actor.bank.last_interest_day >= day {
+                continue;
+            }
+            actor.bank.last_interest_day = day;
+            let deposit_interest = (actor.bank.deposits as f64
+                * self.economy_rules.bank.deposit_daily_percent
+                / 100.0)
+                .round() as i64;
+            if deposit_interest > 0 && self.economy.treasury >= deposit_interest {
+                self.economy.treasury -= deposit_interest;
+                actor.bank.deposits += deposit_interest;
+            }
+            let loan_interest =
+                (actor.bank.debt as f64 * self.economy_rules.bank.loan_daily_percent / 100.0)
+                    .round() as i64;
+            actor.bank.debt += loan_interest;
+            if actor.bank.debt > 0 {
+                actor.bank.credit_score = (actor.bank.credit_score - 1).max(0);
+            }
+        }
     }
 
     pub fn treasury(&self) -> i64 {

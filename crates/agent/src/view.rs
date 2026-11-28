@@ -388,6 +388,7 @@ impl ResidentRuntime {
             conflicts: world.conflict_views(actor),
             culture: world.culture_view(),
             wallet: world.wallet_view(actor),
+            bank: world.bank_view(actor),
         })
     }
 }

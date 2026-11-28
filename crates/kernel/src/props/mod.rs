@@ -132,6 +132,9 @@ pub struct Action {
     /// 出售价格；开了 economy 才收款。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sell_price: Option<i64>,
+    /// 银行柜台标记；有了它，同一处所才能使用存取借还。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bank: bool,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

@@ -38,6 +38,7 @@ pub enum ToolName {
     RunActions,
     Gather,
     PayMoney,
+    Bank,
     Interact,
     OfferInvitation,
     ReplyInvitation,
@@ -68,6 +69,7 @@ impl ToolName {
             Self::RunActions => "run_actions",
             Self::Gather => "gather",
             Self::PayMoney => "pay_money",
+            Self::Bank => "bank",
             Self::Interact => "interact",
             Self::OfferInvitation => "offer_invitation",
             Self::ReplyInvitation => "reply_invitation",
@@ -93,6 +95,7 @@ impl ToolName {
             Self::RunActions
                 | Self::Gather
                 | Self::PayMoney
+                | Self::Bank
                 | Self::Interact
                 | Self::OfferInvitation
                 | Self::ReplyInvitation
@@ -228,7 +231,7 @@ impl ToolSpec {
     }
 }
 
-pub const TOOLS: [ToolSpec; 17] = [
+pub const TOOLS: [ToolSpec; 18] = [
     ToolSpec {
         name: ToolName::ContextRead,
         description: || {
@@ -320,6 +323,14 @@ pub const TOOLS: [ToolSpec; 17] = [
         },
         parameters: schema::pay_money,
         exec: pay_money,
+    },
+    ToolSpec {
+        name: ToolName::Bank,
+        description: || {
+            "在银行柜台存取、借款或还款；operation 填 deposit、withdraw、borrow、repay，amount 填正整数。".into()
+        },
+        parameters: schema::bank,
+        exec: bank,
     },
     ToolSpec {
         name: ToolName::OfferInvitation,
@@ -474,6 +485,9 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
     if world.features().economy {
         list.push(spec(ToolName::PayMoney).definition());
     }
+    if world.has_bank(actor) {
+        list.push(spec(ToolName::Bank).definition());
+    }
     if let Some(description) = world.game_mode_tool(actor) {
         let mut definition = spec(ToolName::ModeAction).definition();
         definition["function"]["description"] = json!(description);
@@ -491,6 +505,7 @@ pub fn definitions(kind: RequestKind) -> Vec<Value> {
                 && t.name != ToolName::ModeAction
                 && t.name != ToolName::Gather
                 && t.name != ToolName::PayMoney
+                && t.name != ToolName::Bank
         })
         .map(|t| {
             let mut definition = t.definition();
@@ -583,6 +598,12 @@ struct PayArgs {
     amount: i64,
     #[serde(default)]
     memo: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BankArgs {
+    operation: String,
+    amount: i64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1039,6 +1060,30 @@ fn pay_money(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, Tool
         "paid": args.amount,
         "balance": ctx.world.wallet(&actor),
         "memo": args.memo
+    })))
+}
+
+fn bank(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
+    if !ctx.world.features().finance {
+        return Err(ToolError::rejected("金融开关未开启"));
+    }
+    let args = decode::<BankArgs>(&call.arguments)?;
+    let actor = ctx.session.actor_id.clone();
+    if !ctx.world.has_bank(&actor) {
+        return Err(ToolError::rejected("这里没有银行柜台"));
+    }
+    match args.operation.as_str() {
+        "deposit" => ctx.world.bank_deposit(&actor, args.amount)?,
+        "withdraw" => ctx.world.bank_withdraw(&actor, args.amount)?,
+        "borrow" => ctx.world.bank_borrow(&actor, args.amount)?,
+        "repay" => ctx.world.bank_repay(&actor, args.amount)?,
+        other => return Err(ToolError::rejected(format!("未知银行业务 {other}"))),
+    }
+    Ok(ToolOutcome::Complete(json!({
+        "operation": args.operation,
+        "amount": args.amount,
+        "wallet": ctx.world.wallet_view(&actor),
+        "bank": ctx.world.bank_view(&actor)
     })))
 }
 

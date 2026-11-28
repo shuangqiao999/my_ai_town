@@ -290,6 +290,7 @@ export interface ResidentDetailView {
   conflicts?: ConflictView[]
   culture?: CultureView
   wallet?: WalletView
+  bank?: BankAccountView
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -418,6 +419,13 @@ export interface WalletView {
   balance: number
   debt: number
   credit_limit: number
+}
+
+export interface BankAccountView {
+  deposits: number
+  debt: number
+  credit_limit: number
+  credit_score: number
 }
 
 export interface PendingGoalAdjustmentView {

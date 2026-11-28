@@ -184,6 +184,42 @@
         "during": [],
         "completion": "activity",
         "conditions": []
+      },
+      {
+        "id": "bank_deposit",
+        "label": "存款",
+        "duration_minutes": 1,
+        "during": [],
+        "completion": "activity",
+        "conditions": [],
+        "bank": true
+      },
+      {
+        "id": "bank_withdraw",
+        "label": "取款",
+        "duration_minutes": 1,
+        "during": [],
+        "completion": "activity",
+        "conditions": [],
+        "bank": true
+      },
+      {
+        "id": "bank_borrow",
+        "label": "借款",
+        "duration_minutes": 1,
+        "during": [],
+        "completion": "activity",
+        "conditions": [],
+        "bank": true
+      },
+      {
+        "id": "bank_repay",
+        "label": "还款",
+        "duration_minutes": 1,
+        "during": [],
+        "completion": "activity",
+        "conditions": [],
+        "bank": true
       }
     ]
   },

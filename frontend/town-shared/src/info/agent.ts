@@ -303,6 +303,14 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           'dim'
         )
       )
+    if (view.bank)
+      fragment.append(
+        text(
+          'p',
+          `银行 · 存款 ${view.bank.deposits} · 欠款 ${view.bank.debt} · 信用 ${view.bank.credit_score} · 额度 ${view.bank.credit_limit}`,
+          'dim'
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

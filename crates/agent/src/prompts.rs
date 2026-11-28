@@ -212,6 +212,7 @@ pub fn summary_failed(tool: &str, error: &str) -> String {
         "run_actions" => "动作",
         "gather" => "采集",
         "pay_money" => "转钱",
+        "bank" => "银行",
         "offer_invitation" => "发邀请",
         "reply_invitation" => "回应邀请",
         "interact" => "交谈里的操作",

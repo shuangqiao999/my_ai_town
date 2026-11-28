@@ -463,6 +463,15 @@ pub(super) fn pay_money() -> Value {
         &["to", "amount"],
     )
 }
+pub(super) fn bank() -> Value {
+    object(
+        json!({
+            "operation": {"type":"string","enum":["deposit","withdraw","borrow","repay"]},
+            "amount": {"type":"integer","minimum":1}
+        }),
+        &["operation", "amount"],
+    )
+}
 pub(super) fn interact() -> Value {
     interaction_operations(|c| {
         !matches!(

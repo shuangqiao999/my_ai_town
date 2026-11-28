@@ -252,6 +252,16 @@ pub struct ResidentDetailView {
     pub culture: Option<CultureView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallet: Option<WalletView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<BankAccountView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BankAccountView {
+    pub deposits: i64,
+    pub debt: i64,
+    pub credit_limit: i64,
+    pub credit_score: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
