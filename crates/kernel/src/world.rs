@@ -44,6 +44,8 @@ pub struct World {
     pub(crate) economy_rules: protocol::EconomyRules,
     /// 镇公所预算等经济状态；写入存档。
     pub(crate) economy: crate::economy::Economy,
+    /// 贷款契约；旧档没有就是没有借贷。
+    pub(crate) contracts: std::collections::BTreeMap<String, crate::contract::LoanContract>,
     /// 可供性索引（由道具表派生，affordance.rs）
     pub affordances: Affordances,
     /// 道具实例的运行期状态：放置、墓碑、补给（props/state.rs）
@@ -92,6 +94,7 @@ impl World {
             economy: crate::economy::Economy {
                 treasury: protocol::EconomyRules::default().treasury,
             },
+            contracts: Default::default(),
             inventory: Default::default(),
             interactions: Default::default(),
             minutes: start_minutes,

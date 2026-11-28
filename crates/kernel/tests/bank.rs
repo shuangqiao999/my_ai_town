@@ -44,11 +44,13 @@ fn bank_deposit_withdraw_borrow_and_repay() {
     assert_eq!(w.wallet("r1"), Some(45));
     assert_eq!(w.bank_view("r1").unwrap().debt, 30);
     assert_eq!(w.treasury(), 170);
+    assert_eq!(w.loan_contracts("r1")[0].outstanding, 30);
 
     w.bank_repay("r1", 10).unwrap();
     assert_eq!(w.wallet("r1"), Some(35));
     assert_eq!(w.bank_view("r1").unwrap().debt, 20);
     assert_eq!(w.treasury(), 180);
+    assert_eq!(w.loan_contracts("r1")[0].outstanding, 20);
 }
 
 #[test]

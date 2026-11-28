@@ -389,6 +389,7 @@ impl ResidentRuntime {
             culture: world.culture_view(),
             wallet: world.wallet_view(actor),
             bank: world.bank_view(actor),
+            loans: world.loan_contracts(actor),
         })
     }
 }

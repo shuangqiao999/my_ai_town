@@ -254,6 +254,25 @@ pub struct ResidentDetailView {
     pub wallet: Option<WalletView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bank: Option<BankAccountView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loans: Vec<LoanContractView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoanContractView {
+    pub id: String,
+    pub principal: i64,
+    pub outstanding: i64,
+    pub due_day: i64,
+    pub status: LoanContractStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoanContractStatus {
+    Active,
+    Repaid,
+    Defaulted,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

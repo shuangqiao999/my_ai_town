@@ -291,6 +291,7 @@ export interface ResidentDetailView {
   culture?: CultureView
   wallet?: WalletView
   bank?: BankAccountView
+  loans?: LoanContractView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -426,6 +427,16 @@ export interface BankAccountView {
   debt: number
   credit_limit: number
   credit_score: number
+}
+
+export type LoanContractStatus = 'active' | 'repaid' | 'defaulted'
+
+export interface LoanContractView {
+  id: string
+  principal: number
+  outstanding: number
+  due_day: number
+  status: LoanContractStatus
 }
 
 export interface PendingGoalAdjustmentView {

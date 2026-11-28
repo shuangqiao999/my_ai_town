@@ -97,12 +97,12 @@ pub use resident::{
     ActionReflectionView, ActionResultView, AgentLimitRanges, AgentLimits, AgentState, AgentUsage,
     AgentWaitView, BankAccountView, CalibrationRecordView, ConflictView, ConsolidatedLessonView,
     ConsolidationRecordView, CultureNormView, CultureView, EmotionView, EvidenceSource, GoalMark,
-    GoalProgress, GoalStatus, HoldCause, LimitRange, MemoryKind, MemoryStatus, OutcomeRecordView,
-    PauseKind, PendingGoalAdjustmentView, PersonalityView, PredictionAccuracy,
-    ReflectionGoalAlignment, ReflectionRisk, RelationshipUpdateView, RelationshipView, RequestKind,
-    RequestStatus, RequestView, ResidentAgentView, ResidentDetailView, ResidentGoalView,
-    ResidentInteractionView, ResidentMemoryView, ResidentUsage, SelfModelView, UsageSummary,
-    WalletView, WorldHold,
+    GoalProgress, GoalStatus, HoldCause, LimitRange, LoanContractStatus, LoanContractView,
+    MemoryKind, MemoryStatus, OutcomeRecordView, PauseKind, PendingGoalAdjustmentView,
+    PersonalityView, PredictionAccuracy, ReflectionGoalAlignment, ReflectionRisk,
+    RelationshipUpdateView, RelationshipView, RequestKind, RequestStatus, RequestView,
+    ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentInteractionView,
+    ResidentMemoryView, ResidentUsage, SelfModelView, UsageSummary, WalletView, WorldHold,
 };
 pub use roster::{
     ActivityKind, MemberKind, MovementPhase, MovementView, PlanView, RosterLocale, RosterMember,

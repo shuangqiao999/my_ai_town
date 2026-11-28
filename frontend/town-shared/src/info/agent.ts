@@ -311,6 +311,17 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           'dim'
         )
       )
+    if (view.loans?.length)
+      fragment.append(
+        text('h4', '贷款契约'),
+        ...view.loans.map((loan) =>
+          text(
+            'p',
+            `${loan.id} · 未还 ${loan.outstanding}/${loan.principal} · 到期 D${loan.due_day} · ${loan.status}`,
+            'dim'
+          )
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

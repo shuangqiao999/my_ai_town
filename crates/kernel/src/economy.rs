@@ -121,6 +121,7 @@ impl World {
         account.bank.debt += amount;
         account.bank.credit_limit = limit;
         account.bank.credit_score = (account.bank.credit_score - 1).max(0);
+        self.create_loan(actor, amount);
         Ok(())
     }
 
@@ -138,6 +139,7 @@ impl World {
             account.bank.credit_score = (account.bank.credit_score + 2).min(100);
         }
         self.economy.treasury += amount;
+        self.repay_loans(actor, amount);
         Ok(())
     }
 
@@ -167,6 +169,7 @@ impl World {
                 actor.bank.credit_score = (actor.bank.credit_score - 1).max(0);
             }
         }
+        self.default_overdue_loans();
     }
 
     pub fn treasury(&self) -> i64 {

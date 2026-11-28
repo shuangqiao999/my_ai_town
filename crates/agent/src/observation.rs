@@ -986,6 +986,10 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     if let Some(bank) = world.bank_view(actor) {
         value["bank"] = json!(bank);
     }
+    let loans = world.loan_contracts(actor);
+    if !loans.is_empty() {
+        value["loans"] = json!(loans);
+    }
     Ok((value, cursor))
 }
 

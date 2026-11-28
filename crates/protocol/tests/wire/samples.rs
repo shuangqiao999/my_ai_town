@@ -135,6 +135,7 @@ fn detail_view() -> ResidentDetailView {
         culture: None,
         wallet: None,
         bank: None,
+        loans: vec![],
     }
 }
 
