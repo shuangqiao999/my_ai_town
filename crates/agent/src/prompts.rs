@@ -210,6 +210,7 @@ pub fn summary_mode(text: &str) -> String {
 pub fn summary_failed(tool: &str, error: &str) -> String {
     let what = match tool {
         "run_actions" => "动作",
+        "gather" => "采集",
         "offer_invitation" => "发邀请",
         "reply_invitation" => "回应邀请",
         "interact" => "交谈里的操作",

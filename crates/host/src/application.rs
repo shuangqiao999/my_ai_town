@@ -13,6 +13,7 @@ pub const PROP_CATALOG_PATH: &str = "data/props/core/definitions.json";
 pub const LEGACY_PROP_CATALOG_PATH: &str = "data/props/compatibility/retired-core-20260925.json";
 pub const SCENE_ASSETS_PATH: &str = "data/scene-assets";
 pub const COMPATIBILITY_PATH: &str = "data/props/compatibility/physiology-v1.json";
+pub const FEATURES_PATH: &str = "config/features.json";
 
 #[derive(Debug, Deserialize)]
 pub struct Application {
@@ -36,6 +37,9 @@ pub struct Application {
     /// 需求参数的合法范围（衰减率区间、阈值顺序），启动时读入并注入世界
     #[serde(default = "needs_rules_default")]
     pub needs_rules_path: String,
+    /// 分阶段功能开关；文件不存在时全部关闭。
+    #[serde(default = "features_default")]
+    pub features_path: String,
     /// 内置村民模板目录
     #[serde(default = "library_default")]
     pub resident_library_path: String,
@@ -66,6 +70,9 @@ fn library_default() -> String {
 }
 fn needs_rules_default() -> String {
     NEEDS_RULES_PATH.into()
+}
+fn features_default() -> String {
+    FEATURES_PATH.into()
 }
 fn prop_catalog_default() -> String {
     PROP_CATALOG_PATH.into()

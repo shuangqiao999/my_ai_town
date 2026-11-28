@@ -266,11 +266,13 @@ pub fn book_placement(
                 Completion::ReadBook
             },
             conditions: vec![],
+            resource: None,
         }],
         readable: Some(content),
         bulletin_board: false,
         shelter: false,
         hidden: false,
+        tool: None,
     };
     Placement {
         instance: Instance {

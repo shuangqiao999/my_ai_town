@@ -47,6 +47,7 @@ const toolLabels: Record<string, string> = {
   inspect: '查看',
   set_goal: '记录目标',
   run_actions: '行动',
+  gather: '采集',
   interact: '聊天',
   offer_invitation: '发起邀请',
   reply_invitation: '回应邀请',

@@ -78,6 +78,9 @@ pub struct Definition {
     /// 藏着的：放下后到了也看不见，要搜寻才找得到（礁石缝里卡着的罐头）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// 可作为采集工具，以及初始耐久。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<protocol::ToolSpec>,
 }
 /// 动作的物品前提：开始和完成时本人背包里要有这么多件；`consume` 的在完成时用掉。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +120,9 @@ pub struct Action {
     pub completion: Completion,
     #[serde(default)]
     pub conditions: Vec<Condition>,
+    /// 采集元数据；只有开了 resources 开关并经由 gather 动作时才生效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<protocol::GatherRecipe>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -259,6 +265,16 @@ pub struct Instance {
 pub struct Placement {
     pub instance: Instance,
     pub definition: Definition,
+}
+
+pub fn gather_skill_label(skill: protocol::GatherSkill) -> &'static str {
+    match skill {
+        protocol::GatherSkill::Woodcutting => "伐木",
+        protocol::GatherSkill::Foraging => "采集",
+        protocol::GatherSkill::Fishing => "捕鱼",
+        protocol::GatherSkill::Mining => "采矿",
+        protocol::GatherSkill::Farming => "耕作",
+    }
 }
 
 pub fn identifier(value: &str, namespaced: bool) -> bool {

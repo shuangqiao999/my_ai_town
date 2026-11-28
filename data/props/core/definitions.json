@@ -36,6 +36,37 @@
         ],
         "completion": "activity",
         "conditions": []
+      },
+      {
+        "id": "take_hand_axe",
+        "label": "取用手斧",
+        "duration_minutes": 1,
+        "during": [],
+        "completion": "activity",
+        "conditions": [],
+        "supply": {
+          "initial": 1,
+          "cost": 1
+        },
+        "on_complete": [
+          {
+            "kind": "give_item",
+            "count": 1,
+            "item": {
+              "id": "core:hand_axe",
+              "version": 1,
+              "name": "手斧",
+              "description": "工作坊里的手斧，斧刃还能用一阵。",
+              "portable": true,
+              "stack_limit": 1,
+              "tool": {
+                "kind": "axe",
+                "durability": 20
+              },
+              "actions": []
+            }
+          }
+        ]
       }
     ]
   },
@@ -614,6 +645,14 @@
         ],
         "completion": "activity",
         "conditions": [],
+        "resource": {
+          "resource": "wood",
+          "skill": "woodcutting",
+          "base_yield": 1,
+          "tool": "axe",
+          "tool_bonus_percent": 50,
+          "tool_durability_cost": 1
+        },
         "supply": {
           "initial": 2,
           "cost": 1,
@@ -1169,12 +1208,20 @@
         ],
         "completion": "activity",
         "conditions": [],
+        "resource": {
+          "resource": "flower",
+          "skill": "foraging",
+          "base_yield": 1,
+          "tool": "basket",
+          "tool_bonus_percent": 50,
+          "tool_durability_cost": 1
+        },
         "supply": {
           "initial": 2,
           "cost": 1,
           "restock": {
             "amount": 1,
-            "max": 2
+            "max": 3
           }
         },
         "on_complete": [
@@ -1204,6 +1251,14 @@
         ],
         "completion": "activity",
         "conditions": [],
+        "resource": {
+          "resource": "herb",
+          "skill": "foraging",
+          "base_yield": 1,
+          "tool": "basket",
+          "tool_bonus_percent": 50,
+          "tool_durability_cost": 1
+        },
         "supply": {
           "initial": 1,
           "cost": 1,
@@ -1253,6 +1308,14 @@
         ],
         "completion": "activity",
         "conditions": [],
+        "resource": {
+          "resource": "fiber",
+          "skill": "foraging",
+          "base_yield": 1,
+          "tool": "basket",
+          "tool_bonus_percent": 50,
+          "tool_durability_cost": 1
+        },
         "supply": {
           "initial": 2,
           "cost": 1,

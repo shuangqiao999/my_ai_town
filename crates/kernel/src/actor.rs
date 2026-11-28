@@ -48,6 +48,9 @@ pub struct Actor {
     /// 找到过、亲眼看见被藏起来的东西（道具编号）。
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub found: BTreeSet<String>,
+    /// 采集技能；旧存档没有这一项，按 0 级读入。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skills: BTreeMap<protocol::GatherSkill, protocol::SkillLevel>,
 }
 
 impl Actor {
@@ -74,6 +77,7 @@ impl Actor {
             lost: vec![],
             places_known: Default::default(),
             found: Default::default(),
+            skills: Default::default(),
         }
     }
 

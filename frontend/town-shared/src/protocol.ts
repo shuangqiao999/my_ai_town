@@ -282,6 +282,9 @@ export interface ResidentDetailView {
   personality?: PersonalityView
   self_model?: SelfModelView
   pending_goal_adjustment?: PendingGoalAdjustmentView
+  skills?: SkillView[]
+  tools?: OwnedToolView[]
+  resource_nodes?: ResourceNodeView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -341,6 +344,37 @@ export interface SelfModelView {
   strengths: string[]
   weaknesses: string[]
   identity_note: string
+}
+
+export type GatherSkill = 'woodcutting' | 'foraging' | 'fishing' | 'mining' | 'farming'
+export type ResourceKind =
+  'wood' | 'stone' | 'fiber' | 'herb' | 'flower' | 'food' | 'water' | 'ore' | 'fish'
+export type ToolKind = 'axe' | 'pick' | 'knife' | 'basket' | 'fishing_rod'
+
+export interface SkillView {
+  skill: GatherSkill
+  level: number
+  xp: number
+}
+
+export interface OwnedToolView {
+  id: string
+  name: string
+  kind: ToolKind
+  durability: number
+  max_durability: number
+}
+
+export interface ResourceNodeView {
+  id: string
+  name: string
+  kind: ResourceKind
+  locale: string
+  remaining: number
+  capacity: number
+  actions: string[]
+  skill?: GatherSkill
+  tool?: ToolKind
 }
 
 export interface PendingGoalAdjustmentView {

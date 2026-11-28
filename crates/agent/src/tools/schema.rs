@@ -443,6 +443,16 @@ pub(super) fn run_actions() -> Value {
         &["actions"],
     )
 }
+pub(super) fn gather() -> Value {
+    object(
+        json!({
+            "node_id": {"type":"string"},
+            "action_id": {"type":"string"},
+            "tool_id": {"type":"string"}
+        }),
+        &["node_id", "action_id"],
+    )
+}
 pub(super) fn interact() -> Value {
     interaction_operations(|c| {
         !matches!(

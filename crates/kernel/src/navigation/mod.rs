@@ -43,7 +43,8 @@ pub(crate) fn approach_station(
         | Intent::Look
         | Intent::Force { .. }
         | Intent::Search
-        | Intent::Hide => None,
+        | Intent::Hide
+        | Intent::Gather { .. } => None,
     }?;
     let target = w.topo.stations.get(&station)?;
     Some((target.locale.clone(), station))

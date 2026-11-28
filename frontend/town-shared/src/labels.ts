@@ -2,6 +2,7 @@
 import type {
   AgentState,
   EvidenceSource,
+  GatherSkill,
   GoalStatus,
   InteractionStatus,
   MemoryKind,
@@ -11,6 +12,7 @@ import type {
   RequestKind,
   RequestStatus,
   TemplateStatus,
+  ToolKind,
 } from './protocol'
 
 export const agentStateLabels: Record<AgentState, string> = {
@@ -81,6 +83,22 @@ export const memoryKindLabels: Record<MemoryKind, string> = {
   episode: '经历',
   recognition: '认识',
   experience: '经验',
+}
+
+export const gatherSkillLabels: Record<GatherSkill, string> = {
+  woodcutting: '伐木',
+  foraging: '采集',
+  fishing: '捕鱼',
+  mining: '采矿',
+  farming: '耕作',
+}
+
+export const toolKindLabels: Record<ToolKind, string> = {
+  axe: '斧',
+  pick: '镐',
+  knife: '小刀',
+  basket: '篮子',
+  fishing_rod: '钓竿',
 }
 
 export const memorySourceLabels: Record<EvidenceSource, string> = {

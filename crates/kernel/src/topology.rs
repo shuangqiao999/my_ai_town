@@ -117,6 +117,9 @@ pub struct Prop {
     pub description: String,
     pub locale: String,
     pub verbs: Vec<PropVerb>,
+    /// 可作为采集工具时的种类与初始耐久。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<protocol::ToolSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

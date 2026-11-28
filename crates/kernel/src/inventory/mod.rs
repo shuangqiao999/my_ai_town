@@ -88,6 +88,9 @@ impl Inventory {
             p.readable,
             p.verbs,
             supplies,
+            p.tool
+                .map(|t| (t, props.tool_durability(&p.id, t.durability))),
+            p.tool.is_some().then_some(&p.id),
             p.verbs
                 .iter()
                 .any(|v| v.action.as_ref().is_some_and(|a| a.supply.is_some()))

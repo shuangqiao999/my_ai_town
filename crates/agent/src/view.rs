@@ -287,6 +287,7 @@ impl ResidentRuntime {
     pub fn detail(&mut self, world: &World, actor: &str) -> Option<ResidentDetailView> {
         let a = world.actor(actor)?;
         let (s, memories) = self.session_with_memory_views(actor)?;
+        let show_resources = world.features().resources;
         Some(ResidentDetailView {
             goals: goal_views(s),
             results: recent_results(a),
@@ -305,6 +306,77 @@ impl ResidentRuntime {
             personality: Some(s.personality),
             self_model: Some(s.self_model.clone()),
             pending_goal_adjustment: s.pending_goal_adjustment.clone(),
+            skills: if show_resources {
+                a.skills
+                    .iter()
+                    .map(|(skill, level)| protocol::SkillView {
+                        skill: *skill,
+                        level: level.level,
+                        xp: level.xp,
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
+            tools: if show_resources {
+                world
+                    .topo
+                    .props()
+                    .iter()
+                    .filter(|p| world.inventory().carried_by(&p.id, actor))
+                    .filter_map(|p| {
+                        let tool = p.tool?;
+                        Some(protocol::OwnedToolView {
+                            id: p.id.clone(),
+                            name: p.name.clone(),
+                            kind: tool.kind,
+                            durability: world.props().tool_durability(&p.id, tool.durability),
+                            max_durability: tool.durability,
+                        })
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
+            resource_nodes: if show_resources {
+                world
+                    .topo
+                    .props()
+                    .iter()
+                    .filter(|p| {
+                        p.locale == a.locus.locale && !p.withdrawn && world.sees_prop(actor, &p.id)
+                    })
+                    .filter_map(|p| {
+                        let (action, recipe) = p
+                            .verbs
+                            .iter()
+                            .filter_map(|v| v.action.as_ref())
+                            .find_map(|action| action.resource.as_ref().map(|r| (action, r)))?;
+                        let remaining = world.props().supply_remaining(&p.id, action)?;
+                        Some(protocol::ResourceNodeView {
+                            id: p.id.clone(),
+                            name: p.name.clone(),
+                            kind: recipe.resource,
+                            locale: p.locale.clone(),
+                            remaining,
+                            capacity: action
+                                .supply
+                                .as_ref()
+                                .map_or(remaining, |supply| supply.initial),
+                            actions: p
+                                .verbs
+                                .iter()
+                                .filter(|v| v.action.as_ref().is_some_and(|a| a.resource.is_some()))
+                                .map(|v| v.verb.clone())
+                                .collect(),
+                            skill: Some(recipe.skill),
+                            tool: recipe.tool,
+                        })
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
         })
     }
 }

@@ -126,6 +126,9 @@ fn detail_view() -> ResidentDetailView {
         personality: None,
         self_model: None,
         pending_goal_adjustment: None,
+        skills: vec![],
+        tools: vec![],
+        resource_nodes: vec![],
     }
 }
 
@@ -1678,6 +1681,7 @@ fn draft(verb: &str) -> ActionDraft {
         prop_id: None,
         recipient: None,
         writing: None,
+        gather: None,
     }
 }
 

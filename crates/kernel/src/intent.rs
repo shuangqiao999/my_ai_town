@@ -144,6 +144,13 @@ pub enum Intent {
     Search,
     /// 藏：把草案 prop_id 里那件随身的东西藏在这里。
     Hide,
+    /// 采集：节点道具、采集动作、可选工具，以及按技能/工具修正后的时长。
+    Gather {
+        prop: String,
+        action: String,
+        tool: Option<String>,
+        minutes: f64,
+    },
 }
 
 impl Intent {
@@ -156,6 +163,7 @@ impl Intent {
             Intent::Force { kind } => kind.label(),
             Intent::Search => BuiltinVerb::Search.label(),
             Intent::Hide => BuiltinVerb::Hide.label(),
+            Intent::Gather { .. } => "采集",
         }
     }
 
@@ -177,6 +185,7 @@ impl Intent {
             Intent::Force { kind } => kind.label().into(),
             Intent::Search => BuiltinVerb::Search.label().into(),
             Intent::Hide => BuiltinVerb::Hide.label().into(),
+            Intent::Gather { .. } => "采集".into(),
         }
     }
 }

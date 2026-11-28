@@ -109,7 +109,16 @@ fn load_map(
         weather_rules,
         scene: ScenePlacer::new(manifest.as_ref()),
         default_tuning: startup::survival_tuning(survival)?,
+        features: load_features(&app.features_path),
     })
+}
+
+/// 缺文件、空文件或旧格式都按全关处理；开关只影响新增机制。
+fn load_features(path: &str) -> protocol::FeatureFlags {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 fn load_weather_rules(path: &str) -> Result<kernel::weather::WeatherRules, HostError> {

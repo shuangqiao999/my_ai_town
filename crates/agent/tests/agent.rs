@@ -11,3 +11,4 @@ mod resident_possession;
 mod resident_prompt;
 mod resident_reading;
 mod resident_runtime;
+mod resources;

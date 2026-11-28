@@ -3,11 +3,13 @@ import { el as text } from '../dom'
 import { clock, playerText } from '../format'
 import {
   agentStateLabels,
+  gatherSkillLabels,
   goalStatusLabels,
   interactionStatusLabels,
   memoryKindLabels,
   memorySourceLabels,
   memoryStatusLabels,
+  toolKindLabels,
 } from '../labels'
 
 type Goal = ResidentDetailView['goals'][number]
@@ -227,6 +229,35 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     }
     if (view.self_model?.identity_note)
       fragment.append(text('h4', '自我认识'), text('p', playerText(view.self_model.identity_note)))
+    if (view.skills?.length)
+      fragment.append(
+        text('h4', '采集技能'),
+        ...view.skills.map((s) =>
+          text('p', `${gatherSkillLabels[s.skill]} ${s.level} 级（${s.xp} 经验）`, 'dim')
+        )
+      )
+    if (view.tools?.length)
+      fragment.append(
+        text('h4', '随身工具'),
+        ...view.tools.map((t) =>
+          text(
+            'p',
+            `${t.name} · ${toolKindLabels[t.kind]} · 耐久 ${t.durability}/${t.max_durability}`,
+            'dim'
+          )
+        )
+      )
+    if (view.resource_nodes?.length)
+      fragment.append(
+        text('h4', '附近资源'),
+        ...view.resource_nodes.map((node) =>
+          text(
+            'p',
+            `${node.name} · 余量 ${node.remaining}/${node.capacity}${node.tool ? ` · 工具 ${toolKindLabels[node.tool]}` : ''}`,
+            'dim'
+          )
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

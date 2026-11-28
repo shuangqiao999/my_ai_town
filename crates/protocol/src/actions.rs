@@ -14,6 +14,109 @@ pub struct ActionDraft {
     pub recipient: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writing: Option<WritingDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gather: Option<GatherDraft>,
+}
+
+/// 采集请求：节点是 prop_id，动作是节点上可采集的 action；工具可省略。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GatherDraft {
+    pub action_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceKind {
+    Wood,
+    Stone,
+    Fiber,
+    Herb,
+    Flower,
+    Food,
+    Water,
+    Ore,
+    Fish,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GatherSkill {
+    Woodcutting,
+    Foraging,
+    Fishing,
+    Mining,
+    Farming,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    Axe,
+    Pick,
+    Knife,
+    Basket,
+    FishingRod,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GatherRecipe {
+    pub resource: ResourceKind,
+    pub skill: GatherSkill,
+    pub base_yield: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolKind>,
+    /// 带着匹配工具时的产量加成百分比；没有工具时为 0。
+    #[serde(default)]
+    pub tool_bonus_percent: u32,
+    /// 每次采集消耗的工具耐久；没有工具时为 0。
+    #[serde(default)]
+    pub tool_durability_cost: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub kind: ToolKind,
+    pub durability: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillLevel {
+    pub level: u32,
+    pub xp: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResourceNodeView {
+    pub id: String,
+    pub name: String,
+    pub kind: ResourceKind,
+    pub locale: String,
+    pub remaining: u32,
+    pub capacity: u32,
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub skill: Option<GatherSkill>,
+    #[serde(default)]
+    pub tool: Option<ToolKind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillView {
+    pub skill: GatherSkill,
+    pub level: u32,
+    pub xp: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnedToolView {
+    pub id: String,
+    pub name: String,
+    pub kind: ToolKind,
+    pub durability: u32,
+    pub max_durability: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

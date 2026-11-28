@@ -74,6 +74,7 @@ fn portions(
         bulletin_board: false,
         shelter: false,
         hidden: false,
+        tool: None,
     };
     def.validate()?;
     // 定义编号不进题面，照旧用整段哈希；实例编号村民要拿来用，取短的（见 props::short_hash）

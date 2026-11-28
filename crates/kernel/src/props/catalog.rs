@@ -94,6 +94,7 @@ pub fn resolve(instance: &Instance, definition: &Definition) -> Result<Prop> {
         bulletin_board: definition.bulletin_board,
         shelter: definition.shelter,
         withdrawn: false,
+        tool: definition.tool,
         verbs: definition
             .actions
             .iter()

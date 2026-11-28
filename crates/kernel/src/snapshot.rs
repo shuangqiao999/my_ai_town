@@ -60,6 +60,8 @@ pub struct WorldSnapshot {
     placed_props: BTreeMap<String, crate::props::Placement>,
     #[serde(default)]
     supplies: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tool_durability: BTreeMap<String, u32>,
     /// 旧存档没有这一项，按全部开启读入。
     #[serde(default)]
     physiology: protocol::PhysiologySwitches,
@@ -115,6 +117,7 @@ impl World {
             interactions,
             placed_props: self.props.placed.clone(),
             supplies: self.props.supplies.clone(),
+            tool_durability: self.props.tool_durability.clone(),
             physiology: self.physiology,
             miracles: self.miracles,
             strangers: self.strangers,
@@ -209,6 +212,8 @@ impl World {
             snapshot.minutes,
             self.need_rules.clone(),
         );
+        candidate.default_tuning = self.default_tuning;
+        candidate.features = self.features;
         candidate.walk_map = self.walk_map.clone();
         candidate.weather = self.restored_weather(snapshot)?;
         candidate.props.base_locales = self.props.base_locales.clone();
@@ -245,6 +250,7 @@ impl World {
             s.navigation_revision = snapshot.navigation_revision.max(1);
         }
         candidate.props.supplies = snapshot.supplies.clone();
+        candidate.props.tool_durability = snapshot.tool_durability.clone();
         let inventory = snapshot.inventory.clone().unwrap_or_default();
         inventory.validate(
             &candidate.topo,
@@ -436,6 +442,14 @@ impl WorldSnapshot {
                 KernelError::snapshot("资源剩余状态无效")
             );
         }
+        for (prop, left) in &self.tool_durability {
+            if let Some(spec) = topo.prop(prop).and_then(|p| p.tool) {
+                ensure!(
+                    *left <= spec.durability,
+                    KernelError::snapshot("工具耐久超过初始值")
+                );
+            }
+        }
         Ok(())
     }
 
@@ -556,6 +570,10 @@ fn validate_plan_item(intent: &Intent, topo: &Topology, affordances: &Affordance
         Intent::Stay { cond, .. } => check_cond(cond)?,
         // 动手的对象和东西在开始那一刻按当时的世界重查
         Intent::Look | Intent::Force { .. } | Intent::Search | Intent::Hide => {}
+        Intent::Gather { minutes, .. } => ensure!(
+            minutes.is_finite() && *minutes >= 1.0,
+            KernelError::snapshot("存档采集时长无效")
+        ),
         Intent::Do { verb, cond, .. } => {
             ensure!(
                 affordances.is_verb(verb),

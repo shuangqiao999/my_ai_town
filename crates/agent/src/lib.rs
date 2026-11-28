@@ -20,6 +20,7 @@ pub mod runtime;
 pub mod session;
 pub mod tools;
 pub mod view;
+pub mod worldview;
 
 pub use error::AgentError;
 use kernel::{world::Actor, World};

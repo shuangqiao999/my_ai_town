@@ -54,6 +54,7 @@ pub mod possession;
 mod presence;
 mod projection;
 pub mod props;
+mod resources;
 pub mod sightings;
 mod simulation;
 mod snapshot;

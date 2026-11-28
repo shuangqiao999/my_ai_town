@@ -11,6 +11,9 @@
 mod weather;
 pub use weather::*;
 
+mod features;
+pub use features::*;
+
 mod game_mode;
 pub use game_mode::*;
 
@@ -36,8 +39,9 @@ mod server_msg;
 mod spatial;
 
 pub use actions::{
-    ActionDraft, ActionGroup, ActionResult, ActionStatus, FactKind, GroupStatus, InventoryAction,
-    ReadableFact, WorldFact, WritingDraft,
+    ActionDraft, ActionGroup, ActionResult, ActionStatus, FactKind, GatherDraft, GatherRecipe,
+    GatherSkill, GroupStatus, InventoryAction, OwnedToolView, ReadableFact, ResourceKind,
+    ResourceNodeView, SkillLevel, SkillView, ToolKind, ToolSpec, WorldFact, WritingDraft,
 };
 pub use avatar::{
     ApproachPerson, AvatarActor, AvatarChatItem, AvatarCommand, AvatarGoal, AvatarInteraction,

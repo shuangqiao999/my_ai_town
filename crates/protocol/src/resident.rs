@@ -236,6 +236,12 @@ pub struct ResidentDetailView {
     pub self_model: Option<SelfModelView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_goal_adjustment: Option<PendingGoalAdjustmentView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<crate::SkillView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<crate::OwnedToolView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_nodes: Vec<crate::ResourceNodeView>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -880,6 +880,74 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     if let Some(hints) = treatment_hints(world, actor, a) {
         value["treatment_hints"] = hints;
     }
+    if world.features().resources {
+        let nodes: Vec<_> = world
+            .topo
+            .props()
+            .iter()
+            .filter(|p| p.locale == a.locus.locale && !p.withdrawn && world.sees_prop(actor, &p.id))
+            .filter_map(|p| {
+                let (action, recipe) = p
+                    .verbs
+                    .iter()
+                    .filter_map(|v| v.action.as_ref())
+                    .find_map(|action| action.resource.as_ref().map(|r| (action, r)))?;
+                let remaining = world.props().supply_remaining(&p.id, action)?;
+                Some(protocol::ResourceNodeView {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    kind: recipe.resource,
+                    locale: p.locale.clone(),
+                    remaining,
+                    capacity: action
+                        .supply
+                        .as_ref()
+                        .map_or(remaining, |supply| supply.initial),
+                    actions: p
+                        .verbs
+                        .iter()
+                        .filter(|v| v.action.as_ref().is_some_and(|a| a.resource.is_some()))
+                        .map(|v| v.verb.clone())
+                        .collect(),
+                    skill: Some(recipe.skill),
+                    tool: recipe.tool,
+                })
+            })
+            .collect();
+        if !nodes.is_empty() {
+            value["resource_nodes"] = json!(nodes);
+        }
+        if !a.skills.is_empty() {
+            value["skills"] = json!(a
+                .skills
+                .iter()
+                .map(|(skill, level)| json!({
+                    "skill": skill,
+                    "level": level.level,
+                    "xp": level.xp
+                }))
+                .collect::<Vec<_>>());
+        }
+        let tools: Vec<_> = world
+            .topo
+            .props()
+            .iter()
+            .filter(|p| world.inventory().carried_by(&p.id, actor))
+            .filter_map(|p| {
+                let tool = p.tool?;
+                Some(json!({
+                    "id": p.id,
+                    "name": p.name,
+                    "kind": tool.kind,
+                    "durability": world.props().tool_durability(&p.id, tool.durability),
+                    "max_durability": tool.durability
+                }))
+            })
+            .collect();
+        if !tools.is_empty() {
+            value["tools"] = json!(tools);
+        }
+    }
     Ok((value, cursor))
 }
 

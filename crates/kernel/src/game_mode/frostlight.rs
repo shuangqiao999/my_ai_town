@@ -114,6 +114,7 @@ fn draft(verb: &str, locale: Option<&str>, duration: Option<f64>) -> ActionDraft
         prop_id: None,
         recipient: None,
         writing: None,
+        gather: None,
     }
 }
 

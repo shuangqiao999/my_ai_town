@@ -28,6 +28,8 @@ pub struct Props {
     pub(crate) base_locales: BTreeMap<String, String>,
     /// 有限补给余量；没有记录就是定义里的初始量。
     pub(crate) supplies: BTreeMap<String, u32>,
+    /// 工具实例剩余耐久；没有记录时用定义里的初始耐久补齐。
+    pub(crate) tool_durability: BTreeMap<String, u32>,
 }
 
 impl Props {
@@ -71,6 +73,16 @@ impl Props {
     /// 直接设定补给余量（天亮补回）。
     pub(crate) fn set_supply(&mut self, prop: &str, action: &str, remaining: u32) {
         self.supplies.insert(supply_key(prop, action), remaining);
+    }
+
+    pub fn tool_durability(&self, prop: &str, initial: u32) -> u32 {
+        self.tool_durability.get(prop).copied().unwrap_or(initial)
+    }
+
+    pub(crate) fn spend_tool(&mut self, prop: &str, initial: u32, cost: u32) -> u32 {
+        let remaining = self.tool_durability(prop, initial).saturating_sub(cost);
+        self.tool_durability.insert(prop.into(), remaining);
+        remaining
     }
 
     /// 仍存在、未撤下的道具。

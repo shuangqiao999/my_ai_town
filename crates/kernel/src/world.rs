@@ -36,6 +36,8 @@ pub struct World {
     pub topo: Topology,
     /// 新加入居民默认采用的需求参数；由 host 按地图 survival 设置，不写入世界快照。
     pub(crate) default_tuning: NeedsTuning,
+    /// 分阶段功能的全局开关；由 host 按应用配置注入，不写入世界快照。
+    pub(crate) features: protocol::FeatureFlags,
     /// 可供性索引（由道具表派生，affordance.rs）
     pub affordances: Affordances,
     /// 道具实例的运行期状态：放置、墓碑、补给（props/state.rs）
@@ -78,6 +80,7 @@ impl World {
             props: Props::from_topology(&topo),
             topo,
             default_tuning: crate::needs::default_tuning(),
+            features: Default::default(),
             inventory: Default::default(),
             interactions: Default::default(),
             minutes: start_minutes,
@@ -106,6 +109,12 @@ impl World {
     }
     pub fn set_default_tuning(&mut self, tuning: NeedsTuning) {
         self.default_tuning = tuning;
+    }
+    pub fn features(&self) -> protocol::FeatureFlags {
+        self.features
+    }
+    pub fn set_features(&mut self, features: protocol::FeatureFlags) {
+        self.features = features;
     }
     pub fn minutes(&self) -> f64 {
         self.minutes

@@ -135,6 +135,8 @@ pub(crate) struct WorldSetup {
     pub scene: host::maps::placement::ScenePlacer,
     /// 新居民默认采用的需求参数，来自地图 survival。
     pub default_tuning: NeedsTuning,
+    /// 分阶段功能开关，来自应用配置。
+    pub features: protocol::FeatureFlags,
 }
 
 impl WorldSetup {
@@ -149,6 +151,7 @@ impl WorldSetup {
             .map_err(|e| HostError::Runtime(format!("地图拓扑无效：{e}")))?;
         let mut world = World::new(topo, START_MINUTES, self.need_rules.clone());
         world.set_default_tuning(self.default_tuning);
+        world.set_features(self.features);
         world.set_placer(Box::new(self.scene.clone()));
         world.walk_map = self.walk_map.clone();
         if let Some(rules) = &self.weather_rules {

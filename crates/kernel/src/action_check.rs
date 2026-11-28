@@ -60,6 +60,9 @@ pub(crate) fn check_draft<'a>(
     draft: &ActionDraft,
     locale: &str,
 ) -> Result<(Intent, Option<&'a Spot>)> {
+    if draft.gather.is_some() {
+        return Ok((w.check_gather(actor, locale, draft)?, None));
+    }
     let intent = match &draft.inventory {
         Some(op) => {
             check_inventory_shape(draft, op)?;
@@ -135,11 +138,17 @@ pub(crate) fn check_intent<'a>(
             None
         }
         Intent::Force { .. } | Intent::Hide => unreachable!("动手和藏在上面已经查完"),
+        Intent::Gather { .. } => None,
         Intent::Do { verb, station, .. } => {
             check_action_station(&w.topo, locale, station.as_deref())?;
             Some(check_prop_action(w, actor, verb, locale, draft)?)
         }
     };
+    ensure!(
+        !matches!(intent, Intent::Gather { .. })
+            || w.actors.get(actor).is_some_and(|a| a.needs.can_labor()),
+        KernelError::action("身体低值，不能采集")
+    );
     w.actors
         .get(actor)
         .ok_or_else(|| KernelError::NoSuchActor(actor.into()))?

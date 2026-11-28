@@ -9,7 +9,9 @@ use crate::{
     AgentError,
 };
 use kernel::World;
-use protocol::{ActionDraft, InteractionCommand, InteractionStatus, RequestKind};
+use protocol::{
+    ActionDraft, GatherDraft, IntentDraft, InteractionCommand, InteractionStatus, RequestKind,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::str::FromStr;
@@ -34,6 +36,7 @@ pub enum ToolName {
     Inspect,
     SetGoal,
     RunActions,
+    Gather,
     Interact,
     OfferInvitation,
     ReplyInvitation,
@@ -62,6 +65,7 @@ impl ToolName {
             Self::Inspect => "inspect",
             Self::SetGoal => "set_goal",
             Self::RunActions => "run_actions",
+            Self::Gather => "gather",
             Self::Interact => "interact",
             Self::OfferInvitation => "offer_invitation",
             Self::ReplyInvitation => "reply_invitation",
@@ -85,6 +89,7 @@ impl ToolName {
         matches!(
             self,
             Self::RunActions
+                | Self::Gather
                 | Self::Interact
                 | Self::OfferInvitation
                 | Self::ReplyInvitation
@@ -220,7 +225,7 @@ impl ToolSpec {
     }
 }
 
-pub const TOOLS: [ToolSpec; 15] = [
+pub const TOOLS: [ToolSpec; 16] = [
     ToolSpec {
         name: ToolName::ContextRead,
         description: || {
@@ -295,6 +300,14 @@ pub const TOOLS: [ToolSpec; 15] = [
         },
         parameters: schema::run_actions,
         exec: run_actions,
+    },
+    ToolSpec {
+        name: ToolName::Gather,
+        description: || {
+            "采集当前地点 resource_nodes 里的资源；node_id 与 action_id 照抄节点列表，tool_id 可省略。采集会按时长推进并消耗节点余量。".into()
+        },
+        parameters: schema::gather,
+        exec: gather,
     },
     ToolSpec {
         name: ToolName::OfferInvitation,
@@ -443,6 +456,9 @@ pub fn chat_action_reflection_definitions() -> Vec<Value> {
 
 pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
     let mut list = definitions(RequestKind::Life);
+    if world.features().resources {
+        list.push(spec(ToolName::Gather).definition());
+    }
     if let Some(description) = world.game_mode_tool(actor) {
         let mut definition = spec(ToolName::ModeAction).definition();
         definition["function"]["description"] = json!(description);
@@ -455,7 +471,9 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
 pub fn definitions(kind: RequestKind) -> Vec<Value> {
     TOOLS
         .iter()
-        .filter(|t| t.name.allowed_in(kind) && t.name != ToolName::ModeAction)
+        .filter(|t| {
+            t.name.allowed_in(kind) && t.name != ToolName::ModeAction && t.name != ToolName::Gather
+        })
         .map(|t| {
             let mut definition = t.definition();
             // 交谈轮次只有 interact，且只列 say、listen、leave，和交谈规则一致。
@@ -531,6 +549,14 @@ struct Inspect {
 #[serde(deny_unknown_fields)]
 struct Actions {
     actions: Vec<ActionDraft>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatherArgs {
+    node_id: String,
+    action_id: String,
+    #[serde(default)]
+    tool_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -935,6 +961,39 @@ fn run_actions(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, To
     }))
 }
 /// 玩法动作交给开着的玩法去判；target 写成数字（座号）也认。
+fn gather(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
+    if !ctx.world.features().resources {
+        return Err(ToolError::rejected("资源采集开关未开启"));
+    }
+    let args = decode::<GatherArgs>(&call.arguments)?;
+    require_idle(ctx, "先等待当前动作或事件结果，再采集")?;
+    let draft = ActionDraft {
+        intent: IntentDraft {
+            verb: "采集".into(),
+            locale: None,
+            target: None,
+            duration_minutes: None,
+            until: None,
+        },
+        inventory: None,
+        prop_id: Some(args.node_id),
+        recipient: None,
+        writing: None,
+        gather: Some(GatherDraft {
+            action_id: args.action_id,
+            tool_id: args.tool_id,
+        }),
+    };
+    let (group_id, revision) = (command_id(ctx, call, Command::Actions), revision(ctx)?);
+    ctx.world
+        .run_actions(&ctx.session.actor_id, &group_id, revision, &[draft])?;
+    Ok(ToolOutcome::Pending(PendingTool::Actions {
+        call: call.clone(),
+        group_id,
+        reported_running: false,
+    }))
+}
+
 fn mode_action(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
     let mut args = call.arguments.clone();
     if let Some(n) = args.get("target").filter(|t| t.is_number()).cloned() {
