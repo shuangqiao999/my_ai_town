@@ -131,6 +131,7 @@ fn detail_view() -> ResidentDetailView {
         resource_nodes: vec![],
         relationships: vec![],
         emotions: None,
+        conflicts: vec![],
     }
 }
 

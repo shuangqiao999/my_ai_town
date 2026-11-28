@@ -277,6 +277,17 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           'dim'
         )
       )
+    if (view.conflicts?.length)
+      fragment.append(
+        text('h4', '过节'),
+        ...view.conflicts.map((conflict) =>
+          text(
+            'p',
+            `${conflict.name} · ${conflict.cause} · 怨气 ${conflict.severity.toFixed(0)}`,
+            'dim'
+          )
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

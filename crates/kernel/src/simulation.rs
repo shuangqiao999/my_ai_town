@@ -183,6 +183,7 @@ impl World {
         }
         self.restock_supplies();
         self.settle_emotions();
+        self.settle_grievances();
     }
 
     /// 活动自然完成：写执行记录、更新位置、从队列取下一项。

@@ -384,6 +384,7 @@ impl ResidentRuntime {
             },
             relationships: world.relationship_views(actor),
             emotions: world.emotion_view(actor),
+            conflicts: world.conflict_views(actor),
         })
     }
 }

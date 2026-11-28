@@ -287,6 +287,7 @@ export interface ResidentDetailView {
   resource_nodes?: ResourceNodeView[]
   relationships?: RelationshipView[]
   emotions?: EmotionView
+  conflicts?: ConflictView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -392,6 +393,13 @@ export interface EmotionView {
   valence: number
   stress: number
   grief: number
+}
+
+export interface ConflictView {
+  actor_id: string
+  name: string
+  severity: number
+  cause: string
 }
 
 export interface PendingGoalAdjustmentView {

@@ -102,4 +102,59 @@ impl crate::World {
             }
         }
     }
+
+    pub fn add_grievance(&mut self, actor: &str, target: &str, severity: f64, cause: &str) {
+        if !self.features.conflicts || actor == target {
+            return;
+        }
+        if !self.actors.contains_key(actor) || !self.actors.contains_key(target) {
+            return;
+        }
+        let now = self.minutes;
+        let entry = self
+            .actor_mut(actor)
+            .grievances
+            .entry(target.into())
+            .or_default();
+        entry.severity = clamp(entry.severity + severity, 0.0, 100.0);
+        entry.cause = cause.into();
+        entry.last_at = now;
+    }
+
+    pub fn conflict_views(&self, actor: &str) -> Vec<protocol::ConflictView> {
+        if !self.features.conflicts {
+            return vec![];
+        }
+        let Some(a) = self.actors.get(actor) else {
+            return vec![];
+        };
+        let mut views: Vec<_> = a
+            .grievances
+            .iter()
+            .filter(|(_, g)| g.severity > 0.0)
+            .filter_map(|(id, g)| {
+                let other = self.actors.get(id)?;
+                Some(protocol::ConflictView {
+                    actor_id: id.clone(),
+                    name: other.name.clone(),
+                    severity: g.severity,
+                    cause: g.cause.clone(),
+                })
+            })
+            .collect();
+        views.sort_by(|a, b| b.severity.total_cmp(&a.severity));
+        views
+    }
+
+    pub(crate) fn settle_grievances(&mut self) {
+        if !self.features.conflicts {
+            return;
+        }
+        for a in self.actors.values_mut() {
+            for g in a.grievances.values_mut() {
+                g.severity *= 0.95;
+            }
+            a.grievances.retain(|_, g| g.severity >= 0.1);
+        }
+    }
 }

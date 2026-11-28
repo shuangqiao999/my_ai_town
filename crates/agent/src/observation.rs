@@ -973,6 +973,10 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     if let Some(emotions) = world.emotion_view(actor) {
         value["emotions"] = json!(emotions);
     }
+    let conflicts = world.conflict_views(actor);
+    if !conflicts.is_empty() {
+        value["conflicts"] = json!(conflicts);
+    }
     Ok((value, cursor))
 }
 

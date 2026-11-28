@@ -230,6 +230,7 @@ fn current_state(a: &Actor, running: BTreeMap<String, ActionGroup>) -> Actor {
         skills: a.skills.clone(),
         relationships: a.relationships.clone(),
         emotions: a.emotions.clone(),
+        grievances: a.grievances.clone(),
     }
 }
 

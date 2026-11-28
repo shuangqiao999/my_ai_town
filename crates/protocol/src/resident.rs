@@ -246,6 +246,16 @@ pub struct ResidentDetailView {
     pub relationships: Vec<RelationshipView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emotions: Option<EmotionView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<ConflictView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConflictView {
+    pub actor_id: String,
+    pub name: String,
+    pub severity: f64,
+    pub cause: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

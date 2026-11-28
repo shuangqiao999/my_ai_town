@@ -32,6 +32,16 @@ fn is_neutral(e: &Emotions) -> bool {
     e.valence == 0.0 && e.stress == 0.0 && e.grief == 0.0
 }
 
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Grievance {
+    #[serde(default)]
+    pub severity: f64,
+    #[serde(default)]
+    pub cause: String,
+    #[serde(default)]
+    pub last_at: f64,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Actor {
     #[serde(default)]
@@ -81,6 +91,9 @@ pub struct Actor {
     /// 情绪；旧存档没有就是平静。
     #[serde(default, skip_serializing_if = "is_neutral")]
     pub emotions: Emotions,
+    /// 对别人的怨气；旧存档没有就是没有过节。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub grievances: BTreeMap<String, Grievance>,
 }
 
 impl Actor {
@@ -110,6 +123,7 @@ impl Actor {
             skills: Default::default(),
             relationships: Default::default(),
             emotions: Default::default(),
+            grievances: Default::default(),
         }
     }
 

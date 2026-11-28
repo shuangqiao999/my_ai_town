@@ -92,12 +92,12 @@ pub use props::{
 pub use recording::ReelView;
 pub use resident::{
     ActionReflectionView, ActionResultView, AgentLimitRanges, AgentLimits, AgentState, AgentUsage,
-    AgentWaitView, CalibrationRecordView, ConsolidatedLessonView, ConsolidationRecordView,
-    EmotionView, EvidenceSource, GoalMark, GoalProgress, GoalStatus, HoldCause, LimitRange,
-    MemoryKind, MemoryStatus, OutcomeRecordView, PauseKind, PendingGoalAdjustmentView,
-    PersonalityView, PredictionAccuracy, ReflectionGoalAlignment, ReflectionRisk,
-    RelationshipUpdateView, RelationshipView, RequestKind, RequestStatus, RequestView,
-    ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentInteractionView,
+    AgentWaitView, CalibrationRecordView, ConflictView, ConsolidatedLessonView,
+    ConsolidationRecordView, EmotionView, EvidenceSource, GoalMark, GoalProgress, GoalStatus,
+    HoldCause, LimitRange, MemoryKind, MemoryStatus, OutcomeRecordView, PauseKind,
+    PendingGoalAdjustmentView, PersonalityView, PredictionAccuracy, ReflectionGoalAlignment,
+    ReflectionRisk, RelationshipUpdateView, RelationshipView, RequestKind, RequestStatus,
+    RequestView, ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentInteractionView,
     ResidentMemoryView, ResidentUsage, SelfModelView, UsageSummary, WorldHold,
 };
 pub use roster::{
