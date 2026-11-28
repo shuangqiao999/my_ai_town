@@ -129,6 +129,8 @@ fn detail_view() -> ResidentDetailView {
         skills: vec![],
         tools: vec![],
         resource_nodes: vec![],
+        relationships: vec![],
+        emotions: None,
     }
 }
 

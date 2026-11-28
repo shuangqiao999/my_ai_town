@@ -171,6 +171,15 @@ impl World {
             Force::Steal => self.steal(actor, &target, draft.prop_id.as_deref().unwrap())?,
             Force::Loot => self.loot(actor, &target)?,
         };
+        let hurt = match kind {
+            Force::Push => (3.0, 2.0, 1.0),
+            Force::Rob | Force::Steal => (8.0, 8.0, 4.0),
+            Force::Loot => (6.0, 6.0, 2.0),
+        };
+        self.adjust_relationship(actor, &target, -hurt.0, -hurt.1, hurt.2);
+        self.adjust_relationship(&target, actor, -hurt.0 * 1.5, -hurt.1 * 1.5, hurt.2 * 0.5);
+        self.adjust_emotions(&target, -hurt.0, hurt.2 * 2.0, 0.0);
+        self.adjust_emotions(actor, 0.0, hurt.2 * 0.5, 0.0);
         let now = self.minutes;
         for text in &changes {
             self.actor_mut(actor).journal.record(now, text.clone());

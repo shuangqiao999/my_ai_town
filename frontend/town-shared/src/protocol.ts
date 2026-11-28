@@ -285,6 +285,8 @@ export interface ResidentDetailView {
   skills?: SkillView[]
   tools?: OwnedToolView[]
   resource_nodes?: ResourceNodeView[]
+  relationships?: RelationshipView[]
+  emotions?: EmotionView
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -376,6 +378,20 @@ export interface ResourceNodeView {
   skill?: GatherSkill
   tool?: ToolKind
   owner?: string
+}
+
+export interface RelationshipView {
+  actor_id: string
+  name: string
+  affinity: number
+  trust: number
+  fear: number
+}
+
+export interface EmotionView {
+  valence: number
+  stress: number
+  grief: number
 }
 
 export interface PendingGoalAdjustmentView {

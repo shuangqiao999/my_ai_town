@@ -966,6 +966,13 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
             value["tools"] = json!(tools);
         }
     }
+    let relationships = world.relationship_views(actor);
+    if !relationships.is_empty() {
+        value["relationships"] = json!(relationships);
+    }
+    if let Some(emotions) = world.emotion_view(actor) {
+        value["emotions"] = json!(emotions);
+    }
     Ok((value, cursor))
 }
 

@@ -59,6 +59,7 @@ mod resources;
 pub mod sightings;
 mod simulation;
 mod snapshot;
+mod social;
 pub mod topology;
 pub mod weather;
 pub mod world;

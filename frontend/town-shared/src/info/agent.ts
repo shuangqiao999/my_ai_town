@@ -258,6 +258,25 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           )
         )
       )
+    if (view.relationships?.length)
+      fragment.append(
+        text('h4', '关系'),
+        ...view.relationships.map((rel) =>
+          text(
+            'p',
+            `${rel.name} · 好感 ${rel.affinity.toFixed(0)} · 信任 ${rel.trust.toFixed(0)} · 畏惧 ${rel.fear.toFixed(0)}`,
+            'dim'
+          )
+        )
+      )
+    if (view.emotions)
+      fragment.append(
+        text(
+          'p',
+          `情绪 · 心情 ${view.emotions.valence.toFixed(0)} · 压力 ${view.emotions.stress.toFixed(0)} · 悲伤 ${view.emotions.grief.toFixed(0)}`,
+          'dim'
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

@@ -182,6 +182,7 @@ impl World {
             self.actor_mut(id).journal.roll_day(day - 1);
         }
         self.restock_supplies();
+        self.settle_emotions();
     }
 
     /// 活动自然完成：写执行记录、更新位置、从队列取下一项。

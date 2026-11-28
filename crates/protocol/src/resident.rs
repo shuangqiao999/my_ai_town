@@ -242,6 +242,26 @@ pub struct ResidentDetailView {
     pub tools: Vec<crate::OwnedToolView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resource_nodes: Vec<crate::ResourceNodeView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relationships: Vec<RelationshipView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emotions: Option<EmotionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmotionView {
+    pub valence: f64,
+    pub stress: f64,
+    pub grief: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RelationshipView {
+    pub actor_id: String,
+    pub name: String,
+    pub affinity: f64,
+    pub trust: f64,
+    pub fear: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,7 @@ mod common;
 
 mod agent_actions;
 mod avatar;
+mod emotions;
 mod exploration;
 mod force;
 mod frostlight;
@@ -17,6 +18,7 @@ mod physiology;
 mod precise_navigation;
 mod props;
 mod readable_props;
+mod relationships;
 mod resources;
 mod temporal_integrity;
 mod walk;

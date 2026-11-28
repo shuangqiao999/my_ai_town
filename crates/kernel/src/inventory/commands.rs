@@ -85,6 +85,10 @@ impl World {
                 self.props.set_owner(item, to);
             }
         }
+        self.adjust_relationship(from, to, 2.0, 1.0, 0.0);
+        self.adjust_relationship(to, from, 1.0, 0.5, 0.0);
+        self.adjust_emotions(from, 1.0, -1.0, 0.0);
+        self.adjust_emotions(to, 3.0, -2.0, 0.0);
         self.refresh_inventory();
         Ok(())
     }

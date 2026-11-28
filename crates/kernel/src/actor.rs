@@ -8,6 +8,30 @@ pub(crate) type Actors = BTreeMap<String, Actor>;
 
 // ---------- Actor ----------
 
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Relationship {
+    #[serde(default)]
+    pub affinity: f64,
+    #[serde(default)]
+    pub trust: f64,
+    #[serde(default)]
+    pub fear: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Emotions {
+    #[serde(default)]
+    pub valence: f64,
+    #[serde(default)]
+    pub stress: f64,
+    #[serde(default)]
+    pub grief: f64,
+}
+
+fn is_neutral(e: &Emotions) -> bool {
+    e.valence == 0.0 && e.stress == 0.0 && e.grief == 0.0
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Actor {
     #[serde(default)]
@@ -51,6 +75,12 @@ pub struct Actor {
     /// 采集技能；旧存档没有这一项，按 0 级读入。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skills: BTreeMap<protocol::GatherSkill, protocol::SkillLevel>,
+    /// 对别人的关系；旧存档没有就是彼此陌生。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub relationships: BTreeMap<String, Relationship>,
+    /// 情绪；旧存档没有就是平静。
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub emotions: Emotions,
 }
 
 impl Actor {
@@ -78,6 +108,8 @@ impl Actor {
             places_known: Default::default(),
             found: Default::default(),
             skills: Default::default(),
+            relationships: Default::default(),
+            emotions: Default::default(),
         }
     }
 
