@@ -14,6 +14,9 @@ pub use weather::*;
 mod features;
 pub use features::*;
 
+mod economy;
+pub use economy::*;
+
 mod game_mode;
 pub use game_mode::*;
 
@@ -99,7 +102,7 @@ pub use resident::{
     ReflectionGoalAlignment, ReflectionRisk, RelationshipUpdateView, RelationshipView, RequestKind,
     RequestStatus, RequestView, ResidentAgentView, ResidentDetailView, ResidentGoalView,
     ResidentInteractionView, ResidentMemoryView, ResidentUsage, SelfModelView, UsageSummary,
-    WorldHold,
+    WalletView, WorldHold,
 };
 pub use roster::{
     ActivityKind, MemberKind, MovementPhase, MovementView, PlanView, RosterLocale, RosterMember,

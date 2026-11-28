@@ -14,4 +14,6 @@ pub struct FeatureFlags {
     pub conflicts: bool,
     pub lifecycle: bool,
     pub culture: bool,
+    pub economy: bool,
+    pub finance: bool,
 }

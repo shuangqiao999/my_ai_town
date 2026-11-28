@@ -453,6 +453,16 @@ pub(super) fn gather() -> Value {
         &["node_id", "action_id"],
     )
 }
+pub(super) fn pay_money() -> Value {
+    object(
+        json!({
+            "to": {"type":"string"},
+            "amount": {"type":"integer","minimum":1},
+            "memo": {"type":"string"}
+        }),
+        &["to", "amount"],
+    )
+}
 pub(super) fn interact() -> Value {
     interaction_operations(|c| {
         !matches!(

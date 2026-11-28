@@ -980,6 +980,9 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     if let Some(culture) = world.culture_view() {
         value["culture"] = json!(culture);
     }
+    if let Some(wallet) = world.wallet_view(actor) {
+        value["wallet"] = json!(wallet);
+    }
     Ok((value, cursor))
 }
 

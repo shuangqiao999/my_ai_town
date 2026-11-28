@@ -209,6 +209,7 @@ fn check_prop_action<'a>(
     );
     w.owner_blocks(actor, &spot.prop)?;
     if let Some(action) = &spot.action {
+        w.check_action_money(actor, action)?;
         let recipient = draft.and_then(|d| d.recipient.as_deref());
         crate::physiology::check_body_use(w, actor, locale, &spot.prop, action, recipient)?;
     }

@@ -137,6 +137,8 @@ pub(crate) struct WorldSetup {
     pub default_tuning: NeedsTuning,
     /// 分阶段功能开关，来自应用配置。
     pub features: protocol::FeatureFlags,
+    /// 当前地图的经济参数。
+    pub economy_rules: protocol::EconomyRules,
 }
 
 impl WorldSetup {
@@ -152,6 +154,7 @@ impl WorldSetup {
         let mut world = World::new(topo, START_MINUTES, self.need_rules.clone());
         world.set_default_tuning(self.default_tuning);
         world.set_features(self.features);
+        world.set_economy_rules(self.economy_rules.clone());
         world.set_placer(Box::new(self.scene.clone()));
         world.walk_map = self.walk_map.clone();
         if let Some(rules) = &self.weather_rules {

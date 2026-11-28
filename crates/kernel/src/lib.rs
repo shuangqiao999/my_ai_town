@@ -33,6 +33,7 @@ pub mod calendar;
 pub mod content;
 mod culture;
 mod discovery;
+mod economy;
 pub mod error;
 mod execution;
 pub mod exploration;

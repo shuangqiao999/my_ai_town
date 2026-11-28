@@ -48,6 +48,7 @@ const toolLabels: Record<string, string> = {
   set_goal: '记录目标',
   run_actions: '行动',
   gather: '采集',
+  pay_money: '转钱',
   interact: '聊天',
   offer_invitation: '发起邀请',
   reply_invitation: '回应邀请',

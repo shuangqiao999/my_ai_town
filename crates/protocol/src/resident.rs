@@ -250,6 +250,16 @@ pub struct ResidentDetailView {
     pub conflicts: Vec<ConflictView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub culture: Option<CultureView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet: Option<WalletView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WalletView {
+    pub currency: String,
+    pub balance: i64,
+    pub debt: i64,
+    pub credit_limit: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -387,6 +387,7 @@ impl ResidentRuntime {
             emotions: world.emotion_view(actor),
             conflicts: world.conflict_views(actor),
             culture: world.culture_view(),
+            wallet: world.wallet_view(actor),
         })
     }
 }

@@ -35,7 +35,8 @@
           }
         ],
         "completion": "activity",
-        "conditions": []
+        "conditions": [],
+        "wage": 20
       },
       {
         "id": "take_hand_axe",
@@ -322,7 +323,23 @@
         "duration_minutes": 10.0,
         "during": [],
         "completion": "activity",
-        "conditions": []
+        "conditions": [],
+        "price": 8,
+        "on_complete": [
+          {
+            "kind": "give_item",
+            "count": 1,
+            "item": {
+              "id": "core:market-fish",
+              "version": 1,
+              "name": "鲜鱼",
+              "description": "刚从鱼摊买来的鱼。",
+              "portable": true,
+              "stack_limit": 5,
+              "actions": []
+            }
+          }
+        ]
       }
     ]
   },
@@ -346,7 +363,23 @@
         "duration_minutes": 10.0,
         "during": [],
         "completion": "activity",
-        "conditions": []
+        "conditions": [],
+        "price": 6,
+        "on_complete": [
+          {
+            "kind": "give_item",
+            "count": 1,
+            "item": {
+              "id": "core:portable-flower",
+              "version": 1,
+              "name": "一束花",
+              "description": "花摊包好的一束花。",
+              "portable": true,
+              "stack_limit": 5,
+              "actions": []
+            }
+          }
+        ]
       }
     ]
   },
@@ -370,7 +403,23 @@
         "duration_minutes": 10.0,
         "during": [],
         "completion": "activity",
-        "conditions": []
+        "conditions": [],
+        "price": 6,
+        "on_complete": [
+          {
+            "kind": "give_item",
+            "count": 1,
+            "item": {
+              "id": "core:portable-flower",
+              "version": 1,
+              "name": "一束花",
+              "description": "花摊包好的一束花。",
+              "portable": true,
+              "stack_limit": 5,
+              "actions": []
+            }
+          }
+        ]
       }
     ]
   },
@@ -394,7 +443,23 @@
         "duration_minutes": 10.0,
         "during": [],
         "completion": "activity",
-        "conditions": []
+        "conditions": [],
+        "price": 5,
+        "on_complete": [
+          {
+            "kind": "give_item",
+            "count": 1,
+            "item": {
+              "id": "core:market-goods",
+              "version": 1,
+              "name": "日用品",
+              "description": "杂货摊买来的一包日用品。",
+              "portable": true,
+              "stack_limit": 5,
+              "actions": []
+            }
+          }
+        ]
       }
     ]
   },
@@ -418,7 +483,23 @@
         "duration_minutes": 10.0,
         "during": [],
         "completion": "activity",
-        "conditions": []
+        "conditions": [],
+        "price": 5,
+        "on_complete": [
+          {
+            "kind": "give_item",
+            "count": 1,
+            "item": {
+              "id": "core:market-goods",
+              "version": 1,
+              "name": "日用品",
+              "description": "杂货摊买来的一包日用品。",
+              "portable": true,
+              "stack_limit": 5,
+              "actions": []
+            }
+          }
+        ]
       }
     ]
   },

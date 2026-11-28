@@ -110,7 +110,22 @@ fn load_map(
         scene: ScenePlacer::new(manifest.as_ref()),
         default_tuning: startup::survival_tuning(survival)?,
         features: load_features(&app.features_path),
+        economy_rules: load_economy_rules(document)?,
     })
+}
+
+fn load_economy_rules(document: &serde_json::Value) -> Result<protocol::EconomyRules, HostError> {
+    let rules = document
+        .get("economy")
+        .cloned()
+        .map(serde_json::from_value::<protocol::EconomyRules>)
+        .transpose()
+        .map_err(|e| HostError::Config(format!("地图 economy 配置无效：{e}")))?
+        .unwrap_or_default();
+    rules
+        .validate()
+        .map_err(|e| HostError::Config(format!("地图 economy 配置无效：{e}")))?;
+    Ok(rules)
 }
 
 /// 缺文件、空文件或旧格式都按全关处理；开关只影响新增机制。

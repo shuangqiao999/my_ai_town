@@ -5,6 +5,7 @@ mod agent_actions;
 mod avatar;
 mod conflicts;
 mod culture;
+mod economy;
 mod emotions;
 mod exploration;
 mod force;

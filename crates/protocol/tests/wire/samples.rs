@@ -133,6 +133,7 @@ fn detail_view() -> ResidentDetailView {
         emotions: None,
         conflicts: vec![],
         culture: None,
+        wallet: None,
     }
 }
 

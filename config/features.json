@@ -7,5 +7,7 @@
   "growth": true,
   "conflicts": true,
   "lifecycle": true,
-  "culture": true
+  "culture": true,
+  "economy": true,
+  "finance": true
 }

@@ -295,6 +295,14 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           text('p', `${norm.name} · ${norm.weight.toFixed(0)}`, 'dim')
         )
       )
+    if (view.wallet)
+      fragment.append(
+        text(
+          'p',
+          `钱包 · ${view.wallet.balance} ${view.wallet.currency} · 债务 ${view.wallet.debt} · 额度 ${view.wallet.credit_limit}`,
+          'dim'
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

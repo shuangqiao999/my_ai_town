@@ -37,6 +37,7 @@ pub enum ToolName {
     SetGoal,
     RunActions,
     Gather,
+    PayMoney,
     Interact,
     OfferInvitation,
     ReplyInvitation,
@@ -66,6 +67,7 @@ impl ToolName {
             Self::SetGoal => "set_goal",
             Self::RunActions => "run_actions",
             Self::Gather => "gather",
+            Self::PayMoney => "pay_money",
             Self::Interact => "interact",
             Self::OfferInvitation => "offer_invitation",
             Self::ReplyInvitation => "reply_invitation",
@@ -90,6 +92,7 @@ impl ToolName {
             self,
             Self::RunActions
                 | Self::Gather
+                | Self::PayMoney
                 | Self::Interact
                 | Self::OfferInvitation
                 | Self::ReplyInvitation
@@ -225,7 +228,7 @@ impl ToolSpec {
     }
 }
 
-pub const TOOLS: [ToolSpec; 16] = [
+pub const TOOLS: [ToolSpec; 17] = [
     ToolSpec {
         name: ToolName::ContextRead,
         description: || {
@@ -308,6 +311,15 @@ pub const TOOLS: [ToolSpec; 16] = [
         },
         parameters: schema::gather,
         exec: gather,
+    },
+    ToolSpec {
+        name: ToolName::PayMoney,
+        description: || {
+            "把现金转给同一地点的另一个人；to 填对方 ID，amount 填正整数。余额不足会整笔失败。"
+                .into()
+        },
+        parameters: schema::pay_money,
+        exec: pay_money,
     },
     ToolSpec {
         name: ToolName::OfferInvitation,
@@ -459,6 +471,9 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
     if world.features().resources {
         list.push(spec(ToolName::Gather).definition());
     }
+    if world.features().economy {
+        list.push(spec(ToolName::PayMoney).definition());
+    }
     if let Some(description) = world.game_mode_tool(actor) {
         let mut definition = spec(ToolName::ModeAction).definition();
         definition["function"]["description"] = json!(description);
@@ -472,7 +487,10 @@ pub fn definitions(kind: RequestKind) -> Vec<Value> {
     TOOLS
         .iter()
         .filter(|t| {
-            t.name.allowed_in(kind) && t.name != ToolName::ModeAction && t.name != ToolName::Gather
+            t.name.allowed_in(kind)
+                && t.name != ToolName::ModeAction
+                && t.name != ToolName::Gather
+                && t.name != ToolName::PayMoney
         })
         .map(|t| {
             let mut definition = t.definition();
@@ -557,6 +575,14 @@ struct GatherArgs {
     action_id: String,
     #[serde(default)]
     tool_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PayArgs {
+    to: String,
+    amount: i64,
+    #[serde(default)]
+    memo: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -992,6 +1018,28 @@ fn gather(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolErr
         group_id,
         reported_running: false,
     }))
+}
+
+fn pay_money(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
+    if !ctx.world.features().economy {
+        return Err(ToolError::rejected("经济开关未开启"));
+    }
+    let args = decode::<PayArgs>(&call.arguments)?;
+    let actor = ctx.session.actor_id.clone();
+    let recipient = ctx
+        .world
+        .actor(&args.to)
+        .ok_or_else(|| ToolError::rejected("收款人不存在"))?;
+    let here = ctx.world.actor(&actor).map(|a| a.locus.locale.clone());
+    if here.as_deref() != Some(recipient.locus.locale.as_str()) {
+        return Err(ToolError::rejected("只能给同一地点的人转钱"));
+    }
+    ctx.world.transfer_money(&actor, &args.to, args.amount)?;
+    Ok(ToolOutcome::Complete(json!({
+        "paid": args.amount,
+        "balance": ctx.world.wallet(&actor),
+        "memo": args.memo
+    })))
 }
 
 fn mode_action(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {

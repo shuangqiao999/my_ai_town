@@ -289,6 +289,7 @@ export interface ResidentDetailView {
   emotions?: EmotionView
   conflicts?: ConflictView[]
   culture?: CultureView
+  wallet?: WalletView
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -410,6 +411,13 @@ export interface CultureNormView {
 
 export interface CultureView {
   norms: CultureNormView[]
+}
+
+export interface WalletView {
+  currency: string
+  balance: number
+  debt: number
+  credit_limit: number
 }
 
 export interface PendingGoalAdjustmentView {

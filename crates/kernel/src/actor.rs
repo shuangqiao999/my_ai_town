@@ -94,6 +94,13 @@ pub struct Actor {
     /// 对别人的怨气；旧存档没有就是没有过节。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub grievances: BTreeMap<String, Grievance>,
+    /// 现金余额；旧存档和未开经济时都是 0。
+    #[serde(default, skip_serializing_if = "is_zero_money")]
+    pub wallet: i64,
+}
+
+fn is_zero_money(value: &i64) -> bool {
+    *value == 0
 }
 
 impl Actor {
@@ -124,6 +131,7 @@ impl Actor {
             relationships: Default::default(),
             emotions: Default::default(),
             grievances: Default::default(),
+            wallet: 0,
         }
     }
 

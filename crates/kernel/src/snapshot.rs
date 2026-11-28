@@ -66,6 +66,8 @@ pub struct WorldSnapshot {
     owners: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "is_empty_culture")]
     culture: crate::culture::Culture,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    treasury: Option<i64>,
     /// 旧存档没有这一项，按全部开启读入。
     #[serde(default)]
     physiology: protocol::PhysiologySwitches,
@@ -124,6 +126,7 @@ impl World {
             tool_durability: self.props.tool_durability.clone(),
             owners: self.props.owners.clone(),
             culture: self.culture.clone(),
+            treasury: self.features.economy.then_some(self.economy.treasury),
             physiology: self.physiology,
             miracles: self.miracles,
             strangers: self.strangers,
@@ -220,6 +223,7 @@ impl World {
         );
         candidate.default_tuning = self.default_tuning;
         candidate.features = self.features;
+        candidate.economy_rules = self.economy_rules.clone();
         candidate.walk_map = self.walk_map.clone();
         candidate.weather = self.restored_weather(snapshot)?;
         candidate.props.base_locales = self.props.base_locales.clone();
@@ -259,6 +263,9 @@ impl World {
         candidate.props.tool_durability = snapshot.tool_durability.clone();
         candidate.props.owners = snapshot.owners.clone();
         candidate.culture = snapshot.culture.clone();
+        candidate.economy.treasury = snapshot
+            .treasury
+            .unwrap_or(candidate.economy_rules.treasury);
         let inventory = snapshot.inventory.clone().unwrap_or_default();
         inventory.validate(
             &candidate.topo,

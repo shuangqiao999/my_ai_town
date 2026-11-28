@@ -123,6 +123,15 @@ pub struct Action {
     /// 采集元数据；只有开了 resources 开关并经由 gather 动作时才生效。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<protocol::GatherRecipe>,
+    /// 购买价格；开了 economy 才扣款。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<i64>,
+    /// 完成后的工资；开了 economy 才发放。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wage: Option<i64>,
+    /// 出售价格；开了 economy 才收款。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sell_price: Option<i64>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

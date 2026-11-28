@@ -40,6 +40,10 @@ pub struct World {
     pub(crate) features: protocol::FeatureFlags,
     /// 小镇共同规范与故事；开关关闭时不写入。
     pub(crate) culture: crate::culture::Culture,
+    /// 当前地图的经济参数；不写入存档。
+    pub(crate) economy_rules: protocol::EconomyRules,
+    /// 镇公所预算等经济状态；写入存档。
+    pub(crate) economy: crate::economy::Economy,
     /// 可供性索引（由道具表派生，affordance.rs）
     pub affordances: Affordances,
     /// 道具实例的运行期状态：放置、墓碑、补给（props/state.rs）
@@ -84,6 +88,10 @@ impl World {
             default_tuning: crate::needs::default_tuning(),
             features: Default::default(),
             culture: Default::default(),
+            economy_rules: Default::default(),
+            economy: crate::economy::Economy {
+                treasury: protocol::EconomyRules::default().treasury,
+            },
             inventory: Default::default(),
             interactions: Default::default(),
             minutes: start_minutes,
