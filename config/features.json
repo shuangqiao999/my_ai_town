@@ -1,11 +1,11 @@
 {
-  "resources": false,
-  "ownership": false,
-  "skills": false,
-  "relationships": false,
-  "emotions": false,
-  "growth": false,
-  "conflicts": false,
-  "lifecycle": false,
-  "culture": false
+  "resources": true,
+  "ownership": true,
+  "skills": true,
+  "relationships": true,
+  "emotions": true,
+  "growth": true,
+  "conflicts": true,
+  "lifecycle": true,
+  "culture": true
 }
