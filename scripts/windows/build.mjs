@@ -151,6 +151,23 @@ function assemble(splashIcon) {
 }
 
 /** 包里每个程序都只能依赖系统自带的 DLL（应用壳另外依赖旁边的 WebView2Loader.dll） */
+function checkBundle(app) {
+  const required = [
+    'resources/web/game.html',
+    'resources/app/data/maps/2d-town/map.json',
+    'resources/app/data/maps/spring-valley/map.json',
+    'resources/app/data/maps/broken-towers/map.json',
+    'resources/app/data/props/core/definitions.json',
+    'resources/app/config/resident-library',
+    'resources/app/config/features.json',
+    'resources/app/config/application.json',
+    'resources/app/licenses/LICENSE',
+  ]
+  for (const rel of required) {
+    if (!fs.existsSync(path.join(app, rel))) throw Error(`安装包缺少 ${rel}`)
+  }
+}
+
 function checkDlls(app) {
   const programs = []
   const walk = (dir) => {
@@ -183,6 +200,7 @@ function main() {
   if (!args.includes('--skip-web')) run('corepack', ['pnpm', 'build'])
   if (!args.includes('--skip-rust')) buildRust(version, icon)
   const { app, files, builtin } = assemble(splashIcon)
+  checkBundle(app)
   checkDlls(app)
   console.log(
     builtin
