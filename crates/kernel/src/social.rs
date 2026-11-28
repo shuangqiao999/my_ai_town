@@ -199,7 +199,7 @@ impl crate::World {
                 self.props.set_owner(&prop, &heir);
             }
             self.adjust_emotions(&heir, -5.0, 8.0, 10.0);
-            self.record_culture("inheritance", 1.0, None);
+            self.record_culture("inheritance", 1.0, Some("一位居民去世，产业被继承".into()));
         } else {
             for prop in props {
                 self.props.clear_owner(&prop);

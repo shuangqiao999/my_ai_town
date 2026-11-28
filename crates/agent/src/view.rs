@@ -390,6 +390,7 @@ impl ResidentRuntime {
             wallet: world.wallet_view(actor),
             bank: world.bank_view(actor),
             loans: world.loan_contracts(actor),
+            owned_props: world.owned_props(actor),
         })
     }
 }

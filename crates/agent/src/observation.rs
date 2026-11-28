@@ -990,6 +990,10 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     if !loans.is_empty() {
         value["loans"] = json!(loans);
     }
+    let owned = world.owned_props(actor);
+    if !owned.is_empty() {
+        value["owned_props"] = json!(owned);
+    }
     Ok((value, cursor))
 }
 

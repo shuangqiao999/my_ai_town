@@ -256,6 +256,15 @@ pub struct ResidentDetailView {
     pub bank: Option<BankAccountView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loans: Vec<LoanContractView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owned_props: Vec<OwnedPropView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnedPropView {
+    pub id: String,
+    pub name: String,
+    pub locale: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -294,6 +303,8 @@ pub struct WalletView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CultureView {
     pub norms: Vec<CultureNormView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stories: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

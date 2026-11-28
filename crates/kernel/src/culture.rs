@@ -40,6 +40,9 @@ impl crate::World {
             .collect();
         norms.sort_by(|a, b| b.weight.total_cmp(&a.weight));
         norms.truncate(8);
-        Some(protocol::CultureView { norms })
+        Some(protocol::CultureView {
+            norms,
+            stories: self.culture.stories.iter().rev().take(5).cloned().collect(),
+        })
     }
 }

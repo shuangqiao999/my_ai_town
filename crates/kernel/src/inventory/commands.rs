@@ -89,7 +89,7 @@ impl World {
         self.adjust_relationship(to, from, 1.0, 0.5, 0.0);
         self.adjust_emotions(from, 1.0, -1.0, 0.0);
         self.adjust_emotions(to, 3.0, -2.0, 0.0);
-        self.record_culture("reciprocity", 1.0, None);
+        self.record_culture("reciprocity", 1.0, Some("有人把东西送给了别人".into()));
         self.refresh_inventory();
         Ok(())
     }

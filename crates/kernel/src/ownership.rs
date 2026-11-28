@@ -135,6 +135,27 @@ impl crate::World {
         Ok(vec![format!("认领了 {}", self.name_of(&prop))])
     }
 
+    pub fn owned_props(&self, actor: &str) -> Vec<protocol::OwnedPropView> {
+        if !self.features.ownership {
+            return vec![];
+        }
+        let mut views: Vec<_> = self
+            .props
+            .owners
+            .iter()
+            .filter(|(_, owner)| owner.as_str() == actor)
+            .filter_map(|(id, _)| self.topo.prop(id))
+            .filter(|p| !p.withdrawn)
+            .map(|p| protocol::OwnedPropView {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                locale: p.locale.clone(),
+            })
+            .collect();
+        views.sort_by(|a, b| a.name.cmp(&b.name));
+        views
+    }
+
     fn name_of(&self, prop: &str) -> String {
         self.topo
             .prop(prop)

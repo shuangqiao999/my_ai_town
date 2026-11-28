@@ -293,7 +293,8 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         text('h4', '小镇风气'),
         ...view.culture.norms.map((norm) =>
           text('p', `${norm.name} · ${norm.weight.toFixed(0)}`, 'dim')
-        )
+        ),
+        ...(view.culture.stories ?? []).map((story) => text('p', story, 'dim'))
       )
     if (view.wallet)
       fragment.append(
@@ -321,6 +322,11 @@ export function createAgentView(box: HTMLElement, recorded = false) {
             'dim'
           )
         )
+      )
+    if (view.owned_props?.length)
+      fragment.append(
+        text('h4', '名下产业'),
+        ...view.owned_props.map((prop) => text('p', `${prop.name} · ${prop.locale}`, 'dim'))
       )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),

@@ -33,6 +33,7 @@ fn claim_blocks_others_and_transfer_moves_ownership() {
     common::run(&mut w, "r1", "claim", property("认领", "basket", None)).unwrap();
     common::finish(&mut w, "r1", "claim");
     assert_eq!(w.props().owner("basket"), Some("r1"));
+    assert_eq!(w.owned_props("r1")[0].name, "篮子");
 
     let refused = common::run(
         &mut w,

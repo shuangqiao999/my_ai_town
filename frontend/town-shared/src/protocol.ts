@@ -292,6 +292,7 @@ export interface ResidentDetailView {
   wallet?: WalletView
   bank?: BankAccountView
   loans?: LoanContractView[]
+  owned_props?: OwnedPropView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -413,6 +414,7 @@ export interface CultureNormView {
 
 export interface CultureView {
   norms: CultureNormView[]
+  stories?: string[]
 }
 
 export interface WalletView {
@@ -437,6 +439,12 @@ export interface LoanContractView {
   outstanding: number
   due_day: number
   status: LoanContractStatus
+}
+
+export interface OwnedPropView {
+  id: string
+  name: string
+  locale: string
 }
 
 export interface PendingGoalAdjustmentView {
