@@ -79,7 +79,7 @@ impl crate::World {
                     event_kind: Some(protocol::PublicEventKind::Culture),
                     ..Default::default()
                 },
-                text,
+                "小镇里传开了一件事".into(),
             );
         }
     }
