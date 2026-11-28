@@ -245,6 +245,18 @@ impl World {
         {
             self.note_pledge(actor, &listener, text);
         }
+        if matches!(command, InteractionCommand::Say { .. }) {
+            if let Ok(item) = &result {
+                let partner = if item.initiator == actor {
+                    &item.partner
+                } else {
+                    &item.initiator
+                };
+                self.adjust_relationship(actor, partner, 0.2, 0.1, 0.0);
+                self.adjust_relationship(partner, actor, 0.1, 0.1, 0.0);
+                self.adjust_emotions(actor, 0.5, -0.2, 0.0);
+            }
+        }
         result
     }
 
