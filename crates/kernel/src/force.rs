@@ -181,6 +181,7 @@ impl World {
         self.adjust_emotions(&target, -hurt.0, hurt.2 * 2.0, 0.0);
         self.adjust_emotions(actor, 0.0, hurt.2 * 0.5, 0.0);
         self.add_grievance(&target, actor, hurt.0, kind.label());
+        self.record_culture("violence", hurt.0, None);
         let now = self.minutes;
         for text in &changes {
             self.actor_mut(actor).journal.record(now, text.clone());

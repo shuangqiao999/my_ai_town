@@ -64,6 +64,8 @@ pub struct WorldSnapshot {
     tool_durability: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     owners: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "is_empty_culture")]
+    culture: crate::culture::Culture,
     /// 旧存档没有这一项，按全部开启读入。
     #[serde(default)]
     physiology: protocol::PhysiologySwitches,
@@ -121,6 +123,7 @@ impl World {
             supplies: self.props.supplies.clone(),
             tool_durability: self.props.tool_durability.clone(),
             owners: self.props.owners.clone(),
+            culture: self.culture.clone(),
             physiology: self.physiology,
             miracles: self.miracles,
             strangers: self.strangers,
@@ -255,6 +258,7 @@ impl World {
         candidate.props.supplies = snapshot.supplies.clone();
         candidate.props.tool_durability = snapshot.tool_durability.clone();
         candidate.props.owners = snapshot.owners.clone();
+        candidate.culture = snapshot.culture.clone();
         let inventory = snapshot.inventory.clone().unwrap_or_default();
         inventory.validate(
             &candidate.topo,
@@ -610,6 +614,10 @@ fn check_cond(cond: &StopCond) -> Result<()> {
 
 /// 自由位置落在所在区域外（大逃杀第二局：有人站在新放的道具跟前，落在可走格子外面）：挪到同一处所里
 /// 最近的走得通的一点，读档不再整个失败。挪不了的不动，照旧由校验拒绝。
+fn is_empty_culture(culture: &crate::culture::Culture) -> bool {
+    culture.norms.is_empty() && culture.stories.is_empty()
+}
+
 fn settle_free(map: &crate::avatar::WalkMap, locus: &mut Locus) {
     let At::Free {
         space, position, ..

@@ -36,6 +36,7 @@ fn world() -> World {
     let mut w = common::world_with(topology(), 420.0, &[("r", "阿树", "loc_a")]);
     w.set_features(FeatureFlags {
         resources: true,
+        skills: true,
         ..Default::default()
     });
     w
@@ -105,6 +106,18 @@ fn gather_without_tool_is_slower_and_yields_less() {
 }
 
 #[test]
+fn gather_works_without_skill_tracking_when_skills_flag_is_off() {
+    let mut w = common::world_with(topology(), 420.0, &[("r", "阿树", "loc_a")]);
+    w.set_features(FeatureFlags {
+        resources: true,
+        ..Default::default()
+    });
+    common::run(&mut w, "r", "g5", draft(None)).unwrap();
+    common::finish(&mut w, "r", "g5");
+    assert!(w.actor("r").unwrap().skills.is_empty());
+}
+
+#[test]
 fn gather_is_rejected_when_flag_is_off() {
     let mut w = common::world_with(topology(), 420.0, &[("r", "阿树", "loc_a")]);
     let err = common::run(&mut w, "r", "g3", draft(Some("axe"))).unwrap_err();
@@ -130,6 +143,7 @@ fn skills_and_tool_durability_survive_reload() {
     let mut fresh = common::world_with(topology(), 420.0, &[("r", "阿树", "loc_a")]);
     fresh.set_features(FeatureFlags {
         resources: true,
+        skills: true,
         ..Default::default()
     });
     let restored = common::restore(&w, fresh);

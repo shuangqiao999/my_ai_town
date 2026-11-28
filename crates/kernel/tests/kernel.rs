@@ -4,6 +4,7 @@ mod common;
 mod agent_actions;
 mod avatar;
 mod conflicts;
+mod culture;
 mod emotions;
 mod exploration;
 mod force;

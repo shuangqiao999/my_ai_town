@@ -51,6 +51,7 @@ fn gather_tool_and_resource_nodes_appear_only_when_resources_flag_is_on() {
 
     w.set_features(FeatureFlags {
         resources: true,
+        skills: true,
         ..Default::default()
     });
     assert!(has_gather(&w));
@@ -63,6 +64,7 @@ fn gather_tool_submits_a_gather_action() {
     let mut w = node_world();
     w.set_features(FeatureFlags {
         resources: true,
+        skills: true,
         ..Default::default()
     });
     let mut s = Session::new(1, "r1", "");

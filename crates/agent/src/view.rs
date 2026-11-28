@@ -288,6 +288,7 @@ impl ResidentRuntime {
         let a = world.actor(actor)?;
         let (s, memories) = self.session_with_memory_views(actor)?;
         let show_resources = world.features().resources;
+        let show_skills = show_resources && world.features().skills;
         Some(ResidentDetailView {
             goals: goal_views(s),
             results: recent_results(a),
@@ -306,7 +307,7 @@ impl ResidentRuntime {
             personality: Some(s.personality),
             self_model: Some(s.self_model.clone()),
             pending_goal_adjustment: s.pending_goal_adjustment.clone(),
-            skills: if show_resources {
+            skills: if show_skills {
                 a.skills
                     .iter()
                     .map(|(skill, level)| protocol::SkillView {
@@ -385,6 +386,7 @@ impl ResidentRuntime {
             relationships: world.relationship_views(actor),
             emotions: world.emotion_view(actor),
             conflicts: world.conflict_views(actor),
+            culture: world.culture_view(),
         })
     }
 }

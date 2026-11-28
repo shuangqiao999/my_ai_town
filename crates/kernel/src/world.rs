@@ -38,6 +38,8 @@ pub struct World {
     pub(crate) default_tuning: NeedsTuning,
     /// 分阶段功能的全局开关；由 host 按应用配置注入，不写入世界快照。
     pub(crate) features: protocol::FeatureFlags,
+    /// 小镇共同规范与故事；开关关闭时不写入。
+    pub(crate) culture: crate::culture::Culture,
     /// 可供性索引（由道具表派生，affordance.rs）
     pub affordances: Affordances,
     /// 道具实例的运行期状态：放置、墓碑、补给（props/state.rs）
@@ -81,6 +83,7 @@ impl World {
             topo,
             default_tuning: crate::needs::default_tuning(),
             features: Default::default(),
+            culture: Default::default(),
             inventory: Default::default(),
             interactions: Default::default(),
             minutes: start_minutes,

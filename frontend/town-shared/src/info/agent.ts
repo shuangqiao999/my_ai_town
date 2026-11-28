@@ -288,6 +288,13 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           )
         )
       )
+    if (view.culture?.norms.length)
+      fragment.append(
+        text('h4', '小镇风气'),
+        ...view.culture.norms.map((norm) =>
+          text('p', `${norm.name} · ${norm.weight.toFixed(0)}`, 'dim')
+        )
+      )
     fragment.append(
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),

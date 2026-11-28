@@ -935,7 +935,7 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         if !nodes.is_empty() {
             value["resource_nodes"] = json!(nodes);
         }
-        if !a.skills.is_empty() {
+        if world.features().skills && !a.skills.is_empty() {
             value["skills"] = json!(a
                 .skills
                 .iter()
@@ -976,6 +976,9 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     let conflicts = world.conflict_views(actor);
     if !conflicts.is_empty() {
         value["conflicts"] = json!(conflicts);
+    }
+    if let Some(culture) = world.culture_view() {
+        value["culture"] = json!(culture);
     }
     Ok((value, cursor))
 }

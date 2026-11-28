@@ -288,6 +288,7 @@ export interface ResidentDetailView {
   relationships?: RelationshipView[]
   emotions?: EmotionView
   conflicts?: ConflictView[]
+  culture?: CultureView
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -400,6 +401,15 @@ export interface ConflictView {
   name: string
   severity: number
   cause: string
+}
+
+export interface CultureNormView {
+  name: string
+  weight: number
+}
+
+export interface CultureView {
+  norms: CultureNormView[]
 }
 
 export interface PendingGoalAdjustmentView {

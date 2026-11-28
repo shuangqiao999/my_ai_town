@@ -248,6 +248,19 @@ pub struct ResidentDetailView {
     pub emotions: Option<EmotionView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<ConflictView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture: Option<CultureView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CultureView {
+    pub norms: Vec<CultureNormView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CultureNormView {
+    pub name: String,
+    pub weight: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
