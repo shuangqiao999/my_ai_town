@@ -24,6 +24,8 @@ fn emotions_clamp_and_are_hidden_without_flag() {
     assert_eq!(view.valence, 100.0);
     assert_eq!(view.stress, 100.0);
     assert_eq!(view.grief, 0.0);
+    assert_eq!(view.reason.as_deref(), Some("日常变化"));
+    assert_eq!(view.delta.unwrap().valence, 200.0);
 
     let mut off = common::world_with(
         common::two_places(json!([])),

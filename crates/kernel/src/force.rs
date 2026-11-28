@@ -178,10 +178,14 @@ impl World {
         };
         self.adjust_relationship(actor, &target, -hurt.0, -hurt.1, hurt.2);
         self.adjust_relationship(&target, actor, -hurt.0 * 1.5, -hurt.1 * 1.5, hurt.2 * 0.5);
-        self.adjust_emotions(&target, -hurt.0, hurt.2 * 2.0, 0.0);
-        self.adjust_emotions(actor, 0.0, hurt.2 * 0.5, 0.0);
+        self.adjust_emotions_with_reason(&target, -hurt.0, hurt.2 * 2.0, 0.0, "发生冲突");
+        self.adjust_emotions_with_reason(actor, 0.0, hurt.2 * 0.5, 0.0, "发生冲突");
         self.add_grievance(&target, actor, hurt.0, kind.label());
-        self.record_culture("violence", hurt.0, Some("有人动了手".into()));
+        let names = vec![
+            self.actors[actor].name.clone(),
+            self.actors[&target].name.clone(),
+        ];
+        self.record_culture_with_actors("violence", hurt.0, Some("有人动了手".into()), names);
         let now = self.minutes;
         for text in &changes {
             self.actor_mut(actor).journal.record(now, text.clone());

@@ -33,7 +33,11 @@ fn claim_blocks_others_and_transfer_moves_ownership() {
     common::run(&mut w, "r1", "claim", property("认领", "basket", None)).unwrap();
     common::finish(&mut w, "r1", "claim");
     assert_eq!(w.props().owner("basket"), Some("r1"));
-    assert_eq!(w.owned_props("r1")[0].name, "篮子");
+    let owned = &w.owned_props("r1")[0];
+    assert_eq!(owned.name, "篮子");
+    assert_eq!(owned.quantity, 1);
+    assert_eq!(owned.source, protocol::OwnedPropSource::Claim);
+    assert!(owned.tradable);
 
     let refused = common::run(
         &mut w,

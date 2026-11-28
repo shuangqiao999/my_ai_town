@@ -254,7 +254,7 @@ impl World {
                 };
                 self.adjust_relationship(actor, partner, 0.2, 0.1, 0.0);
                 self.adjust_relationship(partner, actor, 0.1, 0.1, 0.0);
-                self.adjust_emotions(actor, 0.5, -0.2, 0.0);
+                self.adjust_emotions_with_reason(actor, 0.5, -0.2, 0.0, "交谈");
             }
         }
         result

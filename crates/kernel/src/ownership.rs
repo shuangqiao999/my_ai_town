@@ -128,10 +128,12 @@ impl crate::World {
                 .actors
                 .get(&to)
                 .map_or_else(|| to.clone(), |a| a.name.clone());
-            self.props.set_owner(&prop, &to);
+            self.props
+                .set_owner(&prop, &to, protocol::OwnedPropSource::Gift);
             return Ok(vec![format!("把 {} 转给了 {name}", self.name_of(&prop))]);
         }
-        self.props.set_owner(&prop, actor);
+        self.props
+            .set_owner(&prop, actor, protocol::OwnedPropSource::Claim);
         Ok(vec![format!("认领了 {}", self.name_of(&prop))])
     }
 
@@ -139,21 +141,40 @@ impl crate::World {
         if !self.features.ownership {
             return vec![];
         }
-        let mut views: Vec<_> = self
-            .props
-            .owners
-            .iter()
-            .filter(|(_, owner)| owner.as_str() == actor)
-            .filter_map(|(id, _)| self.topo.prop(id))
-            .filter(|p| !p.withdrawn)
-            .map(|p| protocol::OwnedPropView {
-                id: p.id.clone(),
-                name: p.name.clone(),
-                locale: p.locale.clone(),
-            })
-            .collect();
-        views.sort_by(|a, b| a.name.cmp(&b.name));
-        views
+        let mut groups: std::collections::BTreeMap<
+            (String, String, protocol::OwnedPropSource, bool),
+            (String, u32),
+        > = std::collections::BTreeMap::new();
+        for (id, owner) in &self.props.owners {
+            if owner != actor {
+                continue;
+            }
+            let Some(prop) = self.topo.prop(id).filter(|p| !p.withdrawn) else {
+                continue;
+            };
+            let source = self.props.owner_source(id);
+            let key = (
+                prop.name.clone(),
+                prop.locale.clone(),
+                source,
+                prop.portable,
+            );
+            let entry = groups.entry(key).or_insert((id.clone(), 0));
+            entry.1 += 1;
+        }
+        groups
+            .into_iter()
+            .map(
+                |((name, locale, source, tradable), (id, quantity))| protocol::OwnedPropView {
+                    id,
+                    name,
+                    locale,
+                    quantity,
+                    source,
+                    tradable,
+                },
+            )
+            .collect()
     }
 
     fn name_of(&self, prop: &str) -> String {

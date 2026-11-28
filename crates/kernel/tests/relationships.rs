@@ -26,6 +26,9 @@ fn relationship_scores_clamp_and_show_in_views() {
     assert_eq!(view.affinity, -100.0);
     assert_eq!(view.trust, 100.0);
     assert_eq!(view.fear, 0.0);
+    let delta = view.delta.unwrap();
+    assert_eq!(delta.affinity, -200.0);
+    assert_eq!(delta.trust, 200.0);
 }
 
 #[test]

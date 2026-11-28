@@ -73,6 +73,8 @@ pub struct EventSpeech {
 pub struct EventInfo {
     pub kind: EventKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_kind: Option<PublicEventKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<EventActor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alert: Option<Alert>,
@@ -119,7 +121,17 @@ impl EventInfo {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicEventKind {
+    #[default]
+    World,
+    Culture,
+    Relationship,
+    Economy,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TriggerKind {
     QueueLow,

@@ -1,5 +1,5 @@
 //! 关系：对某个人的好感、信任和畏惧。开关关闭时不读不写。
-use crate::actor::Relationship;
+use crate::actor::{EmotionDelta, RelationshipDelta};
 use protocol::RelationshipView;
 
 fn clamp(value: f64, low: f64, high: f64) -> f64 {
@@ -21,6 +21,7 @@ impl crate::World {
         if !self.actors.contains_key(from) || !self.actors.contains_key(to) {
             return;
         }
+        let now = self.minutes;
         let entry = self
             .actor_mut(from)
             .relationships
@@ -29,7 +30,17 @@ impl crate::World {
         entry.affinity = clamp(entry.affinity + affinity, -100.0, 100.0);
         entry.trust = clamp(entry.trust + trust, -100.0, 100.0);
         entry.fear = clamp(entry.fear + fear, 0.0, 100.0);
-        if entry == &Relationship::default() {
+        entry.last_delta = Some(RelationshipDelta {
+            at: now,
+            affinity,
+            trust,
+            fear,
+        });
+        if entry.affinity == 0.0
+            && entry.trust == 0.0
+            && entry.fear == 0.0
+            && entry.last_delta.is_none()
+        {
             self.actor_mut(from).relationships.remove(to);
         }
     }
@@ -52,6 +63,12 @@ impl crate::World {
                     affinity: rel.affinity,
                     trust: rel.trust,
                     fear: rel.fear,
+                    delta: rel.last_delta.map(|d| protocol::RelationshipDeltaView {
+                        at: d.at,
+                        affinity: d.affinity,
+                        trust: d.trust,
+                        fear: d.fear,
+                    }),
                 })
             })
             .collect();
@@ -60,6 +77,17 @@ impl crate::World {
     }
 
     pub fn adjust_emotions(&mut self, actor: &str, valence: f64, stress: f64, grief: f64) {
+        self.adjust_emotions_with_reason(actor, valence, stress, grief, "日常变化");
+    }
+
+    pub fn adjust_emotions_with_reason(
+        &mut self,
+        actor: &str,
+        valence: f64,
+        stress: f64,
+        grief: f64,
+        reason: &str,
+    ) {
         if !self.features.emotions {
             return;
         }
@@ -69,6 +97,13 @@ impl crate::World {
         a.emotions.valence = clamp(a.emotions.valence + valence, -100.0, 100.0);
         a.emotions.stress = clamp(a.emotions.stress + stress, 0.0, 100.0);
         a.emotions.grief = clamp(a.emotions.grief + grief, 0.0, 100.0);
+        a.emotions.last_reason = Some(reason.into());
+        a.emotions.last_at = Some(self.minutes);
+        a.emotions.last_delta = Some(EmotionDelta {
+            valence,
+            stress,
+            grief,
+        });
     }
 
     pub fn emotion_view(&self, actor: &str) -> Option<protocol::EmotionView> {
@@ -80,6 +115,13 @@ impl crate::World {
             valence: e.valence,
             stress: e.stress,
             grief: e.grief,
+            reason: e.last_reason.clone(),
+            at: e.last_at,
+            delta: e.last_delta.map(|d| protocol::EmotionDeltaView {
+                valence: d.valence,
+                stress: d.stress,
+                grief: d.grief,
+            }),
         })
     }
 
@@ -196,10 +238,26 @@ impl crate::World {
             });
         if let Some(heir) = heir {
             for prop in props {
-                self.props.set_owner(&prop, &heir);
+                self.props
+                    .set_owner(&prop, &heir, protocol::OwnedPropSource::Inheritance);
             }
-            self.adjust_emotions(&heir, -5.0, 8.0, 10.0);
-            self.record_culture("inheritance", 1.0, Some("一位居民去世，产业被继承".into()));
+            self.adjust_emotions_with_reason(&heir, -5.0, 8.0, 10.0, "亲人去世");
+            let names = vec![
+                self.actors
+                    .get(dead)
+                    .map_or(dead, |a| a.name.as_str())
+                    .into(),
+                self.actors
+                    .get(&heir)
+                    .map_or(heir.as_str(), |a| a.name.as_str())
+                    .into(),
+            ];
+            self.record_culture_with_actors(
+                "inheritance",
+                1.0,
+                Some("一位居民去世，产业被继承".into()),
+                names,
+            );
         } else {
             for prop in props {
                 self.props.clear_owner(&prop);

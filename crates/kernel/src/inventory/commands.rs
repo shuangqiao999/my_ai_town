@@ -82,14 +82,21 @@ impl World {
         )?;
         if self.features.ownership {
             for item in items {
-                self.props.set_owner(item, to);
+                self.props
+                    .set_owner(item, to, protocol::OwnedPropSource::Gift);
             }
         }
         self.adjust_relationship(from, to, 2.0, 1.0, 0.0);
         self.adjust_relationship(to, from, 1.0, 0.5, 0.0);
-        self.adjust_emotions(from, 1.0, -1.0, 0.0);
-        self.adjust_emotions(to, 3.0, -2.0, 0.0);
-        self.record_culture("reciprocity", 1.0, Some("有人把东西送给了别人".into()));
+        self.adjust_emotions_with_reason(from, 1.0, -1.0, 0.0, "送出礼物");
+        self.adjust_emotions_with_reason(to, 3.0, -2.0, 0.0, "收到礼物");
+        let actors = vec![self.actors[from].name.clone(), self.actors[to].name.clone()];
+        self.record_culture_with_actors(
+            "reciprocity",
+            1.0,
+            Some("有人把东西送给了别人".into()),
+            actors,
+        );
         self.refresh_inventory();
         Ok(())
     }

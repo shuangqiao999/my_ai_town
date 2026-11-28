@@ -73,8 +73,8 @@ pub use notebook::{
     NotebookEntry, NotebookLink, NotebookQuery, NotebookSection, NotebookView,
 };
 pub use observation::{
-    Alert, DeathCause, DiaryDay, EventActor, EventInfo, EventKind, EventSpeech, ReceiptView,
-    ThoughtView, TriggerInfo, TriggerKind,
+    Alert, DeathCause, DiaryDay, EventActor, EventInfo, EventKind, EventSpeech, PublicEventKind,
+    ReceiptView, ThoughtView, TriggerInfo, TriggerKind,
 };
 pub use physiology::{
     BodyCondition, BodyConditionKind, BodyEvent, BodyEventKind, BodyValues, BodyView, Killing,
@@ -96,12 +96,13 @@ pub use recording::ReelView;
 pub use resident::{
     ActionReflectionView, ActionResultView, AgentLimitRanges, AgentLimits, AgentState, AgentUsage,
     AgentWaitView, BankAccountView, CalibrationRecordView, ConflictView, ConsolidatedLessonView,
-    ConsolidationRecordView, CultureNormView, CultureView, EmotionView, EvidenceSource, GoalMark,
-    GoalProgress, GoalStatus, HoldCause, LimitRange, LoanContractStatus, LoanContractView,
-    MemoryKind, MemoryStatus, OutcomeRecordView, OwnedPropView, PauseKind,
-    PendingGoalAdjustmentView, PersonalityView, PredictionAccuracy, ReflectionGoalAlignment,
-    ReflectionRisk, RelationshipUpdateView, RelationshipView, RequestKind, RequestStatus,
-    RequestView, ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentInteractionView,
+    ConsolidationRecordView, CultureNormView, CultureStoryView, CultureView, EmotionDeltaView,
+    EmotionView, EvidenceSource, GoalMark, GoalProgress, GoalStatus, HoldCause, LimitRange,
+    LoanContractStatus, LoanContractView, MemoryKind, MemoryStatus, OutcomeRecordView,
+    OwnedPropSource, OwnedPropView, PauseKind, PendingGoalAdjustmentView, PersonalityView,
+    PredictionAccuracy, ReflectionGoalAlignment, ReflectionRisk, RelationshipDeltaView,
+    RelationshipUpdateView, RelationshipView, RequestKind, RequestStatus, RequestView,
+    ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentInteractionView,
     ResidentMemoryView, ResidentUsage, SelfModelView, UsageSummary, WalletView, WorldHold,
 };
 pub use roster::{

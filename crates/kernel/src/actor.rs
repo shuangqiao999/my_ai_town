@@ -8,6 +8,18 @@ pub(crate) type Actors = BTreeMap<String, Actor>;
 
 // ---------- Actor ----------
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RelationshipDelta {
+    #[serde(default)]
+    pub at: f64,
+    #[serde(default)]
+    pub affinity: f64,
+    #[serde(default)]
+    pub trust: f64,
+    #[serde(default)]
+    pub fear: f64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Relationship {
     #[serde(default)]
@@ -16,6 +28,18 @@ pub struct Relationship {
     pub trust: f64,
     #[serde(default)]
     pub fear: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_delta: Option<RelationshipDelta>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EmotionDelta {
+    #[serde(default)]
+    pub valence: f64,
+    #[serde(default)]
+    pub stress: f64,
+    #[serde(default)]
+    pub grief: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -26,10 +50,20 @@ pub struct Emotions {
     pub stress: f64,
     #[serde(default)]
     pub grief: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_delta: Option<EmotionDelta>,
 }
 
 fn is_neutral(e: &Emotions) -> bool {
-    e.valence == 0.0 && e.stress == 0.0 && e.grief == 0.0
+    e.valence == 0.0
+        && e.stress == 0.0
+        && e.grief == 0.0
+        && e.last_reason.is_none()
+        && e.last_delta.is_none()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

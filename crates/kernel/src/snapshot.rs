@@ -64,6 +64,8 @@ pub struct WorldSnapshot {
     tool_durability: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     owners: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    owner_sources: BTreeMap<String, protocol::OwnedPropSource>,
     #[serde(default, skip_serializing_if = "is_empty_culture")]
     culture: crate::culture::Culture,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,6 +129,7 @@ impl World {
             supplies: self.props.supplies.clone(),
             tool_durability: self.props.tool_durability.clone(),
             owners: self.props.owners.clone(),
+            owner_sources: self.props.owner_sources.clone(),
             culture: self.culture.clone(),
             treasury: self.features.economy.then_some(self.economy.treasury),
             contracts: self.contracts.clone(),
@@ -265,6 +268,7 @@ impl World {
         candidate.props.supplies = snapshot.supplies.clone();
         candidate.props.tool_durability = snapshot.tool_durability.clone();
         candidate.props.owners = snapshot.owners.clone();
+        candidate.props.owner_sources = snapshot.owner_sources.clone();
         candidate.culture = snapshot.culture.clone();
         candidate.economy.treasury = snapshot
             .treasury

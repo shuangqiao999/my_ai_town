@@ -265,6 +265,19 @@ pub struct OwnedPropView {
     pub id: String,
     pub name: String,
     pub locale: String,
+    pub quantity: u32,
+    pub source: OwnedPropSource,
+    pub tradable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnedPropSource {
+    Claim,
+    Gift,
+    Inheritance,
+    Purchase,
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -304,7 +317,15 @@ pub struct WalletView {
 pub struct CultureView {
     pub norms: Vec<CultureNormView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stories: Vec<String>,
+    pub stories: Vec<CultureStoryView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CultureStoryView {
+    pub text: String,
+    pub at: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actors: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -326,12 +347,35 @@ pub struct EmotionView {
     pub valence: f64,
     pub stress: f64,
     pub grief: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<EmotionDeltaView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct EmotionDeltaView {
+    pub valence: f64,
+    pub stress: f64,
+    pub grief: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RelationshipView {
     pub actor_id: String,
     pub name: String,
+    pub affinity: f64,
+    pub trust: f64,
+    pub fear: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<RelationshipDeltaView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RelationshipDeltaView {
+    pub at: f64,
     pub affinity: f64,
     pub trust: f64,
     pub fear: f64,

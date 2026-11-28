@@ -32,6 +32,8 @@ pub struct Props {
     pub(crate) tool_durability: BTreeMap<String, u32>,
     /// 道具的归属：道具实例编号 → 村民编号。没有记录就是无主。
     pub(crate) owners: BTreeMap<String, String>,
+    /// 归属来源；旧存档只有 owners 时按“认领”读入。
+    pub(crate) owner_sources: BTreeMap<String, protocol::OwnedPropSource>,
 }
 
 impl Props {
@@ -91,11 +93,20 @@ impl Props {
         self.owners.get(prop).map(String::as_str)
     }
 
-    pub(crate) fn set_owner(&mut self, prop: &str, owner: &str) {
+    pub(crate) fn set_owner(&mut self, prop: &str, owner: &str, source: protocol::OwnedPropSource) {
         self.owners.insert(prop.into(), owner.into());
+        self.owner_sources.insert(prop.into(), source);
+    }
+
+    pub fn owner_source(&self, prop: &str) -> protocol::OwnedPropSource {
+        self.owner_sources
+            .get(prop)
+            .copied()
+            .unwrap_or(protocol::OwnedPropSource::Claim)
     }
 
     pub(crate) fn clear_owner(&mut self, prop: &str) -> Option<String> {
+        self.owner_sources.remove(prop);
         self.owners.remove(prop)
     }
 
@@ -154,6 +165,7 @@ impl Props {
     pub(crate) fn withdraw(&mut self, topo: &mut Topology, id: &str) {
         self.removed.insert(id.into());
         self.owners.remove(id);
+        self.owner_sources.remove(id);
         if let Some(p) = topo.prop_mut(id) {
             p.withdrawn = true;
         }

@@ -59,6 +59,7 @@ pub struct AgentTraceView {
 /// 改成结构体之前由 `serde_json::json!` 拼出的几个字段经 `crate::sorted` 输出，键按字母序，线上 JSON 不变。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum ServerMsg {
     /// 连接后的第一条：这是哪个小镇、哪版地图。
     WorldIdentity {
