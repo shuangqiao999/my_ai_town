@@ -480,6 +480,13 @@ pub fn static_map(world: &World, actor: &str) -> Result<Value, AgentError> {
         {"verb":"搜寻","parameters":prompts::SEARCH_PARAMETERS},
         {"verb":"藏","parameters":prompts::HIDE_PARAMETERS}
     ]);
+    let mut basic_actions = basic_actions;
+    if world.features().ownership {
+        basic_actions.as_array_mut().unwrap().push(json!({
+            "verb": "认领",
+            "parameters": "prop_id；放弃/转让也填 prop_id，转让再填 recipient"
+        }));
+    }
     if world.strangers() {
         return Ok(json!({"home": a.home, "basic_actions": basic_actions}));
     }
@@ -621,6 +628,12 @@ fn prop_view(world: &World, actor: &str, p: &kernel::topology::Prop) -> Value {
         "bulletin_board": p.bulletin_board,
         "verbs": verbs
     });
+    if world.features().ownership {
+        if let Some(owner) = world.props().owner(&p.id) {
+            view["owner"] = json!(world.actor(owner).map_or(owner, |a| a.name.as_str()));
+            view["owned_by_self"] = json!(owner == actor);
+        }
+    }
     let portions = portions_view(world, p);
     if !portions.is_empty() {
         view["portions"] = json!(portions);
@@ -911,6 +924,11 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
                         .collect(),
                     skill: Some(recipe.skill),
                     tool: recipe.tool,
+                    owner: world
+                        .props()
+                        .owner(&p.id)
+                        .and_then(|id| world.actor(id))
+                        .map(|a| a.name.clone()),
                 })
             })
             .collect();

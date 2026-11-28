@@ -101,6 +101,8 @@ pub struct ResourceNodeView {
     pub skill: Option<GatherSkill>,
     #[serde(default)]
     pub tool: Option<ToolKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

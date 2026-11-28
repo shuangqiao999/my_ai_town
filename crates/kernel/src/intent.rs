@@ -38,10 +38,16 @@ pub enum BuiltinVerb {
     Steal,
     /// 翻死人的身，把他身上的东西一次拿走。
     Loot,
+    /// 认领无主道具。
+    Claim,
+    /// 放弃自己名下的道具。
+    Release,
+    /// 把自己名下的道具转让给在场的人。
+    Transfer,
 }
 
 impl BuiltinVerb {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 14] = [
         Self::Goto,
         Self::Stay,
         Self::Sit,
@@ -53,6 +59,9 @@ impl BuiltinVerb {
         Self::Rob,
         Self::Steal,
         Self::Loot,
+        Self::Claim,
+        Self::Release,
+        Self::Transfer,
     ];
 
     pub fn label(self) -> &'static str {
@@ -68,6 +77,9 @@ impl BuiltinVerb {
             Self::Rob => "抢",
             Self::Steal => "偷",
             Self::Loot => "搜身",
+            Self::Claim => "认领",
+            Self::Release => "放弃",
+            Self::Transfer => "转让",
         }
     }
 
@@ -151,6 +163,12 @@ pub enum Intent {
         tool: Option<String>,
         minutes: f64,
     },
+    /// 产权：认领、放弃或转让一件道具。
+    Claim {
+        prop: String,
+        release: bool,
+        to: Option<String>,
+    },
 }
 
 impl Intent {
@@ -164,6 +182,15 @@ impl Intent {
             Intent::Search => BuiltinVerb::Search.label(),
             Intent::Hide => BuiltinVerb::Hide.label(),
             Intent::Gather { .. } => "采集",
+            Intent::Claim { release, to, .. } => {
+                if *release {
+                    "放弃"
+                } else if to.is_some() {
+                    "转让"
+                } else {
+                    "认领"
+                }
+            }
         }
     }
 
@@ -186,6 +213,15 @@ impl Intent {
             Intent::Search => BuiltinVerb::Search.label().into(),
             Intent::Hide => BuiltinVerb::Hide.label().into(),
             Intent::Gather { .. } => "采集".into(),
+            Intent::Claim { release, to, .. } => {
+                if *release {
+                    "放弃".into()
+                } else if to.is_some() {
+                    "转让".into()
+                } else {
+                    "认领".into()
+                }
+            }
         }
     }
 }
@@ -314,6 +350,9 @@ pub fn validate(topo: &Topology, aff: &Affordances, d: &IntentDraft) -> Result<I
                 Intent::Hide
             })
         }
+        Some(BuiltinVerb::Claim | BuiltinVerb::Release | BuiltinVerb::Transfer) => Err(
+            KernelError::action("产权动作要配合 prop_id，由动作草案单独校验"),
+        ),
         None if aff.is_verb(&d.verb) => Ok(Intent::Do {
             verb: d.verb.clone(),
             cond: match parse_cond(d, false)? {

@@ -280,6 +280,24 @@ impl World {
         {
             return self.finish_gather(id, &draft);
         }
+        if let Some(draft) = self.actors[id]
+            .current
+            .action
+            .as_ref()
+            .filter(|b| {
+                matches!(
+                    crate::intent::BuiltinVerb::parse(&b.draft.intent.verb),
+                    Some(
+                        crate::intent::BuiltinVerb::Claim
+                            | crate::intent::BuiltinVerb::Release
+                            | crate::intent::BuiltinVerb::Transfer
+                    )
+                )
+            })
+            .map(|b| b.draft.clone())
+        {
+            return self.finish_claim(id, &draft);
+        }
         let mut changes = self.finish_body_use(id)?;
         if let Some(dest) = self.arrive(id) {
             let text = crate::outcome::arrived(&self.topo.locale_name(&dest));

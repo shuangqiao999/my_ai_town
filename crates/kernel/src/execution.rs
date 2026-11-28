@@ -73,6 +73,15 @@ impl Actor {
                 },
                 None,
             ),
+            Intent::Claim { .. } => self.start_at_station(
+                topo,
+                now,
+                &verb,
+                ActKind::Timed {
+                    cond: StopCond::Duration(crate::ownership::CLAIM_MINUTES),
+                },
+                None,
+            ),
             Intent::Do { cond, station, .. } => {
                 let cond = cond.unwrap_or_else(|| {
                     StopCond::Duration(

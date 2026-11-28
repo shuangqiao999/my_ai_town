@@ -30,7 +30,17 @@ impl World {
             now: self.minutes,
             reach: &reach,
         };
-        self.inventory.check(&cx, actor, op)
+        self.inventory.check(&cx, actor, op)?;
+        match op {
+            Op::PickUp { items } | Op::Retrieve { items, .. } => {
+                for item in items {
+                    self.owner_blocks(actor, item)?;
+                }
+            }
+            Op::Take { source, .. } => self.owner_blocks(actor, source)?,
+            Op::Drop { .. } | Op::Store { .. } => {}
+        }
+        Ok(())
     }
 
     /// 背包动作完成：再查一遍条件，再结算。
@@ -58,6 +68,11 @@ impl World {
     pub(crate) fn finish_gift(&mut self, from: &str, to: &str, items: &[String]) -> Result<()> {
         self.inventory
             .check_gift(&self.topo, &self.props, from, to, items)?;
+        if self.features.ownership {
+            for item in items {
+                self.owner_blocks(from, item)?;
+            }
+        }
         self.inventory.finish_gift(
             &mut self.topo,
             &mut self.props,
@@ -65,6 +80,11 @@ impl World {
             &self.actors[to],
             items,
         )?;
+        if self.features.ownership {
+            for item in items {
+                self.props.set_owner(item, to);
+            }
+        }
         self.refresh_inventory();
         Ok(())
     }

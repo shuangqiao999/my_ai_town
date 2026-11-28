@@ -60,6 +60,16 @@ pub(crate) fn check_draft<'a>(
     draft: &ActionDraft,
     locale: &str,
 ) -> Result<(Intent, Option<&'a Spot>)> {
+    if matches!(
+        crate::intent::BuiltinVerb::parse(&draft.intent.verb),
+        Some(
+            crate::intent::BuiltinVerb::Claim
+                | crate::intent::BuiltinVerb::Release
+                | crate::intent::BuiltinVerb::Transfer
+        )
+    ) {
+        return Ok((w.check_claim(actor, draft)?, None));
+    }
     if draft.gather.is_some() {
         return Ok((w.check_gather(actor, locale, draft)?, None));
     }
@@ -84,6 +94,11 @@ pub(crate) fn check_intent<'a>(
 ) -> Result<Option<&'a Spot>> {
     if let Some(op) = draft.and_then(|d| d.inventory.as_ref()) {
         w.check_inventory(actor, op)?;
+        return Ok(None);
+    }
+    if let Intent::Claim { .. } = intent {
+        let draft = draft.ok_or_else(|| KernelError::action("产权动作要有动作草案"))?;
+        w.check_claim(actor, draft)?;
         return Ok(None);
     }
     // 动手的 recipient 和 prop_id 指的是对方和对方身上的东西，藏的 prop_id 是自己身上的东西，不按道具动作查
@@ -139,6 +154,7 @@ pub(crate) fn check_intent<'a>(
         }
         Intent::Force { .. } | Intent::Hide => unreachable!("动手和藏在上面已经查完"),
         Intent::Gather { .. } => None,
+        Intent::Claim { .. } => None,
         Intent::Do { verb, station, .. } => {
             check_action_station(&w.topo, locale, station.as_deref())?;
             Some(check_prop_action(w, actor, verb, locale, draft)?)
@@ -191,6 +207,7 @@ fn check_prop_action<'a>(
         w.sees_prop(actor, &spot.prop),
         KernelError::action(format!("这里没有能{verb}的东西"))
     );
+    w.owner_blocks(actor, &spot.prop)?;
     if let Some(action) = &spot.action {
         let recipient = draft.and_then(|d| d.recipient.as_deref());
         crate::physiology::check_body_use(w, actor, locale, &spot.prop, action, recipient)?;

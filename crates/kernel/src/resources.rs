@@ -54,6 +54,7 @@ fn tool_of<'w>(
         .prop(tool_id)
         .filter(|p| !p.withdrawn && !world.props.is_removed(&p.id))
         .ok_or_else(|| KernelError::props("工具不存在"))?;
+    world.owner_blocks(actor, &prop.id)?;
     let spec = prop
         .tool
         .ok_or_else(|| KernelError::props("这件东西不是工具"))?;
@@ -107,6 +108,7 @@ impl World {
             prop.locale == locale && !prop.withdrawn && !self.props.is_removed(node),
             KernelError::props("资源节点不在当前地点或已耗尽")
         );
+        self.owner_blocks(actor, node)?;
         if let Some(supply) = &action.supply {
             ensure!(
                 self.props.supply_remaining(node, action).unwrap_or(0) >= supply.cost,
@@ -154,6 +156,7 @@ impl World {
             .clone()
             .ok_or_else(|| KernelError::props("采集要填资源节点 prop_id"))?;
         let (_, action, recipe) = recipe_of(&self.topo, &node, &gather.action_id)?;
+        self.owner_blocks(actor, &node)?;
         let action = action.clone();
         let recipe = recipe.clone();
         let skill = level_of(&self.actors[actor], &recipe);

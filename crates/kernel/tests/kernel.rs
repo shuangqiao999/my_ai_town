@@ -12,6 +12,7 @@ mod history;
 mod interactions;
 mod inventory;
 mod island;
+mod ownership;
 mod physiology;
 mod precise_navigation;
 mod props;

@@ -371,6 +371,11 @@ impl ResidentRuntime {
                                 .collect(),
                             skill: Some(recipe.skill),
                             tool: recipe.tool,
+                            owner: world
+                                .props()
+                                .owner(&p.id)
+                                .and_then(|id| world.actor(id))
+                                .map(|a| a.name.clone()),
                         })
                     })
                     .collect()

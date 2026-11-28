@@ -375,6 +375,7 @@ export interface ResourceNodeView {
   actions: string[]
   skill?: GatherSkill
   tool?: ToolKind
+  owner?: string
 }
 
 export interface PendingGoalAdjustmentView {

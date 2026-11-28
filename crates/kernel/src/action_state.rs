@@ -107,7 +107,10 @@ pub fn draft_verb_kind(draft: &ActionDraft) -> VerbKind {
             | BuiltinVerb::Steal
             | BuiltinVerb::Loot
             | BuiltinVerb::Search
-            | BuiltinVerb::Hide,
+            | BuiltinVerb::Hide
+            | BuiltinVerb::Claim
+            | BuiltinVerb::Release
+            | BuiltinVerb::Transfer,
         )
         | None => VerbKind::Prop,
     }

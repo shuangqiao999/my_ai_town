@@ -253,7 +253,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         ...view.resource_nodes.map((node) =>
           text(
             'p',
-            `${node.name} · 余量 ${node.remaining}/${node.capacity}${node.tool ? ` · 工具 ${toolKindLabels[node.tool]}` : ''}`,
+            `${node.name} · 余量 ${node.remaining}/${node.capacity}${node.tool ? ` · 工具 ${toolKindLabels[node.tool]}` : ''}${node.owner ? ` · 归 ${node.owner}` : ''}`,
             'dim'
           )
         )

@@ -62,6 +62,8 @@ pub struct WorldSnapshot {
     supplies: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tool_durability: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    owners: BTreeMap<String, String>,
     /// 旧存档没有这一项，按全部开启读入。
     #[serde(default)]
     physiology: protocol::PhysiologySwitches,
@@ -118,6 +120,7 @@ impl World {
             placed_props: self.props.placed.clone(),
             supplies: self.props.supplies.clone(),
             tool_durability: self.props.tool_durability.clone(),
+            owners: self.props.owners.clone(),
             physiology: self.physiology,
             miracles: self.miracles,
             strangers: self.strangers,
@@ -251,6 +254,7 @@ impl World {
         }
         candidate.props.supplies = snapshot.supplies.clone();
         candidate.props.tool_durability = snapshot.tool_durability.clone();
+        candidate.props.owners = snapshot.owners.clone();
         let inventory = snapshot.inventory.clone().unwrap_or_default();
         inventory.validate(
             &candidate.topo,
@@ -450,6 +454,14 @@ impl WorldSnapshot {
                 );
             }
         }
+        for (prop, owner) in &self.owners {
+            if topo.prop(prop).is_some() {
+                ensure!(
+                    self.actors.contains_key(owner),
+                    KernelError::snapshot("道具归属的村民不存在")
+                );
+            }
+        }
         Ok(())
     }
 
@@ -574,6 +586,7 @@ fn validate_plan_item(intent: &Intent, topo: &Topology, affordances: &Affordance
             minutes.is_finite() && *minutes >= 1.0,
             KernelError::snapshot("存档采集时长无效")
         ),
+        Intent::Claim { .. } => {}
         Intent::Do { verb, cond, .. } => {
             ensure!(
                 affordances.is_verb(verb),

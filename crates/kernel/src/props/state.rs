@@ -30,6 +30,8 @@ pub struct Props {
     pub(crate) supplies: BTreeMap<String, u32>,
     /// 工具实例剩余耐久；没有记录时用定义里的初始耐久补齐。
     pub(crate) tool_durability: BTreeMap<String, u32>,
+    /// 道具的归属：道具实例编号 → 村民编号。没有记录就是无主。
+    pub(crate) owners: BTreeMap<String, String>,
 }
 
 impl Props {
@@ -83,6 +85,18 @@ impl Props {
         let remaining = self.tool_durability(prop, initial).saturating_sub(cost);
         self.tool_durability.insert(prop.into(), remaining);
         remaining
+    }
+
+    pub fn owner(&self, prop: &str) -> Option<&str> {
+        self.owners.get(prop).map(String::as_str)
+    }
+
+    pub(crate) fn set_owner(&mut self, prop: &str, owner: &str) {
+        self.owners.insert(prop.into(), owner.into());
+    }
+
+    pub(crate) fn clear_owner(&mut self, prop: &str) -> Option<String> {
+        self.owners.remove(prop)
     }
 
     /// 仍存在、未撤下的道具。
@@ -139,6 +153,7 @@ impl Props {
     /// 只留墓碑：撤下、不再出现在可供性里。
     pub(crate) fn withdraw(&mut self, topo: &mut Topology, id: &str) {
         self.removed.insert(id.into());
+        self.owners.remove(id);
         if let Some(p) = topo.prop_mut(id) {
             p.withdrawn = true;
         }
