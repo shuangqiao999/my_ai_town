@@ -251,6 +251,9 @@ impl World {
             text,
             alert,
         );
+        if died {
+            self.inherit_ownership(id);
+        }
         if just_critical {
             self.announce_critical(id);
         }

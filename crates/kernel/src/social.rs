@@ -157,4 +157,52 @@ impl crate::World {
             a.grievances.retain(|_, g| g.severity >= 0.1);
         }
     }
+
+    /// 死亡后的产权继承：关系最好且还活着的村民接手，没人接手就归无主。
+    pub fn inherit_ownership(&mut self, dead: &str) {
+        if !self.features.lifecycle || !self.features.ownership {
+            return;
+        }
+        let props: Vec<String> = self
+            .props
+            .owners
+            .iter()
+            .filter(|(_, owner)| owner.as_str() == dead)
+            .map(|(prop, _)| prop.clone())
+            .collect();
+        if props.is_empty() {
+            return;
+        }
+        let heir = self
+            .actors
+            .get(dead)
+            .filter(|_| self.features.relationships)
+            .and_then(|a| {
+                a.relationships
+                    .iter()
+                    .filter(|(id, _)| {
+                        self.actors
+                            .get(*id)
+                            .is_some_and(|a| !a.needs.body.dead && id.as_str() != dead)
+                    })
+                    .max_by(|a, b| a.1.affinity.total_cmp(&b.1.affinity))
+                    .map(|(id, _)| id.clone())
+            })
+            .or_else(|| {
+                self.actors
+                    .iter()
+                    .find(|(id, a)| id.as_str() != dead && !a.needs.body.dead)
+                    .map(|(id, _)| id.clone())
+            });
+        if let Some(heir) = heir {
+            for prop in props {
+                self.props.set_owner(&prop, &heir);
+            }
+            self.adjust_emotions(&heir, -5.0, 8.0, 10.0);
+        } else {
+            for prop in props {
+                self.props.clear_owner(&prop);
+            }
+        }
+    }
 }
