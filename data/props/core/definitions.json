@@ -36,7 +36,8 @@
         ],
         "completion": "activity",
         "conditions": [],
-        "wage": 20
+        "wage": 20,
+        "skill": "woodcutting"
       },
       {
         "id": "take_hand_axe",

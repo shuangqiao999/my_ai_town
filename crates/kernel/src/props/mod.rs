@@ -135,6 +135,9 @@ pub struct Action {
     /// 银行柜台标记；有了它，同一处所才能使用存取借还。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bank: bool,
+    /// 完成这件工作会增长哪项技能。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<protocol::GatherSkill>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

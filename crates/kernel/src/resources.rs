@@ -195,18 +195,8 @@ impl World {
             );
             changes.push(format!("使用{tool_name}采集，耐久剩 {left}"));
         }
-        if self.features.skills {
-            let skill = self
-                .actor_mut(actor)
-                .skills
-                .entry(recipe.skill)
-                .or_default();
-            skill.xp += 1;
-            skill.level = (skill.xp / 3).min(SKILL_MAX);
-            changes.push(format!(
-                "{}经验 +1",
-                crate::props::gather_skill_label(recipe.skill)
-            ));
+        if let Some(change) = self.gain_skill(actor, recipe.skill) {
+            changes.push(change);
         }
         self.record_culture("labor", 0.2, None);
         Ok(changes)

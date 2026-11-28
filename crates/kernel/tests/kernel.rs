@@ -25,6 +25,7 @@ mod props;
 mod readable_props;
 mod relationships;
 mod resources;
+mod skills;
 mod temporal_integrity;
 mod walk;
 mod weather;

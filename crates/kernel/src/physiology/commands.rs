@@ -397,6 +397,7 @@ impl World {
         };
         if action.on_complete.is_empty()
             && !action.requires.iter().any(|r| r.consume)
+            && action.skill.is_none()
             && !(self.features.economy
                 && (action.price.is_some() || action.wage.is_some() || action.sell_price.is_some()))
         {
@@ -433,6 +434,11 @@ impl World {
         // 以上检查都通过才改世界；产出在消耗之前，放不下道具时什么都没用掉。
         let mut changes = self.make_things(id, &effects, &key)?;
         changes.extend(self.settle_action_money(id, &spot.prop, &action)?);
+        if let Some(skill) = action.skill {
+            if let Some(change) = self.gain_skill(id, skill) {
+                changes.push(change);
+            }
+        }
         if let Some(s) = &action.supply {
             let remaining = self.props.consume_supply(&spot.prop, &action, 1);
             changes.push(crate::outcome::supply_used(s.cost, remaining));

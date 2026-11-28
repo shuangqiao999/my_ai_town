@@ -82,10 +82,16 @@ pub struct ToolSpec {
     pub durability: u32,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct SkillLevel {
     pub level: u32,
     pub xp: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub last_used: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

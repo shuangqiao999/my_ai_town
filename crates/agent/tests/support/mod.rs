@@ -43,6 +43,10 @@ pub fn world() -> World {
         need_rules(),
     );
     w.spawn("r1", "阿树", "loc_a").unwrap();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        ..Default::default()
+    });
     w
 }
 

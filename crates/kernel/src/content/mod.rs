@@ -271,6 +271,7 @@ pub fn book_placement(
             wage: None,
             sell_price: None,
             bank: false,
+            skill: None,
         }],
         readable: Some(content),
         bulletin_board: false,

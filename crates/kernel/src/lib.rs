@@ -61,6 +61,7 @@ pub mod props;
 mod resources;
 pub mod sightings;
 mod simulation;
+mod skills;
 mod snapshot;
 mod social;
 pub mod topology;

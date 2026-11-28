@@ -31,7 +31,7 @@ impl ResidentRuntime {
         pending: &PendingPostReview,
         result: Value,
     ) {
-        if !s.action_reflection || s.in_flight.is_some() {
+        if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
             return;
         }
         let (raw, _) = match observation::observe(world, &s.actor_id, s.cursors.acknowledged) {
@@ -73,7 +73,7 @@ impl ResidentRuntime {
 
     /// 周期整理成功后发起一次人格校准；额度不足或没有成长能力时跳过。
     pub(super) fn begin_calibration(&mut self, world: &World, s: &mut Session) {
-        if !s.action_reflection || s.in_flight.is_some() {
+        if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
             return;
         }
         let body = json!({
