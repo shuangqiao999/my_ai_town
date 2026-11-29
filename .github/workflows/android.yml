@@ -1,0 +1,148 @@
+name: Build & Release Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK / NDK
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.3.13750724"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.3.13750724" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            aarch64-linux-android,
+            armv7-linux-androideabi,
+            i686-linux-android,
+            x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      # ---- 动态写入签名配置 ----
+      - name: Decode keystore & write keystore.properties
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          cat > src-tauri/gen/android/keystore.properties <<EOF
+          storeFile=$KEYSTORE_PATH
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+
+      # ---- 让 Gradle 的 release 构建使用签名配置 ----
+      # 因为 android/ 工程已经存在，build.gradle.kts 可能已有 signingConfigs 块，
+      # 这里用 Python 做幂等 patch：没有就插入，有就跳过。
+      - name: Patch build.gradle.kts for signing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("src-tauri/gen/android/app/build.gradle.kts")
+          if not p.exists():
+              # 如果 app 模块的 build.gradle.kts 路径不同，在这里调整
+              raise SystemExit(f"not found: {p}")
+
+          s = p.read_text()
+
+          if "keystoreProperties" in s:
+              print("signing config already present, skip")
+              raise SystemExit(0)
+
+          marker = "    buildTypes {"
+          if marker not in s:
+              raise SystemExit("buildTypes block not found; inspect file manually")
+
+          signing_block = '''    signingConfigs {
+              create("release") {
+                  val keystorePropertiesFile = rootProject.file("keystore.properties")
+                  if (keystorePropertiesFile.exists()) {
+                      val keystoreProperties = java.util.Properties()
+                      keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                  }
+              }
+          }
+
+'''
+          s = s.replace(marker, signing_block + marker)
+
+          # 给 release buildType 挂上 signingConfig
+          s = re.sub(
+              r'(release\s*\{)',
+              r'\1\n            signingConfig = signingConfigs.getByName("release")',
+              s,
+              count=1
+          )
+
+          p.write_text(s)
+          print("patched build.gradle.kts")
+          PY
+
+      # ---- 构建签名 APK（按 ABI 拆分）----
+      - name: Build signed APKs
+        run: npx tauri android build --apk --split-per-abi --ci
+        env:
+          NDK_HOME: ${{ env.NDK_HOME }}
+
+      # ---- 整理产物，统一命名 ----
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' \
+            ! -name '*-unsigned.apk' -exec cp {} dist/ \;
+          ls -lh dist/
+
+      # ---- 发布到 GitHub Releases ----
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "Android ${{ github.ref_name }}"
+          draft: false
+          prerelease: false
+          files: dist/*.apk
+          generate_release_notes: true
