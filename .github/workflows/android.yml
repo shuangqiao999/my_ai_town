@@ -16,10 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ---- 前端依赖（town-2d 在 frontend 子目录下）----
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
+          cache-dependency-path: frontend/town-2d/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
@@ -39,14 +41,40 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: "aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android"
+          targets: "aarch64-linux-android"
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "src-tauri -> target"
 
-      - run: npm ci
+      # ---- 安装前端依赖 ----
+      - name: Install frontend dependencies
+        working-directory: frontend/town-2d
+        run: npm ci
 
+      # ---- 构建前端 ----
+      - name: Build frontend
+        working-directory: frontend/town-2d
+        run: npm run build
+
+      # ---- 构建 Rust 共享库（arm64-v8a）----
+      - name: Build Rust library for Android
+        run: cargo build --target aarch64-linux-android --release
+
+      # ---- 将 Rust .so 放入 jniLibs ----
+      - name: Copy Rust libraries to jniLibs
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          find target/aarch64-linux-android/release -maxdepth 1 -name "lib*.so" \
+            -exec cp {} android/app/src/main/jniLibs/arm64-v8a/ \;
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/
+
+      # ---- 将前端构建产物放入 Android assets ----
+      - name: Copy frontend assets to Android
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -r frontend/town-2d/dist/* android/app/src/main/assets/
+          ls -lh android/app/src/main/assets/
+
+      # ---- 生成签名配置（build.gradle.kts 会自动读取）----
       - name: Write keystore.properties
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -62,19 +90,21 @@ jobs:
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
-          } > src-tauri/gen/android/keystore.properties
+          } > android/keystore.properties
 
-      - name: Build signed APKs
-        run: npx tauri android build --apk --split-per-abi --ci
-        env:
-          NDK_HOME: ${{ env.NDK_HOME }}
+      # ---- Gradle 签名打包（release）----
+      - name: Build signed APK
+        working-directory: android
+        run: ./gradlew assembleRelease
 
-      - name: Collect APKs
+      # ---- 收集 APK ----
+      - name: Collect APK
         run: |
           mkdir -p dist
-          find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" ! -name "*-unsigned.apk" -exec cp {} dist/ \;
+          find android/app/build/outputs/apk/release -name "*.apk" -exec cp {} dist/ \;
           ls -lh dist/
 
+      # ---- 发布到 GitHub Release（仅在 tag 时触发）----
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
