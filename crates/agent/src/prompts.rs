@@ -30,10 +30,14 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
         })
 }
 
+/// 世界观是公共设定，优先于个人偏好；但不能违反硬规则和本轮观察。
+const WORLDVIEW_PRIORITY: &str =
+    "人设与已知公共知识（世界观优先于个人偏好，但硬规则和本轮观察优先；不能改写姓名、角色和世界设定）：\n";
+
 /// 交谈轮次的 system：规则加人设，没有地图和记忆说明。
 pub fn chat_system_prompt(instructions: &str) -> String {
     let rules = fill(CHAT_RULES, &[("unchanged_rule", UNCHANGED_RULE)]);
-    format!("{rules}\n\n人设与已知公共知识：\n{instructions}")
+    format!("{rules}\n\n{WORLDVIEW_PRIORITY}{instructions}")
 }
 
 /// 整理轮次的 system。
@@ -70,7 +74,7 @@ pub fn system_prompt(instructions: &str, map: &str, calls_per_wake: u32) -> Stri
             ("unchanged_rule", UNCHANGED_RULE),
         ],
     );
-    format!("{rules}\n\n人设与已知公共知识：\n{instructions}\n\n{MEMORY_NOTE}\n\n已知地图：\n{map}")
+    format!("{rules}\n\n{WORLDVIEW_PRIORITY}{instructions}\n\n{MEMORY_NOTE}\n\n已知地图：\n{map}")
 }
 
 pub fn compacted_summary(summary: &str) -> String {

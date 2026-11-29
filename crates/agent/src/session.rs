@@ -343,6 +343,9 @@ pub struct Session {
     pub id: u64,
     pub actor_id: String,
     pub instructions: String,
+    /// 世界观身份锚点；旧会话没有就按空锚点读入。
+    #[serde(default)]
+    pub worldview_anchors: crate::worldview::IdentityAnchors,
     pub goals: BTreeMap<String, Goal>,
     pub messages: Vec<Message>,
     /// 本场交谈的对话记录，不进生活会话；交谈结束后清空。
@@ -411,6 +414,7 @@ impl Session {
             id,
             actor_id: actor_id.into(),
             instructions: instructions.into(),
+            worldview_anchors: Default::default(),
             goals: BTreeMap::new(),
             messages: vec![],
             chat: ChatTranscript::default(),
@@ -456,6 +460,7 @@ impl Session {
             id: self.id,
             actor_id: self.actor_id.clone(),
             instructions: self.instructions.clone(),
+            worldview_anchors: self.worldview_anchors.clone(),
             goals: self.goals.clone(),
             messages: self.messages.clone(),
             chat: self.chat.clone(),

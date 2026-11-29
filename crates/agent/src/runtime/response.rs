@@ -435,8 +435,15 @@ impl ResidentRuntime {
         };
         let at = world.minutes();
         s.push_outcome(parsed.outcome_view(at));
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: s.worldview_anchors.clone(),
+        };
         if parsed.memory_candidate.importance >= 0.3
             && !parsed.memory_candidate.text.trim().is_empty()
+            && !matches!(
+                guard.assess(&parsed.memory_candidate.text),
+                crate::worldview::GuardOutcome::Reject(_)
+            )
         {
             s.push_memory_candidate(crate::session::MemoryCandidate {
                 at,

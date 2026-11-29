@@ -1,5 +1,6 @@
 //! reflect 工具的提交：先全部校验，再一次写入；一次失败不留下半份摘要或推进游标。
 use super::{day_path, valid_path, NoteStatus, Page, ReflectionBatch};
+use crate::worldview::{GuardOutcome, WorldviewGuard};
 use crate::{event, memory::MemoryKind, prompts, resident, session::Session, tools::limits};
 use kernel::World;
 use serde::Deserialize;
@@ -214,6 +215,9 @@ pub fn apply_reflection(
         .clone()
         .ok_or("当前没有待提交的增量整理")?;
     check_update(world, session, &batch, &update)?;
+    let guard = WorldviewGuard {
+        anchors: session.worldview_anchors.clone(),
+    };
     let now = world.minutes();
     for note in update.notes {
         replace(
@@ -268,6 +272,9 @@ pub fn apply_reflection(
         || update.self_model_update.is_some()
         || update.goal_adjustment.is_some();
     for write in &update.memory_writes {
+        if matches!(guard.assess(&write.text), GuardOutcome::Reject(_)) {
+            continue;
+        }
         session.memory.write_consolidated(
             &session.actor_id,
             write.text.clone(),
@@ -284,7 +291,9 @@ pub fn apply_reflection(
         if !update.weaknesses.is_empty() {
             session.self_model.weaknesses = update.weaknesses.clone();
         }
-        if !update.identity_note.is_empty() {
+        if !update.identity_note.is_empty()
+            && !matches!(guard.assess(&update.identity_note), GuardOutcome::Reject(_))
+        {
             session.self_model.identity_note = update.identity_note.clone();
         }
     }

@@ -316,6 +316,14 @@ impl ResidentRuntime {
             session.start_at_cursor(resident(world, actor)?.journal.cursor());
             self.state.sessions.insert(actor.into(), session);
         }
+        if let Some(a) = world.actor(actor) {
+            let name = a.name.clone();
+            if let Some(session) = self.state.sessions.get_mut(actor) {
+                if session.worldview_anchors.name.is_empty() {
+                    session.worldview_anchors.name = name;
+                }
+            }
+        }
         Ok(())
     }
 
