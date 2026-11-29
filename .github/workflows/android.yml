@@ -16,21 +16,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 先打印实际目录结构，确认前端和 lock 文件在哪
-      - name: Diagnose repository layout
+      # 关键诊断：确认 pnpm-workspace.yaml 在哪里
+      - name: Diagnose pnpm workspace
         run: |
-          echo "--- root ---"
-          ls -la
-          echo "--- frontend ---"
-          ls -la frontend || true
-          echo "--- frontend/town-2d ---"
-          ls -la frontend/town-2d || true
-          echo "--- package.json / lock files ---"
-          find . -maxdepth 4 \( -name "package.json" -o -name "package-lock.json" -o -name "pnpm-lock.yaml" -o -name "yarn.lock" -o -name "bun.lockb" \) -print
+          echo "--- pnpm-workspace.yaml locations ---"
+          find . -maxdepth 3 -name "pnpm-workspace.yaml" -print
+          echo "--- package.json in root ---"
+          cat package.json 2>/dev/null || echo "no root package.json"
+          echo "--- pnpm-lock.yaml locations ---"
+          find . -maxdepth 3 -name "pnpm-lock.yaml" -print
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9   # 根据仓库实际使用的 pnpm 版本调整
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "pnpm"
+          # 如果 pnpm-lock.yaml 在根目录，可以不写；如果在子目录，填实际路径
+          # cache-dependency-path: pnpm-lock.yaml
 
       - uses: actions/setup-java@v4
         with:
@@ -54,18 +59,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install frontend dependencies
-        working-directory: frontend/town-2d
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
+      # 在 workspace 根目录安装（通常是仓库根目录，如果有 pnpm-workspace.yaml）
+      - name: Install pnpm dependencies
+        run: pnpm install --frozen-lockfile
 
+      # 构建前端：用 --filter 指定包名，或者进入包目录
+      # 如果不知道包名，可以先跑 pnpm -r list --depth -1 查看
       - name: Build frontend
-        working-directory: frontend/town-2d
-        run: npm run build
+        run: pnpm --filter town-2d run build   # 包名以 package.json 的 name 字段为准，也可能是 @my-ai-town/town-2d
 
       - name: Build Rust library for Android
         run: cargo build --target aarch64-linux-android --release
@@ -80,7 +81,9 @@ jobs:
       - name: Copy frontend assets to Android
         run: |
           mkdir -p android/app/src/main/assets
-          cp -r frontend/town-2d/dist/* android/app/src/main/assets/
+          # 前端产物路径以实际 build 输出为准，常见是 dist 或 out
+          cp -r frontend/town-2d/dist/* android/app/src/main/assets/ 2>/dev/null || \
+          cp -r frontend/town-2d/out/* android/app/src/main/assets/
           ls -lh android/app/src/main/assets/
 
       - name: Write keystore.properties
