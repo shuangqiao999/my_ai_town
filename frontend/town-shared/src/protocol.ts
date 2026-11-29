@@ -294,6 +294,8 @@ export interface ResidentDetailView {
   bank?: BankAccountView
   loans?: LoanContractView[]
   owned_props?: OwnedPropView[]
+  life?: LifeView
+  employments?: EmploymentContractView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -472,6 +474,24 @@ export interface OwnedPropView {
   quantity: number
   source: OwnedPropSource
   tradable: boolean
+}
+
+export type LifeStage = 'child' | 'adult' | 'elder'
+
+export interface LifeView {
+  age_days: number
+  stage: LifeStage
+}
+
+export type EmploymentStatus = 'active' | 'ended'
+
+export interface EmploymentContractView {
+  id: string
+  employer: string
+  employee: string
+  wage: number
+  until_day: number
+  status: EmploymentStatus
 }
 
 export type OwnedPropSource = 'claim' | 'gift' | 'inheritance' | 'purchase' | 'unknown'

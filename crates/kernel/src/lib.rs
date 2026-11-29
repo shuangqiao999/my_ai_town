@@ -46,6 +46,7 @@ pub mod intent;
 pub mod interactions;
 pub mod inventory;
 pub mod journal;
+mod lifecycle;
 mod miracle;
 pub mod navigation;
 pub mod needs;

@@ -39,6 +39,7 @@ pub enum ToolName {
     Gather,
     PayMoney,
     Bank,
+    Employment,
     Interact,
     OfferInvitation,
     ReplyInvitation,
@@ -70,6 +71,7 @@ impl ToolName {
             Self::Gather => "gather",
             Self::PayMoney => "pay_money",
             Self::Bank => "bank",
+            Self::Employment => "employment",
             Self::Interact => "interact",
             Self::OfferInvitation => "offer_invitation",
             Self::ReplyInvitation => "reply_invitation",
@@ -96,6 +98,7 @@ impl ToolName {
                 | Self::Gather
                 | Self::PayMoney
                 | Self::Bank
+                | Self::Employment
                 | Self::Interact
                 | Self::OfferInvitation
                 | Self::ReplyInvitation
@@ -231,7 +234,7 @@ impl ToolSpec {
     }
 }
 
-pub const TOOLS: [ToolSpec; 18] = [
+pub const TOOLS: [ToolSpec; 19] = [
     ToolSpec {
         name: ToolName::ContextRead,
         description: || {
@@ -331,6 +334,14 @@ pub const TOOLS: [ToolSpec; 18] = [
         },
         parameters: schema::bank,
         exec: bank,
+    },
+    ToolSpec {
+        name: ToolName::Employment,
+        description: || {
+            "和同一地点的人签订或结束雇佣合同；operation 填 offer 或 end，to 填对方 ID，wage 填日薪，days 填合同天数。".into()
+        },
+        parameters: schema::employment,
+        exec: employment,
     },
     ToolSpec {
         name: ToolName::OfferInvitation,
@@ -488,6 +499,9 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
     if world.has_bank(actor) {
         list.push(spec(ToolName::Bank).definition());
     }
+    if world.features().economy {
+        list.push(spec(ToolName::Employment).definition());
+    }
     if let Some(description) = world.game_mode_tool(actor) {
         let mut definition = spec(ToolName::ModeAction).definition();
         definition["function"]["description"] = json!(description);
@@ -506,6 +520,7 @@ pub fn definitions(kind: RequestKind) -> Vec<Value> {
                 && t.name != ToolName::Gather
                 && t.name != ToolName::PayMoney
                 && t.name != ToolName::Bank
+                && t.name != ToolName::Employment
         })
         .map(|t| {
             let mut definition = t.definition();
@@ -604,6 +619,16 @@ struct PayArgs {
 struct BankArgs {
     operation: String,
     amount: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmploymentArgs {
+    operation: String,
+    to: String,
+    #[serde(default)]
+    wage: Option<i64>,
+    #[serde(default)]
+    days: Option<i64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1084,6 +1109,28 @@ fn bank(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError
         "amount": args.amount,
         "wallet": ctx.world.wallet_view(&actor),
         "bank": ctx.world.bank_view(&actor)
+    })))
+}
+
+fn employment(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
+    if !ctx.world.features().economy {
+        return Err(ToolError::rejected("经济开关未开启"));
+    }
+    let args = decode::<EmploymentArgs>(&call.arguments)?;
+    let actor = ctx.session.actor_id.clone();
+    match args.operation.as_str() {
+        "offer" => {
+            let wage = args.wage.ok_or_else(|| ToolError::rejected("缺少日薪"))?;
+            let days = args
+                .days
+                .ok_or_else(|| ToolError::rejected("缺少合同天数"))?;
+            ctx.world.offer_employment(&actor, &args.to, wage, days)?;
+        }
+        "end" => ctx.world.end_employment(&actor, &args.to)?,
+        other => return Err(ToolError::rejected(format!("未知雇佣操作 {other}"))),
+    }
+    Ok(ToolOutcome::Complete(json!({
+        "contracts": ctx.world.employment_contracts(&actor)
     })))
 }
 

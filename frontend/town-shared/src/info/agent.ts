@@ -7,6 +7,8 @@ import {
   goalStatusLabels,
   interactionStatusLabels,
   labelOrUnknown,
+  employmentStatusLabels,
+  lifeStageLabels,
   loanStatusLabels,
   memoryKindLabels,
   memorySourceLabels,
@@ -331,6 +333,25 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     }
     if (view.self_model?.identity_note)
       fragment.append(text('h4', '自我认识'), text('p', playerText(view.self_model.identity_note)))
+    if (view.life)
+      fragment.append(
+        text(
+          'p',
+          `年龄 · ${Math.floor(view.life.age_days / 365)} 岁 · ${lifeStageLabels[view.life.stage]}`,
+          'dim'
+        )
+      )
+    if (view.employments?.length)
+      fragment.append(
+        text('h4', '雇佣契约'),
+        ...view.employments.map((job) =>
+          text(
+            'p',
+            `${job.employer} → ${job.employee} · 日薪 ${job.wage} · 到期 D${job.until_day} · ${labelOrUnknown(employmentStatusLabels, job.status)}`,
+            'dim'
+          )
+        )
+      )
     if (view.skills?.length)
       fragment.append(
         text('h4', '采集技能'),

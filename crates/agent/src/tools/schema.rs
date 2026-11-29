@@ -472,6 +472,17 @@ pub(super) fn bank() -> Value {
         &["operation", "amount"],
     )
 }
+pub(super) fn employment() -> Value {
+    object(
+        json!({
+            "operation": {"type":"string","enum":["offer","end"]},
+            "to": {"type":"string"},
+            "wage": {"type":"integer","minimum":1},
+            "days": {"type":"integer","minimum":1,"maximum":3650}
+        }),
+        &["operation", "to"],
+    )
+}
 pub(super) fn interact() -> Value {
     interaction_operations(|c| {
         !matches!(

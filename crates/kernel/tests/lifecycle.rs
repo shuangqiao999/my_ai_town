@@ -20,6 +20,14 @@ fn world() -> World {
 }
 
 #[test]
+fn adults_have_life_view_when_lifecycle_is_on() {
+    let w = world();
+    let life = w.life_view("r1").unwrap();
+    assert_eq!(life.stage, protocol::LifeStage::Adult);
+    assert_eq!(life.age_days, 30.0 * 365.0);
+}
+
+#[test]
 fn estate_moves_to_a_living_resident_when_owner_dies() {
     let mut w = world();
     common::run(

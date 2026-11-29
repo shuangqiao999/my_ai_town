@@ -152,6 +152,17 @@ pub struct Actor {
     /// 银行账户；旧存档没有就是没开过户。
     #[serde(default, skip_serializing_if = "is_empty_bank")]
     pub bank: BankAccount,
+    /// 年龄（游戏日）；旧存档按成年人读入。
+    #[serde(default = "adult_age_days", skip_serializing_if = "is_adult_age")]
+    pub age_days: f64,
+}
+
+fn adult_age_days() -> f64 {
+    30.0 * 365.0
+}
+
+fn is_adult_age(value: &f64) -> bool {
+    *value == adult_age_days()
 }
 
 fn is_zero_money(value: &i64) -> bool {
@@ -188,6 +199,7 @@ impl Actor {
             grievances: Default::default(),
             wallet: 0,
             bank: Default::default(),
+            age_days: adult_age_days(),
         }
     }
 

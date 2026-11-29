@@ -391,6 +391,8 @@ impl ResidentRuntime {
             bank: world.bank_view(actor),
             loans: world.loan_contracts(actor),
             owned_props: world.owned_props(actor),
+            life: world.life_view(actor),
+            employments: world.employment_contracts(actor),
         })
     }
 }

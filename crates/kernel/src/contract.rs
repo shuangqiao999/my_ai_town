@@ -1,12 +1,117 @@
 //! 贷款契约：一笔借款对应一张契约，逾期降低信用；余额仍以银行账户为准。
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmploymentContract {
+    pub id: String,
+    pub employer: String,
+    pub employee: String,
+    pub wage: i64,
+    pub until_day: i64,
+    pub status: ContractStatus,
+}
+
+impl crate::World {
+    pub fn employment_contracts(&self, actor: &str) -> Vec<protocol::EmploymentContractView> {
+        if !self.features.economy {
+            return vec![];
+        }
+        self.employments
+            .values()
+            .filter(|c| c.employer == actor || c.employee == actor)
+            .map(|c| protocol::EmploymentContractView {
+                id: c.id.clone(),
+                employer: c.employer.clone(),
+                employee: c.employee.clone(),
+                wage: c.wage,
+                until_day: c.until_day,
+                status: match c.status {
+                    ContractStatus::Active => protocol::EmploymentStatus::Active,
+                    _ => protocol::EmploymentStatus::Ended,
+                },
+            })
+            .collect()
+    }
+
+    pub fn offer_employment(
+        &mut self,
+        employer: &str,
+        employee: &str,
+        wage: i64,
+        days: i64,
+    ) -> Result<(), crate::error::KernelError> {
+        ensure!(
+            self.features.economy,
+            crate::error::KernelError::props("经济开关未开启")
+        );
+        ensure!(
+            employer != employee,
+            crate::error::KernelError::props("不能雇自己")
+        );
+        ensure!(wage > 0, crate::error::KernelError::props("工资必须大于 0"));
+        ensure!(
+            (1..=3650).contains(&days),
+            crate::error::KernelError::props("合同天数无效")
+        );
+        let a = self
+            .actors
+            .get(employer)
+            .ok_or_else(|| crate::error::KernelError::props("雇主不存在"))?;
+        let b = self
+            .actors
+            .get(employee)
+            .ok_or_else(|| crate::error::KernelError::props("雇员不存在"))?;
+        ensure!(
+            a.locus.locale == b.locus.locale,
+            crate::error::KernelError::props("雇佣双方须在同一地点")
+        );
+        ensure!(
+            !self.employments.values().any(|c| c.employer == employer
+                && c.employee == employee
+                && c.status == ContractStatus::Active),
+            crate::error::KernelError::props("已有生效中的雇佣合同")
+        );
+        let id = format!("job:{}:{}", employer, self.employments.len() + 1);
+        self.employments.insert(
+            id.clone(),
+            EmploymentContract {
+                id,
+                employer: employer.into(),
+                employee: employee.into(),
+                wage,
+                until_day: crate::calendar::day_index(self.minutes) + days,
+                status: ContractStatus::Active,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn end_employment(
+        &mut self,
+        employer: &str,
+        employee: &str,
+    ) -> Result<(), crate::error::KernelError> {
+        let c = self
+            .employments
+            .values_mut()
+            .find(|c| {
+                c.employer == employer
+                    && c.employee == employee
+                    && c.status == ContractStatus::Active
+            })
+            .ok_or_else(|| crate::error::KernelError::props("没有生效中的雇佣合同"))?;
+        c.status = ContractStatus::Ended;
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContractStatus {
     Active,
     Repaid,
     Defaulted,
+    Ended,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +142,7 @@ impl crate::World {
                     ContractStatus::Active => protocol::LoanContractStatus::Active,
                     ContractStatus::Repaid => protocol::LoanContractStatus::Repaid,
                     ContractStatus::Defaulted => protocol::LoanContractStatus::Defaulted,
+                    ContractStatus::Ended => protocol::LoanContractStatus::Defaulted,
                 },
             })
             .collect();

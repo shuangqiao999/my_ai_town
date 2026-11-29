@@ -258,6 +258,41 @@ pub struct ResidentDetailView {
     pub loans: Vec<LoanContractView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owned_props: Vec<OwnedPropView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life: Option<LifeView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub employments: Vec<EmploymentContractView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmploymentContractView {
+    pub id: String,
+    pub employer: String,
+    pub employee: String,
+    pub wage: i64,
+    pub until_day: i64,
+    pub status: EmploymentStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmploymentStatus {
+    Active,
+    Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LifeView {
+    pub age_days: f64,
+    pub stage: LifeStage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LifeStage {
+    Child,
+    Adult,
+    Elder,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

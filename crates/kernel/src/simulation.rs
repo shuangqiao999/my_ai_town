@@ -186,6 +186,7 @@ impl World {
         self.settle_grievances();
         self.settle_bank_day();
         self.decay_skills();
+        self.settle_aging();
     }
 
     /// 活动自然完成：写执行记录、更新位置、从队列取下一项。

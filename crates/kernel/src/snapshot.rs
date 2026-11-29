@@ -72,6 +72,8 @@ pub struct WorldSnapshot {
     treasury: Option<i64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     contracts: BTreeMap<String, crate::contract::LoanContract>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    employments: BTreeMap<String, crate::contract::EmploymentContract>,
     /// 旧存档没有这一项，按全部开启读入。
     #[serde(default)]
     physiology: protocol::PhysiologySwitches,
@@ -133,6 +135,7 @@ impl World {
             culture: self.culture.clone(),
             treasury: self.features.economy.then_some(self.economy.treasury),
             contracts: self.contracts.clone(),
+            employments: self.employments.clone(),
             physiology: self.physiology,
             miracles: self.miracles,
             strangers: self.strangers,
@@ -274,6 +277,7 @@ impl World {
             .treasury
             .unwrap_or(candidate.economy_rules.treasury);
         candidate.contracts = snapshot.contracts.clone();
+        candidate.employments = snapshot.employments.clone();
         let inventory = snapshot.inventory.clone().unwrap_or_default();
         inventory.validate(
             &candidate.topo,

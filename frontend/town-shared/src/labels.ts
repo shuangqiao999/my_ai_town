@@ -5,6 +5,7 @@ import type {
   GatherSkill,
   GoalStatus,
   InteractionStatus,
+  LifeStage,
   MemoryKind,
   MemoryStatus,
   NoteStatus,
@@ -150,6 +151,17 @@ export const loanStatusLabels = {
   active: '履行中',
   repaid: '已还清',
   defaulted: '已违约',
+} as const
+
+export const lifeStageLabels: Record<LifeStage, string> = {
+  child: '未成年',
+  adult: '成年',
+  elder: '老年',
+}
+
+export const employmentStatusLabels = {
+  active: '生效中',
+  ended: '已结束',
 } as const
 
 export const relationshipDirectionLabels = {

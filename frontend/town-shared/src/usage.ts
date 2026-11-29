@@ -50,6 +50,7 @@ const toolLabels: Record<string, string> = {
   gather: '采集',
   pay_money: '转钱',
   bank: '银行',
+  employment: '雇佣',
   interact: '聊天',
   offer_invitation: '发起邀请',
   reply_invitation: '回应邀请',
