@@ -34,6 +34,25 @@ impl ResidentRuntime {
         if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
             return;
         }
+        if world.features().optimize_stale {
+            if world.actor(&s.actor_id).map_or(0, |a| a.actions.revision) != pending.revision {
+                self.pending_post_reviews.remove(&s.actor_id);
+                self.record(
+                    world,
+                    s,
+                    Trace::new("post_review_skipped", json!({"reason": "revision"})),
+                );
+                return;
+            }
+            if world.has_running_actions_except(&s.actor_id) {
+                self.record(
+                    world,
+                    s,
+                    Trace::new("post_review_deferred", json!({"reason": "world_action"})),
+                );
+                return;
+            }
+        }
         let (raw, _) = match observation::observe(world, &s.actor_id, s.cursors.acknowledged) {
             Ok(value) => value,
             Err(_) => return,

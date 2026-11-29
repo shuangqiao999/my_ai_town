@@ -16,4 +16,9 @@ pub struct FeatureFlags {
     pub culture: bool,
     pub economy: bool,
     pub finance: bool,
+    pub optimize_stale: bool,
+    pub optimize_context: bool,
+    pub optimize_consolidation: bool,
+    pub optimize_goals: bool,
+    pub optimize_format: bool,
 }

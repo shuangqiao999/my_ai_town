@@ -9,5 +9,10 @@
   "lifecycle": true,
   "culture": true,
   "economy": true,
-  "finance": true
+  "finance": true,
+  "optimize_stale": true,
+  "optimize_context": true,
+  "optimize_consolidation": true,
+  "optimize_goals": true,
+  "optimize_format": true
 }

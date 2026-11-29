@@ -204,6 +204,10 @@ impl PlannedRound {
             Self::Chat => RequestKind::Chat,
         }
     }
+
+    fn mutates_world(&self) -> bool {
+        matches!(self, Self::Life { .. } | Self::Chat)
+    }
 }
 
 /// 已排好的请求内容与估算。
@@ -359,6 +363,16 @@ impl ResidentRuntime {
             .values()
             .filter(|s| s.in_flight.is_some())
             .count();
+        let mut world_mutations = self
+            .state
+            .sessions
+            .values()
+            .filter(|s| {
+                s.in_flight
+                    .as_ref()
+                    .is_some_and(|stamp| mutates_world(stamp.kind))
+            })
+            .count();
         for actor in actors {
             let mut session = self
                 .state
@@ -375,10 +389,14 @@ impl ResidentRuntime {
                 && in_flight < self.state.limits.max_concurrent
                 && self.awake(world, &mut session)
             {
-                match self.prepare(world, &mut session) {
+                let allow_mutation = !world.features().optimize_stale || world_mutations < 1;
+                match self.prepare(world, &mut session, allow_mutation) {
                     Ok(Some(request)) => {
                         self.state.last_dispatched = Some(actor.clone());
                         in_flight += 1;
+                        if mutates_world(request.stamp.kind) {
+                            world_mutations += 1;
+                        }
                         requests.push(request);
                     }
                     Ok(None) => {}
@@ -437,6 +455,7 @@ impl ResidentRuntime {
         &mut self,
         world: &World,
         s: &mut Session,
+        allow_mutation: bool,
     ) -> Result<Option<AgentRequest>, AgentError> {
         let now = world.minutes();
         let cursor = resident(world, &s.actor_id)?.journal.cursor();
@@ -453,6 +472,14 @@ impl ResidentRuntime {
         }
         let round = self.plan_round(world, s)?;
         let kind = round.kind();
+        if !allow_mutation && round.mutates_world() {
+            self.record(
+                world,
+                s,
+                Trace::new("request_staggered", json!({"kind": kind})),
+            );
+            return Ok(None);
+        }
         let tools = match &round {
             PlannedRound::Reflection(batch) => {
                 tools::reflection_definitions(has_read(world, &s.actor_id, batch.through))
@@ -906,6 +933,13 @@ impl ResidentRuntime {
 }
 
 /// 村民此刻是否需要一次模型决策：受控、能行动、没有在等世界或模型，且轮到自己说话。
+fn mutates_world(kind: RequestKind) -> bool {
+    matches!(
+        kind,
+        RequestKind::Life | RequestKind::Chat | RequestKind::ActionReflection
+    )
+}
+
 fn wants_request(world: &World, s: &Session) -> bool {
     let Some(a) = world.actor(&s.actor_id) else {
         return false;

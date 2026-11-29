@@ -30,6 +30,17 @@ impl World {
         self.actors.get(actor)?.actions.groups.get(group_id)
     }
 
+    /// 除本人外，是否还有正在执行、会改变世界的动作组。
+    pub fn has_running_actions_except(&self, actor: &str) -> bool {
+        self.actors.iter().any(|(id, a)| {
+            id != actor
+                && a.actions
+                    .groups
+                    .values()
+                    .any(|g| g.status == GroupStatus::Running)
+        })
+    }
+
     /// command_id 由会话生成且不能复用；重送相同命令只读取原回执。
     pub fn run_actions(
         &mut self,
