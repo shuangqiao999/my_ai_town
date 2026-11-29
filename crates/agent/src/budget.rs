@@ -12,6 +12,9 @@ pub struct Limits {
     pub total_calls: u64,
     pub total_tokens: u64,
     pub max_concurrent: usize,
+    /// 同一拍最多允许多少个会改变世界的模型请求。
+    #[serde(default = "world_mutations_default")]
+    pub max_concurrent_world_mutations: usize,
     pub max_output_tokens: u64,
     /// 模型总窗口：输入、输出预留与安全余量共用。
     pub context_tokens: u64,
@@ -33,6 +36,9 @@ fn compact_at_default() -> u64 {
 }
 fn keep_rounds_default() -> usize {
     2
+}
+fn world_mutations_default() -> usize {
+    1
 }
 fn stale_replies_default() -> u32 {
     2
@@ -64,7 +70,7 @@ fn at_least(min: u64) -> protocol::LimitRange {
     protocol::LimitRange { min, max: None }
 }
 
-/// 设定中心可改的额度；并发与上下文窗口不在其中。
+/// 设定中心可改的额度；总并发与上下文窗口不在其中，同拍世界变更上限可改。
 impl From<&Limits> for protocol::AgentLimits {
     fn from(l: &Limits) -> Self {
         protocol::AgentLimits {
@@ -73,6 +79,7 @@ impl From<&Limits> for protocol::AgentLimits {
             tokens_per_day: l.tokens_per_day,
             total_calls: l.total_calls,
             total_tokens: l.total_tokens,
+            max_concurrent_world_mutations: l.max_concurrent_world_mutations,
             stale_replies_before_pause: l.stale_replies_before_pause,
             model_failures_before_pause: l.model_failures_before_pause,
         }
@@ -88,6 +95,10 @@ impl Limits {
             tokens_per_day: at_least(self.context_tokens + self.max_output_tokens),
             total_calls: at_least(1),
             total_tokens: at_least(1),
+            max_concurrent_world_mutations: protocol::LimitRange {
+                min: *MAX_CONCURRENT.start() as u64,
+                max: Some(*MAX_CONCURRENT.end() as u64),
+            },
             stale_replies_before_pause: range(&BEFORE_PAUSE),
             model_failures_before_pause: range(&BEFORE_PAUSE),
         }
@@ -100,6 +111,7 @@ impl Limits {
         self.tokens_per_day = view.tokens_per_day;
         self.total_calls = view.total_calls;
         self.total_tokens = view.total_tokens;
+        self.max_concurrent_world_mutations = view.max_concurrent_world_mutations;
         self.stale_replies_before_pause = view.stale_replies_before_pause;
         self.model_failures_before_pause = view.model_failures_before_pause;
     }
@@ -119,6 +131,7 @@ impl Default for Limits {
             total_calls: 16_000,
             total_tokens: 80_000_000,
             max_concurrent: 12,
+            max_concurrent_world_mutations: world_mutations_default(),
             max_output_tokens: 2048,
             context_tokens: 32_000,
             compact_at_tokens: compact_at_default(),
@@ -148,6 +161,12 @@ impl Limits {
                 "",
             ),
             within(self.max_concurrent, &MAX_CONCURRENT, "并发上限", ""),
+            within(
+                self.max_concurrent_world_mutations,
+                &MAX_CONCURRENT,
+                "会改变世界的并发上限",
+                "",
+            ),
             (self.calls_per_day > 0, "每日调用上限须大于 0".into()),
             (self.total_calls > 0, "总调用上限须大于 0".into()),
             within(
@@ -250,5 +269,28 @@ impl Account {
             .saturating_add(usage.total());
         self.input_tokens = self.input_tokens.saturating_add(usage.input_tokens);
         self.cache_hit_tokens = self.cache_hit_tokens.saturating_add(usage.cache_hit_tokens);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn world_mutation_limit_is_editable_and_validated() {
+        let mut limits = Limits::default();
+        let mut view = protocol::AgentLimits::from(&limits);
+        assert_eq!(view.max_concurrent_world_mutations, 1);
+        assert_eq!(limits.ranges().max_concurrent_world_mutations.min, 1);
+        assert_eq!(limits.ranges().max_concurrent_world_mutations.max, Some(16));
+        view.max_concurrent_world_mutations = 3;
+        limits.apply(&view);
+        assert_eq!(limits.max_concurrent_world_mutations, 3);
+        view.max_concurrent_world_mutations = 0;
+        limits.apply(&view);
+        assert!(limits.validate().is_err());
+        view.max_concurrent_world_mutations = 17;
+        limits.apply(&view);
+        assert!(limits.validate().is_err());
     }
 }

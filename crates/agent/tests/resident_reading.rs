@@ -1,4 +1,4 @@
-use crate::support::{call_value, read_board};
+use crate::support::{call_value, life_request, read_board, runtime, world};
 use agent::{
     memory::MemoryKind,
     notebook::{apply_reflection, ReflectionBatch},
@@ -89,4 +89,28 @@ fn two_readers_choose_one_note_or_no_note_and_sources_are_checked() {
         json!({"event_id":id})
     )
     .is_err());
+}
+
+#[test]
+fn new_reading_text_is_prefetched_into_observation() {
+    let mut w = world();
+    let mut flags = w.features();
+    flags.optimize_context = true;
+    w.set_features(flags);
+    w.enable_agent("r1").unwrap();
+    let mut r = runtime(&mut w, agent::budget::Limits::default());
+    let text = "预取正文：公告说今晚在东头点灯。".repeat(4);
+    read_board(&mut w, "r1", "prefetch", &text);
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    let events = body["observation"]["events"].as_array().unwrap();
+    assert!(
+        events.iter().any(|event| {
+            event["reading"]["text"]
+                .as_str()
+                .is_some_and(|reading| reading == text)
+        }),
+        "{body}"
+    );
 }

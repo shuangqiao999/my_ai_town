@@ -227,6 +227,9 @@ pub struct Streaks {
     /// 连续格式重发次数；正常采纳后清零。
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub format_retries: u32,
+    /// 连续没有开放目标的生活轮次数；登记目标后清零。
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub goalless_rounds: u32,
 }
 
 fn is_zero_u32(value: &u32) -> bool {

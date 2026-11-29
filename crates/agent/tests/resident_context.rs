@@ -921,3 +921,33 @@ fn survival_hint_gain_follows_the_scarcity_scale() {
         .expect("要指向乙地的水桶");
     assert_eq!(water["gain"], 14);
 }
+
+#[test]
+fn goal_hint_waits_for_two_consecutive_goalless_rounds() {
+    let mut w = world();
+    let mut flags = w.features();
+    flags.optimize_goals = true;
+    w.set_features(flags);
+    let mut r = runtime(&mut w, spacious());
+    let body = |q: &AgentRequest| {
+        serde_json::from_str::<Value>(&q.messages.last().unwrap().content).unwrap()
+    };
+    let q = life_request(&mut r, &mut w);
+    assert!(body(&q).get("goal_hint").is_none());
+    reply(&mut r, &mut w, &q, "observe", json!({}));
+    let q = life_request(&mut r, &mut w);
+    assert!(body(&q)["goal_hint"]
+        .as_str()
+        .unwrap()
+        .contains("连续 2 轮没有明确目标"));
+    reply(
+        &mut r,
+        &mut w,
+        &q,
+        "set_goal",
+        json!({"id":"read","title":"读公告","condition":{"kind":"action","verb":"阅读公告","locale":"loc_a"},"status":"active"}),
+    );
+    let q = life_request(&mut r, &mut w);
+    assert!(body(&q).get("goal_hint").is_none());
+    assert_eq!(r.session("r1").unwrap().streaks.goalless_rounds, 0);
+}

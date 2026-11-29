@@ -6,6 +6,8 @@ use serde::{de, Deserialize, Serialize};
 pub(crate) const THOUGHT_MAX_CHARS: usize = 4000;
 const CALLS_MAX: usize = 8;
 const ARGUMENTS_MAX_BYTES: usize = 16_000;
+/// 生活回复字段的硬上限：超过就截断，不再让整轮因格式过长退回。
+const ARGUMENT_STRING_MAX_CHARS: usize = 4_000;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -116,13 +118,22 @@ impl ModelReply {
             }
         }
         let usage = Usage::from_chat_completion(value);
-        let result = Self {
+        let mut result = Self {
             thought,
             calls,
             usage,
         };
+        result.clip_fields();
         result.validate()?;
         Ok(result)
+    }
+
+    /// 把自述和工具参数里的超长字符串截到硬上限；保留结构，交给后续协议继续校验。
+    pub(crate) fn clip_fields(&mut self) {
+        self.thought = self.thought.chars().take(THOUGHT_MAX_CHARS).collect();
+        for call in &mut self.calls {
+            clip_json(&mut call.arguments);
+        }
     }
 
     pub fn validate(&self) -> Result<(), ModelError> {
@@ -144,6 +155,19 @@ impl ModelReply {
             }
         }
         Ok(())
+    }
+}
+
+fn clip_json(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            if text.chars().count() > ARGUMENT_STRING_MAX_CHARS {
+                *text = text.chars().take(ARGUMENT_STRING_MAX_CHARS).collect();
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(clip_json),
+        Value::Object(map) => map.values_mut().for_each(clip_json),
+        _ => {}
     }
 }
 
@@ -234,5 +258,33 @@ impl<'de> Deserialize<'de> for UniqueJson {
             }
         }
         deserializer.deserialize_any(JsonVisitor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn life_reply_fields_are_hard_truncated() {
+        let mut reply = ModelReply {
+            thought: "想".repeat(THOUGHT_MAX_CHARS + 10),
+            calls: vec![ToolCall {
+                id: "call".into(),
+                name: "run_actions".into(),
+                arguments: json!({"reason":"长".repeat(ARGUMENT_STRING_MAX_CHARS + 10)}),
+            }],
+            usage: None,
+        };
+        reply.clip_fields();
+        assert_eq!(reply.thought.chars().count(), THOUGHT_MAX_CHARS);
+        assert_eq!(
+            reply.calls[0].arguments["reason"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            ARGUMENT_STRING_MAX_CHARS
+        );
     }
 }

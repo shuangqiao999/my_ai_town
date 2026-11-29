@@ -903,11 +903,12 @@ pub fn parse_local_tool_reply(
             arguments,
         });
     }
-    let result = ModelReply {
+    let mut result = ModelReply {
         thought: reply.thought,
         calls,
         usage: Usage::from_chat_completion(response),
     };
+    result.clip_fields();
     result.validate()?;
     Ok(result)
 }

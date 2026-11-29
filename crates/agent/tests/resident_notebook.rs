@@ -242,3 +242,19 @@ fn reflection_without_readings_offers_no_read_content_and_a_wrong_lookup_keeps_t
     assert!(book.request.is_none());
     assert_eq!(book.through_event, batch.through);
 }
+
+#[test]
+fn reflection_prefetches_readings_and_omits_read_tools() {
+    let (mut w, mut r) = prepared();
+    let mut flags = w.features();
+    flags.optimize_context = true;
+    w.set_features(flags);
+    let q = request(&mut r, &mut w);
+    assert_eq!(q.stamp.kind, protocol::RequestKind::Reflection);
+    assert!(q.tools.iter().all(|tool| {
+        let name = tool["function"]["name"].as_str().unwrap_or_default();
+        name != "read_content" && name != "context_read"
+    }));
+    let task: serde_json::Value = serde_json::from_str(&q.messages[1].content).unwrap();
+    assert!(!task["prefetched_readings"].as_array().unwrap().is_empty());
+}

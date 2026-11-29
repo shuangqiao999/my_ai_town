@@ -389,7 +389,8 @@ impl ResidentRuntime {
                 && in_flight < self.state.limits.max_concurrent
                 && self.awake(world, &mut session)
             {
-                let allow_mutation = !world.features().optimize_stale || world_mutations < 1;
+                let allow_mutation = !world.features().optimize_stale
+                    || world_mutations < self.state.limits.max_concurrent_world_mutations;
                 match self.prepare(world, &mut session, allow_mutation) {
                     Ok(Some(request)) => {
                         self.state.last_dispatched = Some(actor.clone());
@@ -481,9 +482,10 @@ impl ResidentRuntime {
             return Ok(None);
         }
         let tools = match &round {
-            PlannedRound::Reflection(batch) => {
-                tools::reflection_definitions(has_read(world, &s.actor_id, batch.through))
-            }
+            PlannedRound::Reflection(batch) => tools::reflection_definitions(
+                has_read(world, &s.actor_id, batch.through),
+                world.features().optimize_context,
+            ),
             PlannedRound::Life { .. } => tools::life_definitions(world, &s.actor_id),
             PlannedRound::Chat => tools::definitions(kind),
         };
@@ -650,6 +652,14 @@ impl ResidentRuntime {
         s.notebook.request = batch;
         s.chat.pending = draft.chat;
         if let Some((user, body)) = draft.user {
+            if kind == RequestKind::Life {
+                let has_open_goal = s.goals.values().any(|g| g.status.is_open());
+                s.streaks.goalless_rounds = if has_open_goal {
+                    0
+                } else {
+                    s.streaks.goalless_rounds.saturating_add(1)
+                };
+            }
             s.count_wake_call();
             mark_shown(s, &body);
             s.cursors.delivered = s.cursors.delivered.max(draft.seen);

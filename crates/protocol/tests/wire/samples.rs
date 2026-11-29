@@ -311,6 +311,7 @@ fn limits() -> AgentLimits {
         tokens_per_day: 300_000,
         total_calls: 10_000,
         total_tokens: 30_000_000,
+        max_concurrent_world_mutations: 1,
         stale_replies_before_pause: 2,
         model_failures_before_pause: 3,
     }
@@ -878,6 +879,10 @@ pub fn server_samples() -> Vec<ServerMsg> {
                 },
                 total_calls: LimitRange { min: 1, max: None },
                 total_tokens: LimitRange { min: 1, max: None },
+                max_concurrent_world_mutations: LimitRange {
+                    min: 1,
+                    max: Some(16),
+                },
                 stale_replies_before_pause: LimitRange {
                     min: 1,
                     max: Some(20),

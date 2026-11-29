@@ -40,6 +40,12 @@ const GROUPS: { caption: string; prefix: string; fields: Field[] }[] = [
     fields: [
       { key: 'total_calls', label: '调用次数', unit: '次', hint: '' },
       { key: 'total_tokens', label: 'token', unit: 'token', hint: '不能小于每人每天 token' },
+      {
+        key: 'max_concurrent_world_mutations',
+        label: '同拍世界变更请求',
+        unit: '个',
+        hint: '同一拍最多允许多少个会改变世界的请求；越小越不容易因世界变化退回',
+      },
     ],
   },
   {

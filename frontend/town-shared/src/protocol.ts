@@ -792,6 +792,7 @@ export interface AgentLimits {
   tokens_per_day: number
   total_calls: number
   total_tokens: number
+  max_concurrent_world_mutations: number
   stale_replies_before_pause: number
   model_failures_before_pause: number
 }

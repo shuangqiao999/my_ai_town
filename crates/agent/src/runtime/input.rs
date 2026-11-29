@@ -12,6 +12,8 @@ const COMPACT_TRIGGER: (u64, u64) = (9, 10);
 const COMPACT_TARGET: (u64, u64) = (5, 8);
 /// 新一次醒来时估算已超过折叠线的这个比例，就趁此折叠。
 const EARLY_FOLD: (u64, u64) = (5, 6);
+/// 连续这么多轮没有开放目标才提示；一次零散请求不当作停滞。
+const GOALLESS_ROUNDS_BEFORE_HINT: u32 = 2;
 
 fn part(value: u64, (numerator, denominator): (u64, u64)) -> u64 {
     value * numerator / denominator
@@ -285,10 +287,17 @@ impl ResidentRuntime {
         }
         if world.features().optimize_goals {
             let has_open_goal = s.goals.values().any(|g| g.status.is_open());
-            if !has_open_goal {
+            let goalless = if has_open_goal {
+                0
+            } else {
+                s.streaks.goalless_rounds.saturating_add(1)
+            };
+            if goalless >= GOALLESS_ROUNDS_BEFORE_HINT {
                 body.insert(
                     "goal_hint".into(),
-                    json!("你已经一段时间没有明确目标。想做的事请先用 set_goal 登记可追踪的目标。"),
+                    json!(format!(
+                        "你已经连续 {goalless} 轮没有明确目标。想做的事请先用 set_goal 登记可追踪的目标。"
+                    )),
                 );
             }
             if world

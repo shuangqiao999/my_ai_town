@@ -757,6 +757,33 @@ pub(crate) fn note_earlier(view: &mut Value, skipped: impl IntoIterator<Item = (
     }
 }
 
+/// 最近一条已读内容把正文直接放进观察，省掉 read_content 和 context_read 两轮。
+/// 正文本身最多 4000 字；只预取最新一条，避免占满观察预算。
+fn prefetch_reading(world: &World, actor: &str, value: &mut Value) {
+    let Some(event) = value["events"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|event| event.get("readable").is_some_and(|r| !r.is_null()))
+    else {
+        return;
+    };
+    let Some(event_id) = event["event_id"].as_u64() else {
+        return;
+    };
+    let Ok(reading) = world.contents().reading_result(actor, event_id) else {
+        return;
+    };
+    event["reading"] = json!({
+        "event_id": event_id,
+        "title": reading.content.title,
+        "author": reading.content.author,
+        "version": reading.content.version,
+        "text": reading.content.text,
+    });
+}
+
 /// 略过的交谈是和谁、在哪：醒来知道「刚才在哪、和谁聊了多久」，原话要时再 recall。
 fn chat_partners(
     world: &World,
@@ -855,6 +882,9 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         "interactions": interactions,
         "nearby_chats": world.nearby_chats(actor),
     });
+    if world.features().optimize_context {
+        prefetch_reading(world, actor, &mut value);
+    }
     note_earlier(
         &mut value,
         older

@@ -607,6 +607,7 @@ pub struct AgentLimits {
     pub tokens_per_day: u64,
     pub total_calls: u64,
     pub total_tokens: u64,
+    pub max_concurrent_world_mutations: usize,
     pub stale_replies_before_pause: u32,
     pub model_failures_before_pause: u32,
 }
@@ -627,6 +628,7 @@ pub struct AgentLimitRanges {
     pub tokens_per_day: LimitRange,
     pub total_calls: LimitRange,
     pub total_tokens: LimitRange,
+    pub max_concurrent_world_mutations: LimitRange,
     pub stale_replies_before_pause: LimitRange,
     pub model_failures_before_pause: LimitRange,
 }

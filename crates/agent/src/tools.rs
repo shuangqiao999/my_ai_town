@@ -411,9 +411,14 @@ pub fn spec(name: ToolName) -> &'static ToolSpec {
 
 /// 整理轮次的工具。本人还没读完过任何东西时不给 read_content：没有可回看的阅读，模型会拿它去
 /// 查聊天和动作，报错白费一轮（海难环岛里两人都这样，整理各推迟了两小时）。
-pub fn reflection_definitions(has_read: bool) -> Vec<Value> {
+pub fn reflection_definitions(has_read: bool, prefetched: bool) -> Vec<Value> {
     let mut list = definitions(RequestKind::Reflection);
-    if !has_read {
+    if prefetched {
+        list.retain(|d| {
+            let name = d["function"]["name"].as_str().unwrap_or_default();
+            name != ToolName::ReadContent.as_str() && name != ToolName::ContextRead.as_str()
+        });
+    } else if !has_read {
         list.retain(|d| d["function"]["name"] != ToolName::ReadContent.as_str());
     }
     list

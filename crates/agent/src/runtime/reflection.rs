@@ -9,7 +9,8 @@ use crate::{
     tools,
 };
 use kernel::World;
-use serde_json::json;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 /// 当天较早摘要只带末尾这么多字。
 const EARLIER_SAME_DAY_TAIL_CHARS: usize = 2000;
@@ -46,6 +47,28 @@ pub(super) fn fit_reflection(
         batch.event_ids.retain(|id| !last.event_ids.contains(id));
         batch.through = *batch.event_ids.iter().max()?;
     }
+}
+
+/// 整理前在本地取齐本批阅读的正文，模型不必再调 read_content/context_read。
+fn prefetched_readings(world: &World, actor: &str, batch: &ReflectionBatch) -> Vec<Value> {
+    let mut seen = BTreeSet::new();
+    let mut readings = Vec::new();
+    for event_id in &batch.event_ids {
+        let Ok(reading) = world.contents().reading_result(actor, *event_id) else {
+            continue;
+        };
+        if !seen.insert((reading.content.work_id.clone(), reading.content.version)) {
+            continue;
+        }
+        readings.push(json!({
+            "event_id": event_id,
+            "title": reading.content.title,
+            "author": reading.content.author,
+            "version": reading.content.version,
+            "text": reading.content.text,
+        }));
+    }
+    readings
 }
 
 pub(super) fn messages(
@@ -89,6 +112,9 @@ pub(super) fn messages(
         "relevant_notes": related_notes(world, s, &focus, false),
         "goals_known_in_this_period": goals
     });
+    if world.features().optimize_context {
+        task["prefetched_readings"] = json!(prefetched_readings(world, &s.actor_id, batch));
+    }
     // 背景索引和单条经历都能回查，不能让一份超长来源永久堵住整理队列。
     for key in [
         "memory_index",
