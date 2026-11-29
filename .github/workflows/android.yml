@@ -16,12 +16,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ---- 前端依赖（town-2d 在 frontend 子目录下）----
+      # 先打印实际目录结构，确认前端和 lock 文件在哪
+      - name: Diagnose repository layout
+        run: |
+          echo "--- root ---"
+          ls -la
+          echo "--- frontend ---"
+          ls -la frontend || true
+          echo "--- frontend/town-2d ---"
+          ls -la frontend/town-2d || true
+          echo "--- package.json / lock files ---"
+          find . -maxdepth 4 \( -name "package.json" -o -name "package-lock.json" -o -name "pnpm-lock.yaml" -o -name "yarn.lock" -o -name "bun.lockb" \) -print
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/town-2d/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
@@ -45,21 +54,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # ---- 安装前端依赖 ----
       - name: Install frontend dependencies
         working-directory: frontend/town-2d
-        run: npm ci
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
 
-      # ---- 构建前端 ----
       - name: Build frontend
         working-directory: frontend/town-2d
         run: npm run build
 
-      # ---- 构建 Rust 共享库（arm64-v8a）----
       - name: Build Rust library for Android
         run: cargo build --target aarch64-linux-android --release
 
-      # ---- 将 Rust .so 放入 jniLibs ----
       - name: Copy Rust libraries to jniLibs
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
@@ -67,14 +77,12 @@ jobs:
             -exec cp {} android/app/src/main/jniLibs/arm64-v8a/ \;
           ls -lh android/app/src/main/jniLibs/arm64-v8a/
 
-      # ---- 将前端构建产物放入 Android assets ----
       - name: Copy frontend assets to Android
         run: |
           mkdir -p android/app/src/main/assets
           cp -r frontend/town-2d/dist/* android/app/src/main/assets/
           ls -lh android/app/src/main/assets/
 
-      # ---- 生成签名配置（build.gradle.kts 会自动读取）----
       - name: Write keystore.properties
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -92,19 +100,16 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/keystore.properties
 
-      # ---- Gradle 签名打包（release）----
       - name: Build signed APK
         working-directory: android
         run: ./gradlew assembleRelease
 
-      # ---- 收集 APK ----
       - name: Collect APK
         run: |
           mkdir -p dist
           find android/app/build/outputs/apk/release -name "*.apk" -exec cp {} dist/ \;
           ls -lh dist/
 
-      # ---- 发布到 GitHub Release（仅在 tag 时触发）----
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
