@@ -352,6 +352,17 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           )
         )
       )
+    if (view.leases?.length)
+      fragment.append(
+        text('h4', '租约'),
+        ...view.leases.map((lease) =>
+          text(
+            'p',
+            `${lease.owner} → ${lease.user} · ${lease.prop} · 租金 ${lease.fee} · 到期 D${lease.until_day} · ${labelOrUnknown(employmentStatusLabels, lease.status)}`,
+            'dim'
+          )
+        )
+      )
     if (view.skills?.length)
       fragment.append(
         text('h4', '采集技能'),

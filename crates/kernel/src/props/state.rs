@@ -89,6 +89,10 @@ impl Props {
         remaining
     }
 
+    pub(crate) fn set_tool_durability(&mut self, prop: &str, value: u32) {
+        self.tool_durability.insert(prop.into(), value);
+    }
+
     pub fn owner(&self, prop: &str) -> Option<&str> {
         self.owners.get(prop).map(String::as_str)
     }

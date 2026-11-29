@@ -32,13 +32,20 @@ impl World {
         };
         self.inventory.check(&cx, actor, op)?;
         match op {
-            Op::PickUp { items } | Op::Retrieve { items, .. } => {
+            Op::PickUp { items } => {
+                for item in items {
+                    self.owner_blocks(actor, item)?;
+                }
+            }
+            Op::Retrieve { items, container } => {
+                self.owner_blocks(actor, container)?;
                 for item in items {
                     self.owner_blocks(actor, item)?;
                 }
             }
             Op::Take { source, .. } => self.owner_blocks(actor, source)?,
-            Op::Drop { .. } | Op::Store { .. } => {}
+            Op::Store { container, .. } => self.owner_blocks(actor, container)?,
+            Op::Drop { .. } => {}
         }
         Ok(())
     }

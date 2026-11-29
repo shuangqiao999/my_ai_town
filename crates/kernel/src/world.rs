@@ -48,6 +48,8 @@ pub struct World {
     pub(crate) contracts: std::collections::BTreeMap<String, crate::contract::LoanContract>,
     /// 雇佣契约；旧档没有就是没有正式雇佣。
     pub(crate) employments: std::collections::BTreeMap<String, crate::contract::EmploymentContract>,
+    /// 租约；旧档没有就是没有出租。
+    pub(crate) leases: std::collections::BTreeMap<String, crate::lease::LeaseContract>,
     /// 可供性索引（由道具表派生，affordance.rs）
     pub affordances: Affordances,
     /// 道具实例的运行期状态：放置、墓碑、补给（props/state.rs）
@@ -98,6 +100,7 @@ impl World {
             },
             contracts: Default::default(),
             employments: Default::default(),
+            leases: Default::default(),
             inventory: Default::default(),
             interactions: Default::default(),
             minutes: start_minutes,

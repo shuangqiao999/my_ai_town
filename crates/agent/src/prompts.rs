@@ -214,6 +214,7 @@ pub fn summary_failed(tool: &str, error: &str) -> String {
         "pay_money" => "转钱",
         "bank" => "银行",
         "employment" => "雇佣",
+        "craft_tool" => "工具",
         "offer_invitation" => "发邀请",
         "reply_invitation" => "回应邀请",
         "interact" => "交谈里的操作",

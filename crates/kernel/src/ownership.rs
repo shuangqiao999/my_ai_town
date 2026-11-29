@@ -21,7 +21,7 @@ impl crate::World {
         }
         if let Some(owner) = self.props.owner(prop) {
             ensure!(
-                owner == actor,
+                owner == actor || self.lease_allows(actor, prop),
                 KernelError::props("这件东西归别人所有，先征得同意")
             );
         }

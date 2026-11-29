@@ -393,6 +393,7 @@ impl ResidentRuntime {
             owned_props: world.owned_props(actor),
             life: world.life_view(actor),
             employments: world.employment_contracts(actor),
+            leases: world.lease_contracts(actor),
         })
     }
 }

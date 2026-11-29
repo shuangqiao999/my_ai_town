@@ -296,6 +296,7 @@ export interface ResidentDetailView {
   owned_props?: OwnedPropView[]
   life?: LifeView
   employments?: EmploymentContractView[]
+  leases?: LeaseContractView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -490,6 +491,16 @@ export interface EmploymentContractView {
   employer: string
   employee: string
   wage: number
+  until_day: number
+  status: EmploymentStatus
+}
+
+export interface LeaseContractView {
+  id: string
+  owner: string
+  user: string
+  prop: string
+  fee: number
   until_day: number
   status: EmploymentStatus
 }

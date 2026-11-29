@@ -262,6 +262,19 @@ pub struct ResidentDetailView {
     pub life: Option<LifeView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub employments: Vec<EmploymentContractView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leases: Vec<LeaseContractView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeaseContractView {
+    pub id: String,
+    pub owner: String,
+    pub user: String,
+    pub prop: String,
+    pub fee: i64,
+    pub until_day: i64,
+    pub status: EmploymentStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

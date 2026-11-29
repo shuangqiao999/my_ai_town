@@ -40,6 +40,7 @@ pub enum ToolName {
     PayMoney,
     Bank,
     Employment,
+    CraftTool,
     Interact,
     OfferInvitation,
     ReplyInvitation,
@@ -72,6 +73,7 @@ impl ToolName {
             Self::PayMoney => "pay_money",
             Self::Bank => "bank",
             Self::Employment => "employment",
+            Self::CraftTool => "craft_tool",
             Self::Interact => "interact",
             Self::OfferInvitation => "offer_invitation",
             Self::ReplyInvitation => "reply_invitation",
@@ -99,6 +101,7 @@ impl ToolName {
                 | Self::PayMoney
                 | Self::Bank
                 | Self::Employment
+                | Self::CraftTool
                 | Self::Interact
                 | Self::OfferInvitation
                 | Self::ReplyInvitation
@@ -234,7 +237,7 @@ impl ToolSpec {
     }
 }
 
-pub const TOOLS: [ToolSpec; 19] = [
+pub const TOOLS: [ToolSpec; 20] = [
     ToolSpec {
         name: ToolName::ContextRead,
         description: || {
@@ -338,10 +341,18 @@ pub const TOOLS: [ToolSpec; 19] = [
     ToolSpec {
         name: ToolName::Employment,
         description: || {
-            "和同一地点的人签订或结束雇佣合同；operation 填 offer 或 end，to 填对方 ID，wage 填日薪，days 填合同天数。".into()
+            "和同一地点的人签订或结束雇佣合同，或出租自己的东西；operation 填 offer/end/lease/end_lease，to 填对方 ID，wage 填日薪，days 填期限，lease 再填 prop_id 和 fee。".into()
         },
         parameters: schema::employment,
         exec: employment,
+    },
+    ToolSpec {
+        name: ToolName::CraftTool,
+        description: || {
+            "制作或修理工具。operation 填 craft 或 repair；craft 填 kind（axe/pick/knife/basket/fishing_rod），repair 填 tool_id。".into()
+        },
+        parameters: schema::craft_tool,
+        exec: craft_tool,
     },
     ToolSpec {
         name: ToolName::OfferInvitation,
@@ -502,6 +513,9 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
     if world.features().economy {
         list.push(spec(ToolName::Employment).definition());
     }
+    if world.features().skills {
+        list.push(spec(ToolName::CraftTool).definition());
+    }
     if let Some(description) = world.game_mode_tool(actor) {
         let mut definition = spec(ToolName::ModeAction).definition();
         definition["function"]["description"] = json!(description);
@@ -521,6 +535,7 @@ pub fn definitions(kind: RequestKind) -> Vec<Value> {
                 && t.name != ToolName::PayMoney
                 && t.name != ToolName::Bank
                 && t.name != ToolName::Employment
+                && t.name != ToolName::CraftTool
         })
         .map(|t| {
             let mut definition = t.definition();
@@ -629,6 +644,19 @@ struct EmploymentArgs {
     wage: Option<i64>,
     #[serde(default)]
     days: Option<i64>,
+    #[serde(default)]
+    prop_id: Option<String>,
+    #[serde(default)]
+    fee: Option<i64>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CraftToolArgs {
+    operation: String,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    tool_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1127,11 +1155,58 @@ fn employment(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, Too
             ctx.world.offer_employment(&actor, &args.to, wage, days)?;
         }
         "end" => ctx.world.end_employment(&actor, &args.to)?,
+        "lease" => {
+            let prop = args
+                .prop_id
+                .as_deref()
+                .ok_or_else(|| ToolError::rejected("缺少出租道具"))?;
+            let days = args.days.ok_or_else(|| ToolError::rejected("缺少租期"))?;
+            ctx.world
+                .offer_lease(&actor, &args.to, prop, days, args.fee.unwrap_or(0))?;
+        }
+        "end_lease" => {
+            let prop = args
+                .prop_id
+                .as_deref()
+                .ok_or_else(|| ToolError::rejected("缺少出租道具"))?;
+            ctx.world.end_lease(&actor, &args.to, prop)?;
+        }
         other => return Err(ToolError::rejected(format!("未知雇佣操作 {other}"))),
     }
     Ok(ToolOutcome::Complete(json!({
-        "contracts": ctx.world.employment_contracts(&actor)
+        "contracts": ctx.world.employment_contracts(&actor),
+        "leases": ctx.world.lease_contracts(&actor)
     })))
+}
+
+fn craft_tool(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
+    if !ctx.world.features().skills {
+        return Err(ToolError::rejected("技能开关未开启"));
+    }
+    let args = decode::<CraftToolArgs>(&call.arguments)?;
+    let actor = ctx.session.actor_id.clone();
+    let changes = match args.operation.as_str() {
+        "craft" => {
+            let kind = match args.kind.as_deref() {
+                Some("axe") => protocol::ToolKind::Axe,
+                Some("pick") => protocol::ToolKind::Pick,
+                Some("knife") => protocol::ToolKind::Knife,
+                Some("basket") => protocol::ToolKind::Basket,
+                Some("fishing_rod") => protocol::ToolKind::FishingRod,
+                _ => return Err(ToolError::rejected("未知工具种类")),
+            };
+            ctx.world.craft_tool(&actor, kind)?
+        }
+        "repair" => {
+            let tool = args
+                .tool_id
+                .as_deref()
+                .ok_or_else(|| ToolError::rejected("缺少 tool_id"))?;
+            ctx.world.repair_tool(&actor, tool)?
+        }
+        other => return Err(ToolError::rejected(format!("未知工具操作 {other}"))),
+    };
+    Ok(ToolOutcome::Complete(json!({ "changes": changes })))
 }
 
 fn mode_action(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {

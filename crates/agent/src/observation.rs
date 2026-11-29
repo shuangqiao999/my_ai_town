@@ -1001,6 +1001,10 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     if !employments.is_empty() {
         value["employments"] = json!(employments);
     }
+    let leases = world.lease_contracts(actor);
+    if !leases.is_empty() {
+        value["leases"] = json!(leases);
+    }
     Ok((value, cursor))
 }
 

@@ -475,12 +475,24 @@ pub(super) fn bank() -> Value {
 pub(super) fn employment() -> Value {
     object(
         json!({
-            "operation": {"type":"string","enum":["offer","end"]},
+            "operation": {"type":"string","enum":["offer","end","lease","end_lease"]},
             "to": {"type":"string"},
             "wage": {"type":"integer","minimum":1},
-            "days": {"type":"integer","minimum":1,"maximum":3650}
+            "days": {"type":"integer","minimum":1,"maximum":3650},
+            "prop_id": {"type":"string"},
+            "fee": {"type":"integer","minimum":0}
         }),
         &["operation", "to"],
+    )
+}
+pub(super) fn craft_tool() -> Value {
+    object(
+        json!({
+            "operation": {"type":"string","enum":["craft","repair"]},
+            "kind": {"type":"string","enum":["axe","pick","knife","basket","fishing_rod"]},
+            "tool_id": {"type":"string"}
+        }),
+        &["operation"],
     )
 }
 pub(super) fn interact() -> Value {
