@@ -574,6 +574,31 @@ impl ResidentRuntime {
             | RequestKind::PostActionReview
             | RequestKind::Calibration => false,
         };
+        if !format_retry {
+            s.streaks.format_retries = 0;
+        } else if world.features().optimize_format {
+            s.streaks.format_retries = s.streaks.format_retries.saturating_add(1);
+            if s.streaks.format_retries >= 2 {
+                retry::postpone(
+                    s,
+                    world.minutes(),
+                    "格式重发达到上限，先等待并重新观察",
+                    true,
+                    round.stamp.seen_cursor,
+                );
+                self.ledger_close(round.id, RequestStatus::FormatRetry, "格式重发达到上限");
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "format_failure",
+                        json!({"retries": s.streaks.format_retries}),
+                    )
+                    .request(round.id),
+                );
+                return;
+            }
+        }
         if round.kind == RequestKind::Life
             && !format_retry
             && self.begin_action_reflection(world, s, &round.stamp, round.id, &reply, false)

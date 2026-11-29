@@ -283,6 +283,24 @@ impl ResidentRuntime {
         if let Some(reminder) = &s.streaks.nudge {
             body.insert("reminder".into(), json!(reminder));
         }
+        if world.features().optimize_goals {
+            let has_open_goal = s.goals.values().any(|g| g.status.is_open());
+            if !has_open_goal {
+                body.insert(
+                    "goal_hint".into(),
+                    json!("你已经一段时间没有明确目标。想做的事请先用 set_goal 登记可追踪的目标。"),
+                );
+            }
+            if world
+                .actor(&s.actor_id)
+                .is_some_and(|a| a.current.verb.contains("等待"))
+            {
+                body.insert(
+                    "wait_cost".into(),
+                    json!("等待也会消耗时间、体力和机会；没有明确等待理由时，先推进一个目标。"),
+                );
+            }
+        }
         if let Some(source) = s.input.summary_source {
             body.insert("earlier_summary".into(), json!({"context_source":source}));
         }
@@ -309,7 +327,7 @@ impl ResidentRuntime {
             body.insert("goals".into(), view::goals(s));
         }
         let focus = relevance::Focus::of_observation(s, observation);
-        let memories = self.context_memories(s, &focus)?;
+        let memories = self.context_memories(world, s, &focus)?;
         if !memories.is_empty() {
             body.insert("recent_memories".into(), json!(memories));
         }

@@ -224,6 +224,13 @@ pub struct Streaks {
     /// 本次醒来连续没有工具调用的生活轮次数；有动作或重新醒来就清零。
     #[serde(skip)]
     pub no_action: u32,
+    /// 连续格式重发次数；正常采纳后清零。
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub format_retries: u32,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 /// 折叠后的历史与精确计数的前缀。

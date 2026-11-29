@@ -16,6 +16,7 @@ const SPOT_PREFIX: &str = "spot_";
 
 /// 一次观察最多带的新事件数。
 const EVENTS_PER_OBSERVATION: usize = 24;
+const OPTIMIZED_EVENTS_PER_OBSERVATION: usize = 5;
 /// 事件正文进入观察时的截断长度。
 pub const EVENT_TEXT_CHARS: usize = 400;
 
@@ -794,7 +795,12 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
     let a = resident(world, actor)?;
     let unread = a.journal.events_after(after);
     let cursor = unread.last().map_or(after, |event| event.event_id);
-    let (older, recent) = unread.split_at(unread.len().saturating_sub(EVENTS_PER_OBSERVATION));
+    let recent_limit = if world.features().optimize_context {
+        OPTIMIZED_EVENTS_PER_OBSERVATION
+    } else {
+        EVENTS_PER_OBSERVATION
+    };
+    let (older, recent) = unread.split_at(unread.len().saturating_sub(recent_limit));
     let events: Vec<_> = older
         .iter()
         .filter(|event| event.kind == FactKind::Notice)

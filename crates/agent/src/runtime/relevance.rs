@@ -174,9 +174,15 @@ impl ResidentRuntime {
     /// 来源事件还在会话原文里的也不带，模型看得到原文。
     pub(super) fn context_memories(
         &mut self,
+        world: &World,
         s: &Session,
         focus: &Focus,
     ) -> Result<Vec<MemoryRecord>, AgentError> {
+        let total = if world.features().optimize_context {
+            5
+        } else {
+            MEMORIES_TOTAL
+        };
         let mut records = Vec::new();
         for object in &focus.objects {
             records.extend(self.index.recall(
@@ -195,7 +201,7 @@ impl ResidentRuntime {
                 !s.shown.shown_memory_ids.contains(&m.memory_id)
                     && m.event_ids.iter().all(|id| *id <= folded)
             }),
-            MEMORIES_TOTAL,
+            total,
         )
         .into_iter()
         .cloned()

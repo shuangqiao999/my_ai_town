@@ -134,7 +134,12 @@ pub fn plan_reflection(world: &World, session: &Session) -> Option<ReflectionBat
     let day = kernel::calendar::day_index(first.at);
     let crossed_day = day < kernel::calendar::day_index(world.minutes());
     let important = important_since(world, session);
-    if !crossed_day && !important && episodes.len() < ROUTINE_BATCH {
+    let routine_batch = if world.features().optimize_consolidation {
+        REFLECTION_BATCH
+    } else {
+        ROUTINE_BATCH
+    };
+    if !crossed_day && !important && episodes.len() < routine_batch {
         return None;
     }
     // 同一批只整理同一天，避免一天的摘要覆盖另一日；按来源推进，去重后的事件也算已处理。
