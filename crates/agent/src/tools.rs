@@ -122,7 +122,12 @@ impl ToolName {
             RequestKind::Chat => self == Self::Interact,
             RequestKind::ActionReflection
             | RequestKind::PostActionReview
-            | RequestKind::Calibration => false,
+            | RequestKind::Calibration
+            | RequestKind::PostActionReviewV2
+            | RequestKind::PreActionReflectionV3
+            | RequestKind::MetaLearningReview
+            | RequestKind::ConsolidationV2
+            | RequestKind::LessonLifecycle => false,
         }
     }
     /// 改变世界的工具：请求期间收到重要通知时退回，要求先重新观察。

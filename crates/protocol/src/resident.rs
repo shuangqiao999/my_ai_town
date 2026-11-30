@@ -114,6 +114,16 @@ pub enum RequestKind {
     PostActionReview,
     /// 周期整理之后的人格与策略校准；只微调倾向参数。
     Calibration,
+    /// 二阶学习：行动后归因与教训效果。
+    PostActionReviewV2,
+    /// 二阶学习：行动前教训适用性评估。
+    PreActionReflectionV3,
+    /// 二阶学习：教训被误用后的诊断与修正。
+    MetaLearningReview,
+    /// 二阶学习：结构化教训整理。
+    ConsolidationV2,
+    /// 二阶学习：教训生命周期审计。
+    LessonLifecycle,
 }
 
 /// 请求结果。存档里旧的中文值可反序列化。
@@ -294,6 +304,16 @@ pub struct ResidentDetailView {
     pub employments: Vec<EmploymentContractView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub leases: Vec<LeaseContractView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lessons: Vec<crate::LessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_revisions: Vec<crate::LessonRevisionView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_meta_lessons: Vec<crate::LessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta_learning_records: Vec<crate::MetaLearningRecordView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lifecycle_records: Vec<crate::LessonLifecycleRecordView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -488,6 +508,12 @@ pub struct OutcomeRecordView {
     pub unexpected_effects: Vec<String>,
     pub lesson: String,
     pub confidence_delta: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_attribution: Option<crate::FailureAttributionView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lesson_effectiveness: Vec<crate::LessonEffectivenessView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misapplication_signal: Option<crate::MisapplicationSignalView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -496,6 +522,14 @@ pub struct ConsolidationRecordView {
     pub clock: String,
     pub period_summary: String,
     pub lessons: Vec<ConsolidatedLessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_lessons: Vec<crate::LessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lesson_revisions: Vec<crate::LessonRevisionView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta_lessons: Vec<crate::LessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usage_updates: Vec<crate::LessonUsageUpdateView>,
     pub relationship_updates: Vec<RelationshipUpdateView>,
     pub self_model: SelfModelView,
     pub goal_adjustment: Option<PendingGoalAdjustmentView>,
@@ -627,6 +661,12 @@ pub struct ActionReflectionView {
     pub second_best: String,
     #[serde(default)]
     pub target_presence_confidence: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub referenced_lessons: Vec<crate::LessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lesson_applicability: Vec<crate::LessonApplicabilityView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lesson_usage_plan: Vec<crate::LessonUsagePlanView>,
 }
 
 /// 村民在等什么：自己写的理由、最迟醒来的时刻，以及哪类事件来了会提前醒（只按时间等时没有）。

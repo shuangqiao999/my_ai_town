@@ -1,0 +1,339 @@
+//! 二阶学习：教训的适用条件、使用效果、修正与生命周期。
+//! 这里只定义线上可见的结构；教训本身属于角色私人认知，不进入公共事件流。
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonStatus {
+    Candidate,
+    Supported,
+    Weakened,
+    Rejected,
+    Retired,
+    Unstable,
+}
+
+impl LessonStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Candidate => "candidate",
+            Self::Supported => "supported",
+            Self::Weakened => "weakened",
+            Self::Rejected => "rejected",
+            Self::Retired => "retired",
+            Self::Unstable => "unstable",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonConditionKind {
+    Situation,
+    TargetState,
+    SelfState,
+    Environment,
+    Relationship,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionOperator {
+    Equal,
+    NotEqual,
+    Greater,
+    Less,
+    In,
+    NotIn,
+}
+
+impl ConditionOperator {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Equal => "==",
+            Self::NotEqual => "!=",
+            Self::Greater => ">",
+            Self::Less => "<",
+            Self::In => "in",
+            Self::NotIn => "not_in",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonConditionView {
+    pub kind: LessonConditionKind,
+    pub field: String,
+    pub operator: ConditionOperator,
+    pub value: Value,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EvidenceRefView {
+    pub event_id: String,
+    pub tick: f64,
+    pub outcome_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LessonUsageStatsView {
+    #[serde(default)]
+    pub referenced: u32,
+    #[serde(default)]
+    pub helpful: u32,
+    #[serde(default)]
+    pub neutral: u32,
+    #[serde(default)]
+    pub harmful: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_referenced_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonView {
+    pub lesson_id: String,
+    pub text: String,
+    #[serde(default)]
+    pub applicable_when: Vec<LessonConditionView>,
+    #[serde(default)]
+    pub not_applicable_when: Vec<LessonConditionView>,
+    pub confidence: f64,
+    #[serde(default)]
+    pub evidence_for: Vec<EvidenceRefView>,
+    #[serde(default)]
+    pub evidence_against: Vec<EvidenceRefView>,
+    #[serde(default)]
+    pub usage_stats: LessonUsageStatsView,
+    pub status: LessonStatus,
+    pub created_at: f64,
+    pub updated_at: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_lesson_id: Option<String>,
+    #[serde(default)]
+    pub generation: u32,
+    /// 无证据的修正先标为 speculative，不直接改变 confidence。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub speculative: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureAttributionKind {
+    None,
+    ActionChoice,
+    LessonMisapplication,
+    InformationGap,
+    EnvironmentChange,
+    ExecutionError,
+}
+
+impl FailureAttributionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::ActionChoice => "action_choice",
+            Self::LessonMisapplication => "lesson_misapplication",
+            Self::InformationGap => "information_gap",
+            Self::EnvironmentChange => "environment_change",
+            Self::ExecutionError => "execution_error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FailureAttributionView {
+    pub kind: FailureAttributionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lesson_id: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonEffect {
+    Helpful,
+    Neutral,
+    Harmful,
+    Unknown,
+}
+
+impl LessonEffect {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Helpful => "helpful",
+            Self::Neutral => "neutral",
+            Self::Harmful => "harmful",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonEffectivenessView {
+    pub lesson_id: String,
+    pub effect: LessonEffect,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MisapplicationReason {
+    ConditionTooBroad,
+    ConditionMissed,
+    ContextMisread,
+    LessonOutdated,
+    LessonOvergeneralized,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MisapplicationSignalView {
+    pub is_misapplication: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misapplied_lesson_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why_misapplied: Option<MisapplicationReason>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonApplicabilityVerdict {
+    Applicable,
+    NotApplicable,
+    Uncertain,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MatchedConditionView {
+    pub condition_field: String,
+    pub observed_value: String,
+    /// applicable_when / not_applicable_when
+    pub from: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonApplicabilityView {
+    pub lesson_id: String,
+    pub verdict: LessonApplicabilityVerdict,
+    #[serde(default)]
+    pub matched_conditions: Vec<MatchedConditionView>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    pub confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonUsageKind {
+    DirectGuidance,
+    Constraint,
+    RiskWarning,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonUsagePlanView {
+    pub lesson_id: String,
+    pub usage: LessonUsageKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub how: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonRevisionAction {
+    Refine,
+    Split,
+    Merge,
+    Weaken,
+    Retire,
+    NoChange,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonRevisionView {
+    pub lesson_id: String,
+    pub action: LessonRevisionAction,
+    #[serde(default)]
+    pub new_applicable_when: Vec<LessonConditionView>,
+    #[serde(default)]
+    pub new_not_applicable_when: Vec<LessonConditionView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_text: Option<String>,
+    #[serde(default)]
+    pub split_into: Vec<String>,
+    #[serde(default)]
+    pub merge_with: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_confidence: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rationale: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MetaLearningRecordView {
+    pub sim_minutes: f64,
+    pub clock: String,
+    pub original_lesson_id: String,
+    pub diagnosis: String,
+    pub detail: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+    pub revision: LessonRevisionView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_lesson: Option<LessonView>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub perception_note: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub meta_unstable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonTransitionView {
+    pub lesson_id: String,
+    pub from_status: LessonStatus,
+    pub to_status: LessonStatus,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonLifecycleRecordView {
+    pub sim_minutes: f64,
+    pub clock: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub period_summary: String,
+    #[serde(default)]
+    pub transitions: Vec<LessonTransitionView>,
+    #[serde(default)]
+    pub retired_lessons: Vec<String>,
+    #[serde(default)]
+    pub revived_lessons: Vec<String>,
+    #[serde(default)]
+    pub unstable_lessons: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonUsageUpdateView {
+    pub lesson_id: String,
+    #[serde(default)]
+    pub helpful: u32,
+    #[serde(default)]
+    pub neutral: u32,
+    #[serde(default)]
+    pub harmful: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_status: Option<LessonStatus>,
+}

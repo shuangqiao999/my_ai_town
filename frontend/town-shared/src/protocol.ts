@@ -205,7 +205,17 @@ export type EvidenceSource = 'observed' | 'reported' | 'inferred' | 'consolidate
 export type InteractionStatus =
   'offered' | 'running' | 'succeeded' | 'declined' | 'cancelled' | 'expired' | 'interrupted'
 export type RequestKind =
-  'life' | 'reflection' | 'chat' | 'action_reflection' | 'post_action_review' | 'calibration'
+  | 'life'
+  | 'reflection'
+  | 'chat'
+  | 'action_reflection'
+  | 'post_action_review'
+  | 'calibration'
+  | 'post_action_review_v2'
+  | 'pre_action_reflection_v3'
+  | 'meta_learning_review'
+  | 'consolidation_v2'
+  | 'lesson_lifecycle'
 export type ReflectionGoalAlignment = 'high' | 'medium' | 'low'
 export type ReflectionRisk = 'none' | 'low' | 'medium' | 'high'
 export type RequestStatus =
@@ -365,6 +375,181 @@ export interface CharacterStateView {
   blocks_action: boolean
 }
 
+export type LessonStatus =
+  | 'candidate'
+  | 'supported'
+  | 'weakened'
+  | 'rejected'
+  | 'retired'
+  | 'unstable'
+export type LessonConditionKind =
+  | 'situation'
+  | 'target_state'
+  | 'self_state'
+  | 'environment'
+  | 'relationship'
+export type ConditionOperator = '==' | '!=' | '>' | '<' | 'in' | 'not_in'
+
+export interface LessonConditionView {
+  kind: LessonConditionKind
+  field: string
+  operator: ConditionOperator
+  value: unknown
+  description?: string
+}
+
+export interface EvidenceRefView {
+  event_id: string
+  tick: number
+  outcome_id: string
+  note?: string
+}
+
+export interface LessonUsageStatsView {
+  referenced: number
+  helpful: number
+  neutral: number
+  harmful: number
+  last_referenced_at?: number
+}
+
+export interface LessonView {
+  lesson_id: string
+  text: string
+  applicable_when: LessonConditionView[]
+  not_applicable_when: LessonConditionView[]
+  confidence: number
+  evidence_for: EvidenceRefView[]
+  evidence_against: EvidenceRefView[]
+  usage_stats: LessonUsageStatsView
+  status: LessonStatus
+  created_at: number
+  updated_at: number
+  parent_lesson_id?: string
+  generation: number
+  speculative?: boolean
+}
+
+export type FailureAttributionKind =
+  | 'none'
+  | 'action_choice'
+  | 'lesson_misapplication'
+  | 'information_gap'
+  | 'environment_change'
+  | 'execution_error'
+
+export interface FailureAttributionView {
+  kind: FailureAttributionKind
+  lesson_id?: string | null
+  explanation: string
+}
+
+export type LessonEffect = 'helpful' | 'neutral' | 'harmful' | 'unknown'
+
+export interface LessonEffectivenessView {
+  lesson_id: string
+  effect: LessonEffect
+  reason: string
+}
+
+export type MisapplicationReason =
+  | 'condition_too_broad'
+  | 'condition_missed'
+  | 'context_misread'
+  | 'lesson_outdated'
+  | 'lesson_overgeneralized'
+
+export interface MisapplicationSignalView {
+  is_misapplication: boolean
+  misapplied_lesson_id?: string | null
+  why_misapplied?: MisapplicationReason | null
+  detail: string
+}
+
+export type LessonApplicabilityVerdict = 'applicable' | 'not_applicable' | 'uncertain'
+
+export interface MatchedConditionView {
+  condition_field: string
+  observed_value: string
+  from: string
+}
+
+export interface LessonApplicabilityView {
+  lesson_id: string
+  verdict: LessonApplicabilityVerdict
+  matched_conditions: MatchedConditionView[]
+  reason: string
+  confidence: number
+}
+
+export type LessonUsageKind = 'direct_guidance' | 'constraint' | 'risk_warning'
+
+export interface LessonUsagePlanView {
+  lesson_id: string
+  usage: LessonUsageKind
+  how: string
+}
+
+export type LessonRevisionAction =
+  | 'refine'
+  | 'split'
+  | 'merge'
+  | 'weaken'
+  | 'retire'
+  | 'no_change'
+
+export interface LessonRevisionView {
+  lesson_id: string
+  action: LessonRevisionAction
+  new_applicable_when: LessonConditionView[]
+  new_not_applicable_when: LessonConditionView[]
+  new_text?: string
+  split_into: string[]
+  merge_with: string[]
+  new_confidence?: number
+  rationale: string
+  evidence: string[]
+}
+
+export interface MetaLearningRecordView {
+  sim_minutes: number
+  clock: string
+  original_lesson_id: string
+  diagnosis: string
+  detail: string
+  evidence: string[]
+  revision: LessonRevisionView
+  meta_lesson?: LessonView
+  perception_note: string
+  meta_unstable?: boolean
+}
+
+export interface LessonTransitionView {
+  lesson_id: string
+  from_status: LessonStatus
+  to_status: LessonStatus
+  reason: string
+  evidence: string[]
+}
+
+export interface LessonLifecycleRecordView {
+  sim_minutes: number
+  clock: string
+  period_summary: string
+  transitions: LessonTransitionView[]
+  retired_lessons: string[]
+  revived_lessons: string[]
+  unstable_lessons: string[]
+}
+
+export interface LessonUsageUpdateView {
+  lesson_id: string
+  helpful: number
+  neutral: number
+  harmful: number
+  new_status?: LessonStatus
+}
+
 export interface ResidentDetailView {
   goals: {
     id: string
@@ -426,6 +611,11 @@ export interface ResidentDetailView {
   life?: LifeView
   employments?: EmploymentContractView[]
   leases?: LeaseContractView[]
+  lessons?: LessonView[]
+  pending_revisions?: LessonRevisionView[]
+  pending_meta_lessons?: LessonView[]
+  meta_learning_records?: MetaLearningRecordView[]
+  lifecycle_records?: LessonLifecycleRecordView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -441,6 +631,9 @@ export interface OutcomeRecordView {
   unexpected_effects: string[]
   lesson: string
   confidence_delta: number
+  failure_attribution?: FailureAttributionView
+  lesson_effectiveness?: LessonEffectivenessView[]
+  misapplication_signal?: MisapplicationSignalView
 }
 
 export interface ConsolidatedLessonView {
@@ -461,6 +654,10 @@ export interface ConsolidationRecordView {
   clock: string
   period_summary: string
   lessons: ConsolidatedLessonView[]
+  new_lessons?: LessonView[]
+  lesson_revisions?: LessonRevisionView[]
+  meta_lessons?: LessonView[]
+  usage_updates?: LessonUsageUpdateView[]
   relationship_updates: RelationshipUpdateView[]
   self_model: SelfModelView
   goal_adjustment?: PendingGoalAdjustmentView
@@ -674,6 +871,9 @@ export interface ActionReflectionView {
   counterfactual?: string
   second_best?: string
   target_presence_confidence?: number
+  referenced_lessons?: LessonView[]
+  lesson_applicability?: LessonApplicabilityView[]
+  lesson_usage_plan?: LessonUsagePlanView[]
 }
 
 /** 小镇当前使用的服务商与模型 */

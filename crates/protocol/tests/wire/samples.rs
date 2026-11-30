@@ -166,6 +166,9 @@ fn detail_view() -> ResidentDetailView {
             counterfactual: "问不到就自己找".into(),
             second_best: "看告示".into(),
             target_presence_confidence: 0.7,
+            referenced_lessons: vec![],
+            lesson_applicability: vec![],
+            lesson_usage_plan: vec![],
         }),
         outcome_records: vec![],
         consolidation_records: vec![],
@@ -252,6 +255,11 @@ fn detail_view() -> ResidentDetailView {
         life: None,
         employments: vec![],
         leases: vec![],
+        lessons: vec![],
+        pending_revisions: vec![],
+        pending_meta_lessons: vec![],
+        meta_learning_records: vec![],
+        lifecycle_records: vec![],
     }
 }
 

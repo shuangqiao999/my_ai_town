@@ -14,12 +14,18 @@ pub(crate) const CALIBRATION_TOOL: &str = "submit_calibration";
 #[serde(default, deny_unknown_fields)]
 pub struct GrowthRules {
     pub last_seen_staleness_minutes: f64,
+    /// 每多少个整理周期运行一次教训生命周期审计。
+    pub lesson_lifecycle_periods: u32,
+    /// 同一整理周期最多触发多少次元学习复盘。
+    pub meta_learning_max_per_period: u32,
 }
 
 impl Default for GrowthRules {
     fn default() -> Self {
         Self {
             last_seen_staleness_minutes: 60.0,
+            lesson_lifecycle_periods: 3,
+            meta_learning_max_per_period: 3,
         }
     }
 }
@@ -29,6 +35,11 @@ impl GrowthRules {
         if !self.last_seen_staleness_minutes.is_finite() || self.last_seen_staleness_minutes <= 0.0
         {
             return Err("last_seen_staleness_minutes 必须是正数".into());
+        }
+        if self.lesson_lifecycle_periods == 0 || self.meta_learning_max_per_period == 0 {
+            return Err(
+                "lesson_lifecycle_periods 和 meta_learning_max_per_period 必须大于 0".into(),
+            );
         }
         Ok(())
     }
@@ -145,6 +156,9 @@ impl PostActionReviewReply {
                 .collect(),
             lesson: cut(&self.outcome_record.lesson, 120),
             confidence_delta: self.outcome_record.confidence_delta,
+            failure_attribution: None,
+            lesson_effectiveness: Vec::new(),
+            misapplication_signal: None,
         }
     }
 }

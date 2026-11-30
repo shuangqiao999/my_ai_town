@@ -50,6 +50,11 @@ export const requestKindLabels: Record<RequestKind, string> = {
   action_reflection: '行动反思',
   post_action_review: '行动回顾',
   calibration: '人格校准',
+  post_action_review_v2: '行动后归因',
+  pre_action_reflection_v3: '教训适用性',
+  meta_learning_review: '二阶学习',
+  consolidation_v2: '结构整理',
+  lesson_lifecycle: '教训生命周期',
 }
 
 export const requestStatusLabels: Record<RequestStatus, string> = {

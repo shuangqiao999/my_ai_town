@@ -25,6 +25,8 @@ const MEMORY_CANDIDATES_MAX: usize = 16;
 const MENTAL_MODELS_MAX: usize = 24;
 /// 只保留最近几条已学到但尚未在行为中体现的教训。
 const PENDING_LESSONS_MAX: usize = 3;
+const META_RECORDS_MAX: usize = 10;
+const LIFECYCLE_RECORDS_MAX: usize = 5;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -498,6 +500,25 @@ pub struct Session {
     /// 本人最后一次看见某人的位置；有界，旧存档为空。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_seen: BTreeMap<String, LastSeen>,
+    /// 结构化教训库；每人的教训只属于本人，不共享 lesson_id。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lessons: BTreeMap<String, protocol::LessonView>,
+    /// 二阶学习产出，等待 Consolidation 审核。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_revisions: Vec<protocol::LessonRevisionView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_meta_lessons: Vec<protocol::LessonView>,
+    /// 上次生命周期审计的世界时刻与整理周期计数。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_lifecycle_run_at: Option<f64>,
+    #[serde(default)]
+    pub lifecycle_periods: u32,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub meta_unstable_flags: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta_learning_records: Vec<protocol::MetaLearningRecordView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lifecycle_records: Vec<protocol::LessonLifecycleRecordView>,
     /// 对别人的目标、知识、信任和欺骗风险的一阶判断；不是世界事实。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mental_models: BTreeMap<String, MentalModel>,
@@ -555,6 +576,14 @@ impl Session {
             memory_candidates: Vec::new(),
             pending_lessons: Vec::new(),
             last_seen: BTreeMap::new(),
+            lessons: BTreeMap::new(),
+            pending_revisions: Vec::new(),
+            pending_meta_lessons: Vec::new(),
+            last_lifecycle_run_at: None,
+            lifecycle_periods: 0,
+            meta_unstable_flags: BTreeSet::new(),
+            meta_learning_records: Vec::new(),
+            lifecycle_records: Vec::new(),
             mental_models: BTreeMap::new(),
             replan_note: None,
             needs_calibration: false,
@@ -623,6 +652,14 @@ impl Session {
             memory_candidates: self.memory_candidates.clone(),
             pending_lessons: self.pending_lessons.clone(),
             last_seen: self.last_seen.clone(),
+            lessons: self.lessons.clone(),
+            pending_revisions: self.pending_revisions.clone(),
+            pending_meta_lessons: self.pending_meta_lessons.clone(),
+            last_lifecycle_run_at: self.last_lifecycle_run_at,
+            lifecycle_periods: self.lifecycle_periods,
+            meta_unstable_flags: self.meta_unstable_flags.clone(),
+            meta_learning_records: self.meta_learning_records.clone(),
+            lifecycle_records: self.lifecycle_records.clone(),
             mental_models: self.mental_models.clone(),
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,

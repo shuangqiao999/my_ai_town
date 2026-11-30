@@ -37,7 +37,12 @@ impl ResidentRuntime {
             }
             RequestKind::ActionReflection
             | RequestKind::PostActionReview
-            | RequestKind::Calibration => {}
+            | RequestKind::Calibration
+            | RequestKind::PostActionReviewV2
+            | RequestKind::PreActionReflectionV3
+            | RequestKind::MetaLearningReview
+            | RequestKind::ConsolidationV2
+            | RequestKind::LessonLifecycle => {}
         }
         let data = json!({
             "call_id": result.call.id,

@@ -609,7 +609,12 @@ impl ResidentRuntime {
             RequestKind::Reflection
             | RequestKind::ActionReflection
             | RequestKind::PostActionReview
-            | RequestKind::Calibration => false,
+            | RequestKind::Calibration
+            | RequestKind::PostActionReviewV2
+            | RequestKind::PreActionReflectionV3
+            | RequestKind::MetaLearningReview
+            | RequestKind::ConsolidationV2
+            | RequestKind::LessonLifecycle => false,
         };
         if round.kind == RequestKind::Life
             && !format_retry
@@ -647,7 +652,12 @@ impl ResidentRuntime {
             }
             RequestKind::ActionReflection
             | RequestKind::PostActionReview
-            | RequestKind::Calibration => {}
+            | RequestKind::Calibration
+            | RequestKind::PostActionReviewV2
+            | RequestKind::PreActionReflectionV3
+            | RequestKind::MetaLearningReview
+            | RequestKind::ConsolidationV2
+            | RequestKind::LessonLifecycle => {}
         }
         if !format_retry {
             note_thought(world, &s.actor_id, round.kind, &reply);
@@ -675,7 +685,12 @@ impl ResidentRuntime {
             RequestKind::Reflection
             | RequestKind::ActionReflection
             | RequestKind::PostActionReview
-            | RequestKind::Calibration => {}
+            | RequestKind::Calibration
+            | RequestKind::PostActionReviewV2
+            | RequestKind::PreActionReflectionV3
+            | RequestKind::MetaLearningReview
+            | RequestKind::ConsolidationV2
+            | RequestKind::LessonLifecycle => {}
         }
     }
 
@@ -985,7 +1000,12 @@ fn screen(kind: RequestKind, name: Option<ToolName>, important_new: bool) -> Opt
             RequestKind::Life => prompts::LIFE_TOOLS_ONLY,
             RequestKind::ActionReflection
             | RequestKind::PostActionReview
-            | RequestKind::Calibration => prompts::LIFE_TOOLS_ONLY,
+            | RequestKind::Calibration
+            | RequestKind::PostActionReviewV2
+            | RequestKind::PreActionReflectionV3
+            | RequestKind::MetaLearningReview
+            | RequestKind::ConsolidationV2
+            | RequestKind::LessonLifecycle => prompts::LIFE_TOOLS_ONLY,
         };
         return Some(ToolError::new(ToolErrorKind::NotAllowed, rule));
     }

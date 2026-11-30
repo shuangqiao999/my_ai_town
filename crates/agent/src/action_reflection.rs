@@ -164,6 +164,9 @@ impl ActionReflectionReply {
             counterfactual: cut(&self.reflection.counterfactual, ALTERNATIVE_CHARS),
             second_best: cut(&self.reflection.second_best, ALTERNATIVE_CHARS),
             target_presence_confidence: self.reflection.target_presence_confidence,
+            referenced_lessons: Vec::new(),
+            lesson_applicability: Vec::new(),
+            lesson_usage_plan: Vec::new(),
         }
     }
 }

@@ -26,6 +26,7 @@ mod chat;
 mod client_msg;
 mod content;
 mod interactions;
+mod learning;
 mod location;
 mod model_config;
 mod needs;
@@ -63,6 +64,7 @@ pub use content::{
 pub use interactions::{
     Gesture, Interaction, InteractionCommand, InteractionKind, InteractionStatus,
 };
+pub use learning::*;
 pub use location::{At, Locus};
 pub use model_config::{
     ActiveModelChoice, ModelChoice, ProviderConfigMsg, ProviderKeyMsg, ProviderView,
