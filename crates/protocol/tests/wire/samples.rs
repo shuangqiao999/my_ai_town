@@ -1693,6 +1693,7 @@ fn draft(verb: &str) -> ActionDraft {
         recipient: None,
         writing: None,
         gather: None,
+        depends_on: None,
     }
 }
 

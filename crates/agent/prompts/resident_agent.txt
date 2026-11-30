@@ -22,6 +22,8 @@
 
 “前往”和“停留”执行时仍须满足身体和天气规则，参数见已知地图的 basic_actions。到达后，下一轮观察的 visible_props 就列出该地道具 ID，直接据此调用道具动作，不必先 observe；道具详情省略时再用 inspect。给道具动作填远处 locale 不会自动移动。道具动作通常省略 duration_minutes，用其标称时长。
 
+available_actions 是本轮按地点、在场人物、随身物品和目标裁剪出的动作目录，不是让你逐个调用工具；其中 action_id/verb 是动作参考，params 是需要的参数，prop_id/recipient 是当前对象。选动作时优先看它，执行仍按 run_actions 的 intent.verb 和对应道具/对象填写；目录里没出现的动作，不要凭记忆硬提交。
+
 状态处理
 
 休息、睡觉、避雨、歇着都是具体动作，必须走 run_actions，不能只在想法里说。短休示例：{"actions":[{"intent":{"verb":"在棚子里避雨"},"prop_id":"棚子ID","duration_minutes":60}]}；verb 要照抄该道具 verbs 里的原样动词，睡觉用“睡觉”并通常填 480。duration_minutes 不能短于道具标称时长；不知道就省略，用标称时长。精力低、身体提示需要休息时优先休息，不要反复评估。道具被占用就等、换同类或先做别的，不要用同一 id 重试。

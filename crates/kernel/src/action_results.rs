@@ -1,9 +1,10 @@
 //! 动作组的账本：回执写进人物自己的动作组与日记。已完成的世界变化不回滚，未开始的依赖项明确取消。
 use crate::{action_state::ActionBinding, actor::Actor};
 use protocol::{ActionResult, ActionStatus, FactKind, GroupStatus};
+use std::collections::{BTreeSet, VecDeque};
 
 impl Actor {
-    /// 当前动作结算回执；未成功时取消队列里后续的跟踪动作。
+    /// 当前动作结算回执；有依赖的动作在前置失败时跳过，未声明依赖时沿用旧行为。
     /// 返回已成功完成的阅读事件编号，由世界记入阅读结果。
     pub(crate) fn finish_tracked_action(
         &mut self,
@@ -13,15 +14,109 @@ impl Actor {
         reason: Option<String>,
     ) -> Option<u64> {
         let binding = self.current.action.take()?;
+        let group_id = binding.group_id.clone();
+        let failed_index = binding.index();
         let started_at = Some(self.current.started_at);
         let reading =
             self.record_action_result(binding.result(started_at, now, status, changes, reason));
         if std::mem::take(&mut self.actions.cancel_after_current) {
             self.cancel_queued_actions(now, "重新安排，取消尚未开始的步骤");
         } else if status != ActionStatus::Succeeded {
-            self.cancel_queued_actions(now, "前置动作未完成，取消后续步骤");
+            let has_dependencies = self
+                .actions
+                .groups
+                .get(&group_id)
+                .is_some_and(|group| group.actions.iter().any(|d| d.depends_on.is_some()));
+            if has_dependencies {
+                if let Some(index) = failed_index {
+                    self.cancel_dependent_actions(now, &group_id, index);
+                } else {
+                    self.cancel_queued_actions(now, "前置动作未完成，取消后续步骤");
+                }
+            } else {
+                self.cancel_queued_actions(now, "前置动作未完成，取消后续步骤");
+            }
         }
         reading
+    }
+
+    /// 取队首动作；依赖的前置动作未成功时先取消本项，再取下一项。
+    pub(crate) fn pop_next_action(
+        &mut self,
+        now: f64,
+    ) -> Option<super::action_state::QueuedAction> {
+        loop {
+            let front = self.plan.front()?;
+            let skip = front
+                .binding()
+                .and_then(|binding| binding.draft.depends_on.map(|dep| (binding, dep)))
+                .is_some_and(|(binding, dep)| {
+                    self.actions
+                        .groups
+                        .get(&binding.group_id)
+                        .and_then(|group| group.results.get(dep))
+                        .is_some_and(|result| result.status != ActionStatus::Succeeded)
+                });
+            if !skip {
+                return self.plan.pop_front();
+            }
+            let queued = self.plan.pop_front().expect("刚刚检查过队首");
+            if let (_, Some(binding)) = queued.into_parts() {
+                self.record_action_result(binding.result(
+                    None,
+                    now,
+                    ActionStatus::Cancelled,
+                    vec![],
+                    Some("前置动作未完成，跳过本项".into()),
+                ));
+            }
+        }
+    }
+
+    /// 取消本组中依赖失败项的动作；互不依赖的后续动作继续执行。
+    fn cancel_dependent_actions(&mut self, now: f64, group_id: &str, failed: usize) {
+        let Some(actions) = self
+            .actions
+            .groups
+            .get(group_id)
+            .map(|group| group.actions.clone())
+        else {
+            return;
+        };
+        let mut failed = BTreeSet::from([failed]);
+        loop {
+            let before = failed.len();
+            for (index, draft) in actions.iter().enumerate() {
+                if draft.depends_on.is_some_and(|dep| failed.contains(&dep)) {
+                    failed.insert(index);
+                }
+            }
+            if failed.len() == before {
+                break;
+            }
+        }
+        let queued = std::mem::take(&mut self.plan);
+        let mut keep = VecDeque::new();
+        for item in queued {
+            let cancel = item.binding().is_some_and(|binding| {
+                binding.group_id == group_id
+                    && binding.index().is_some_and(|index| failed.contains(&index))
+            });
+            if cancel {
+                if let (_, Some(binding)) = item.into_parts() {
+                    self.record_action_result(binding.result(
+                        None,
+                        now,
+                        ActionStatus::Cancelled,
+                        vec![],
+                        Some("前置动作未完成，跳过依赖步骤".into()),
+                    ));
+                }
+            } else {
+                keep.push_back(item);
+            }
+        }
+        self.plan = keep;
     }
 
     /// 覆盖安排：使在途回复失效，为未完成动作结算唯一的中断回执，清空队列。

@@ -513,6 +513,9 @@ impl WorldSnapshot {
             KernelError::snapshot(format!("存档中的村民 {id} 的活动时间或参与者无效"))
         );
         a.needs.validate(self.minutes, &world.need_rules)?;
+        for state in &a.states {
+            state.validate(self.minutes)?;
+        }
         ensure!(
             self.schema_version < 2 || a.needs.collapsed.is_none(),
             KernelError::snapshot("新存档不能包含旧失能字段")

@@ -283,6 +283,12 @@ impl ResidentRuntime {
         if let Some(reminder) = &s.streaks.nudge {
             body.insert("reminder".into(), json!(reminder));
         }
+        if world.features().actions_core {
+            body.insert(
+                "available_actions".into(),
+                json!(crate::action_pool::available_actions(observation)),
+            );
+        }
         if let Some(source) = s.input.summary_source {
             body.insert("earlier_summary".into(), json!({"context_source":source}));
         }

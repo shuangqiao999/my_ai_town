@@ -234,7 +234,8 @@ fn action() -> Value {
                 &["title", "text"],
             ),
             "recipient": described(json!({"type":"string"}), "接受者村民 ID，仅道具声明支持时填"),
-            "prop_id": described(json!({"type":"string"}), "道具 ID，与 intent 同级")
+            "prop_id": described(json!({"type":"string"}), "道具 ID，与 intent 同级"),
+            "depends_on": {"type":"integer","minimum":0,"description":"同组前置动作的序号；前置失败则跳过本项"}
         }),
         &["intent"],
     )

@@ -2,6 +2,7 @@
 mod support;
 
 mod action_reflection;
+mod actions_stage1;
 mod builtin_model;
 mod growth_loop;
 mod ownership;

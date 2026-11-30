@@ -21,6 +21,7 @@ fn action(verb: &str, prop: Option<&str>) -> ActionDraft {
         recipient: None,
         writing: None,
         gather: None,
+        depends_on: None,
         intent: IntentDraft {
             verb: verb.into(),
             locale: None,

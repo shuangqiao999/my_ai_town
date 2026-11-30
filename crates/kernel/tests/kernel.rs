@@ -1,6 +1,7 @@
 //! kernel 集成测试的唯一入口：所有用例共用 common 夹具，编成一个测试二进制。
 mod common;
 
+mod actions_stage1;
 mod agent_actions;
 mod avatar;
 mod bank;

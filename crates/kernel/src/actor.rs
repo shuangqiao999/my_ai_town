@@ -119,7 +119,10 @@ pub struct Actor {
     /// 可选住宅；没有住宅的场景按实际出生位置活动。
     #[serde(default)]
     pub home: Option<String>,
-    /// 身体需求（逻辑在 needs.rs 与 physiology，此处只接线）
+    /// 由动作、事件或环境施加的临时状态；旧存档没有这一项就是空表。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<crate::state::CharacterState>,
+    /// 身体需求（逻辑在 needs.rs 和 physiology，此处只接线）。
     pub needs: Needs,
     /// 已经发现过的尸体（死者编号），每具只记一次发现（discovery.rs）。旧存档没有这一项：
     /// 读档时把当时已有的尸体都算作见过，不补发一串发现。
@@ -188,6 +191,7 @@ impl Actor {
             actions: Default::default(),
             journal: Journal::default(),
             home: None,
+            states: Vec::new(),
             needs: Needs::initial(),
             bodies_seen: Some(BTreeSet::new()),
             lost: vec![],

@@ -115,6 +115,7 @@ fn draft(verb: &str, locale: Option<&str>, duration: Option<f64>) -> ActionDraft
         recipient: None,
         writing: None,
         gather: None,
+        depends_on: None,
     }
 }
 

@@ -23,6 +23,14 @@ impl ActionBinding {
         format!("{group}/{index}")
     }
 
+    /// 从动作编号取本组序号；不是本组编号时为空。
+    pub(crate) fn index(&self) -> Option<usize> {
+        self.action_id
+            .strip_prefix(&format!("{}/", self.group_id))?
+            .parse()
+            .ok()
+    }
+
     /// 这个动作指定使用道具 id。
     pub(crate) fn uses_prop(&self, id: &str) -> bool {
         self.draft.prop_id.as_deref() == Some(id)

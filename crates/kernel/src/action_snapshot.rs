@@ -93,6 +93,10 @@ fn validate_group(id: &str, group: &ActionGroup, actor: &Actor, now: f64) -> Res
     );
     for (i, result) in group.results.iter().enumerate() {
         let draft = &group.actions[i];
+        ensure!(
+            draft.depends_on.is_none_or(|dep| dep < i),
+            KernelError::snapshot("存档动作依赖引用了不存在或更晚的动作")
+        );
         let events_match = !result.event_ids.is_empty()
             && result.event_ids.iter().all(|id| {
                 actor

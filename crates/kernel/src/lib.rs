@@ -22,6 +22,7 @@ macro_rules! ensure {
 
 mod action_check;
 mod action_commands;
+pub mod action_pool;
 mod action_results;
 mod action_snapshot;
 pub mod action_state;
@@ -66,6 +67,7 @@ mod simulation;
 mod skills;
 mod snapshot;
 mod social;
+pub mod state;
 pub mod topology;
 pub mod weather;
 pub mod world;

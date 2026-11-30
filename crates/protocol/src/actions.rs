@@ -16,6 +16,9 @@ pub struct ActionDraft {
     pub writing: Option<WritingDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gather: Option<GatherDraft>,
+    /// 可选：本项依赖同组第几项（从 0 起）。前置未成功则本项跳过。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<usize>,
 }
 
 /// 采集请求：节点是 prop_id，动作是节点上可采集的 action；工具可省略。

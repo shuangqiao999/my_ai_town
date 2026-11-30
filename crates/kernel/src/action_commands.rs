@@ -108,6 +108,10 @@ impl World {
         let mut locale = origin.locale;
         let mut accepted = Vec::new();
         for (i, draft) in drafts.iter().enumerate() {
+            ensure!(
+                draft.depends_on.is_none_or(|dep| dep < i),
+                KernelError::action("depends_on 只能指向本组更早的动作")
+            );
             let (intent, _spot) = check_draft(self, actor, draft, &locale)
                 .map_err(|e| KernelError::context(format!("第 {} 项：", i + 1), e))?;
             if let Intent::Goto {

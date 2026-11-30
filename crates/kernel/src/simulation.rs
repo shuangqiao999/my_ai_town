@@ -45,6 +45,7 @@ impl World {
             let completed = self.advance_activities(&ids, t0, step);
             self.minutes = t0 + step;
             self.advance_needs(step, rates);
+            self.expire_states();
             // 到达先更新位置，完成效果与下一项仍留到天气更新之后。
             for id in &completed {
                 let a = self.actor_mut(id);
@@ -367,7 +368,7 @@ impl World {
         if a.needs.incapacitated() {
             return;
         }
-        match a.plan.pop_front() {
+        match a.pop_next_action(now) {
             Some(queued) => self.start_intent(id, now, queued),
             None => a.reset_idle(now, false),
         }

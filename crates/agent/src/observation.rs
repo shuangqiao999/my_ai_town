@@ -849,6 +849,22 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         "interactions": interactions,
         "nearby_chats": world.nearby_chats(actor),
     });
+    if !a.states.is_empty() {
+        value["states"] = json!(a
+            .states
+            .iter()
+            .map(|state| json!({
+                "kind": state.kind.as_str(),
+                "label": state.kind.label(),
+                "source": state.source,
+                "target": state.target,
+                "remaining_minutes": state.remaining_minutes(world.minutes()),
+                "magnitude": state.magnitude,
+                "visibility": state.kind.visibility().as_str(),
+                "blocks_action": state.kind.blocks_action(),
+            }))
+            .collect::<Vec<_>>());
+    }
     note_earlier(
         &mut value,
         older

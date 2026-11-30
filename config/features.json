@@ -9,5 +9,6 @@
   "lifecycle": true,
   "culture": true,
   "economy": true,
-  "finance": true
+  "finance": true,
+  "actions_core": true
 }

@@ -192,6 +192,7 @@ impl World {
             recipient: None,
             writing: None,
             gather: None,
+            depends_on: None,
         };
         let group = format!("{id}{LEAD_SUFFIX}");
         if let Err(error) = self.run_actions_from(leader, &group, revision, &[draft], false) {

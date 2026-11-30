@@ -16,4 +16,6 @@ pub struct FeatureFlags {
     pub culture: bool,
     pub economy: bool,
     pub finance: bool,
+    /// 动作目录、状态和场景裁剪框架；关闭时旧动作注入与执行不变。
+    pub actions_core: bool,
 }
