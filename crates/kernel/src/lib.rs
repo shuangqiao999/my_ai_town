@@ -36,6 +36,7 @@ mod contract;
 mod culture;
 mod discovery;
 mod economy;
+pub mod environment;
 pub mod error;
 mod execution;
 pub mod exploration;

@@ -56,6 +56,6 @@ fn hidden_people_disappear_from_observation_but_leave_a_sound_hint() {
     let (observation, _) = agent::observation::observe(&w, "r1", 0).unwrap();
     assert_eq!(observation["people_here"], json!([]));
     assert_eq!(observation["nearby_sounds"]["unseen"], json!(1));
-    assert_eq!(observation["perception"]["sight"], json!("near"));
+    assert!(observation["perception"]["light"].is_string());
     assert!(observation["perception"]["exposure"].is_string());
 }

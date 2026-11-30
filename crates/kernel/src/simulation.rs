@@ -56,6 +56,7 @@ impl World {
             // 带路人走完这一段后，跟随的人沿他的足迹跟上。
             self.advance_walks(step);
             self.advance_weather();
+            self.advance_environment(step);
             self.advance_game_mode();
             for id in completed {
                 // 第一名参与者完成会同时释放双方；第二名不能再结算已释放的空等。

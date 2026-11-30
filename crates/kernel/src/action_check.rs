@@ -142,6 +142,10 @@ pub(crate) fn check_intent<'a>(
     let spot = match intent {
         Intent::Goto { locale, .. } => {
             ensure!(prop.is_none(), KernelError::action("前往不接受道具参数"));
+            ensure!(
+                !w.is_barricaded(locale),
+                KernelError::action("目的地被封堵，暂时无法进入；等它失效或换一条路")
+            );
             ensure!(w.knows_way(actor, locale), World::unknown_way());
             None
         }
@@ -325,6 +329,10 @@ pub(crate) fn action_spot_for<'a>(
             "道具动作必须指定 prop_id；prop_id 与 intent 同级，用本轮 visible_props 里的道具 id",
         )
     })?;
+    ensure!(
+        !w.prop_broken(prop),
+        KernelError::action("这件道具已经被破坏，暂时不能使用")
+    );
     if w.inventory.carried_by(prop, actor) {
         ensure!(
             draft.intent.target.is_none(),

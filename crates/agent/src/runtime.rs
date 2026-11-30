@@ -97,9 +97,11 @@ fn digest(parts: &[&str]) -> u64 {
 }
 
 /// 观察里变化慢的字段：和本段会话上次发出的相同时省略。
-pub(crate) const SLOW_OBSERVATION_FIELDS: [&str; 8] = [
+pub(crate) const SLOW_OBSERVATION_FIELDS: [&str; 10] = [
     "visible_props",
     "environment",
+    "perception",
+    "environment_state",
     "people_here",
     "inventory",
     "body",

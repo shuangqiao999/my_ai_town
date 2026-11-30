@@ -82,7 +82,8 @@ test('debug skips signing; first release privately creates a reusable signing id
     properties,
     `storeFile=release.jks\nstorePassword=${PASSWORD}\nkeyAlias=aitown\nkeyPassword=${PASSWORD}\n`
   )
-  assert.equal(fs.statSync(path.join(android, 'keystore.properties')).mode & 0o777, 0o600)
+  if (process.platform !== 'win32')
+    assert.equal(fs.statSync(path.join(android, 'keystore.properties')).mode & 0o777, 0o600)
   assertNoPassword(first)
   const invocation = JSON.parse(read('invocation.json'))
   assert.equal(JSON.stringify(invocation).includes(PASSWORD), false, 'no password in argv')

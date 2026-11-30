@@ -203,6 +203,9 @@ pub(crate) fn check(w: &World, actor_id: &str, draft: &ActionDraft) -> Result<In
                 return Err(KernelError::action("你们没有联盟，无法背叛"));
             }
         }
+        "set_trap" | "sabotage" | "barricade" | "ignite" | "mark" => {
+            // 这些动作的 target 是物、地点或口令，不是眼前的人。
+        }
         _ => {
             if let Some(target) = target(draft) {
                 target_here(w, actor_id, target)?;
@@ -489,6 +492,15 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
             let about = param(draft, "about").unwrap_or_default();
             let target_name = actor_ref(w, &target)?.name.clone();
             w.adjust_relationship(&target, actor_id, -1.0, -2.0, 0.0);
+            if let Some(about_id) = w.actor(about).map(|a| a.id.clone()).or_else(|| {
+                w.actor_ids()
+                    .into_iter()
+                    .find(|id| w.actors[id].name == about)
+            }) {
+                if about_id != target && about_id != actor_id {
+                    w.adjust_relationship(&target, &about_id, -5.0, -8.0, 1.0);
+                }
+            }
             w.notify(&target, format!("{me}向你提起关于{about}的传闻"));
             w.actor_mut(actor_id)
                 .journal
@@ -662,6 +674,33 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
         "reject_social" => {
             let id = param(draft, "offer_id").unwrap_or_default();
             w.reject_social_offer(actor_id, id)
+        }
+        "set_trap" => {
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            let kind = param(draft, "trap_type").unwrap_or("简易陷阱");
+            w.place_trap(actor_id, &locale, kind)
+        }
+        "sabotage" => {
+            let prop = draft
+                .prop_id
+                .as_deref()
+                .or_else(|| param(draft, "target"))
+                .ok_or(KernelError::action("破坏缺少 target 或 prop_id"))?;
+            w.sabotage(actor_id, prop)
+        }
+        "barricade" => {
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            Ok(w.barricade(actor_id, &locale))
+        }
+        "ignite" => {
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            let target = draft.prop_id.as_deref().or_else(|| param(draft, "target"));
+            Ok(w.start_fire(actor_id, &locale, target))
+        }
+        "mark" => {
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            let symbol = param(draft, "symbol").unwrap_or("记号");
+            Ok(w.place_mark(actor_id, &locale, symbol))
         }
         _ => {
             let def = ActionDef::by_id(id)

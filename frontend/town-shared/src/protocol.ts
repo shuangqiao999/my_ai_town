@@ -526,6 +526,10 @@ export interface ActionReflectionView {
   confidence: number
   reason: string
   memory_note: string
+  expected_cost?: string
+  uncertainty?: number
+  counterfactual?: string
+  second_best?: string
 }
 
 /** 小镇当前使用的服务商与模型 */

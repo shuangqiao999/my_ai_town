@@ -834,10 +834,7 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         "actor_id": actor,
         "perception": {
             "light": light.as_str(),
-            "light_label": light.label(),
-            "exposure": world.exposure_at(actor),
-            "sight": if light == kernel::perception::LightLevel::Bright { "wide" } else if light == kernel::perception::LightLevel::Dim { "near" } else { "touch" },
-            "hearing": "same_place"
+            "exposure": world.exposure_at(actor)
         },
         "environment": world.weather_context(actor),
         "inventory": inventory_view(world, actor),
@@ -905,6 +902,10 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
                 "status": promise.status.as_str()
             }))
             .collect::<Vec<_>>());
+    }
+    let environment = world.environment_view(actor, &a.locus.locale);
+    if environment != Default::default() {
+        value["environment_state"] = json!(environment);
     }
     if !a.states.is_empty() {
         value["states"] = json!(a

@@ -147,6 +147,9 @@ impl World {
             );
         }
         self.remember_place(id, locale);
+        if !quiet {
+            self.trigger_trap(id, locale);
+        }
     }
 
     /// 陌生环境里这个人记得的地方（家和眼下所在的也算），按名字排；熟悉的世界返回 None。

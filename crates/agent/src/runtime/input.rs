@@ -412,6 +412,7 @@ fn situation_digest(observation: &Value) -> u64 {
         "social_offers",
         "alliances",
         "promises",
+        "environment_state",
         "survival_hints",
         "treatment_hints",
         "event_cursor",

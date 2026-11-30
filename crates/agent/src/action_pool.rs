@@ -35,6 +35,16 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
     }
 
     let people = observation["people_here"].as_array();
+    if people.and_then(|list| list.first()).is_none() {
+        for action_id in ["set_trap", "barricade", "mark", "ignite", "sabotage"] {
+            if actions.len() >= MAX_ACTIONS {
+                break;
+            }
+            if let Some(def) = ActionDef::by_id(action_id) {
+                push_def(&mut actions, &mut seen, def, None, None);
+            }
+        }
+    }
     if let Some(person) = people.and_then(|list| list.first()) {
         let id = person["id"].as_str().unwrap_or_default();
         if !id.is_empty() {

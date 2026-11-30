@@ -526,7 +526,7 @@ fn wlog(world: &mut World, actor: &str, text: String, public: bool) {
 
 /// 读档校验：契约只引用存在的人，成员集合和状态合法。
 pub(crate) fn validate(
-    world: &World,
+    actors: &BTreeMap<String, crate::actor::Actor>,
     alliances: &BTreeMap<String, Alliance>,
     promises: &BTreeMap<String, Promise>,
     offers: &BTreeMap<String, SocialOffer>,
@@ -538,15 +538,15 @@ pub(crate) fn validate(
         if alliance
             .members
             .iter()
-            .any(|member| !world.actors.contains_key(member))
+            .any(|member| !actors.contains_key(member))
         {
             return Err(KernelError::snapshot("联盟引用了不存在的村民"));
         }
     }
     for (id, promise) in promises {
         if id != &promise.id
-            || !world.actors.contains_key(&promise.from)
-            || !world.actors.contains_key(&promise.to)
+            || !actors.contains_key(&promise.from)
+            || !actors.contains_key(&promise.to)
             || promise.from == promise.to
             || promise.content.trim().is_empty()
             || !promise.created_at.is_finite()
@@ -556,8 +556,8 @@ pub(crate) fn validate(
     }
     for (id, offer) in offers {
         if id != &offer.id
-            || !world.actors.contains_key(&offer.from)
-            || !world.actors.contains_key(&offer.to)
+            || !actors.contains_key(&offer.from)
+            || !actors.contains_key(&offer.to)
             || offer.from == offer.to
             || !offer.created_at.is_finite()
             || !offer.expires_at.is_finite()

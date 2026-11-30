@@ -62,6 +62,8 @@ fn alliance_needs_consent_and_betrayal_has_consequences() {
     run(&mut w, "r2", "accept", accept).unwrap();
     assert_eq!(w.alliances_for("r1").len(), 1);
     assert_eq!(w.alliances_for("r2").len(), 1);
+    let restored = common::restore(&w, world());
+    assert_eq!(restored.alliances_for("r1").len(), 1);
 
     let mut betray = action("betray", "背叛");
     betray.recipient = Some("r2".into());
