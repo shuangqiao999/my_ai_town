@@ -14,7 +14,39 @@ use protocol::{ActionDraft, EventInfo};
 pub(crate) fn is_semantic(id: &str) -> bool {
     matches!(
         id,
-        "snatch" | "strike" | "sprint" | "deceive" | "hide" | "threaten"
+        "snatch"
+            | "strike"
+            | "sprint"
+            | "deceive"
+            | "hide"
+            | "threaten"
+            | "eavesdrop"
+            | "peek"
+            | "scout"
+            | "tail"
+            | "probe"
+            | "spread_rumor"
+            | "call_for_help"
+            | "rescue"
+            | "cover"
+            | "watch"
+            | "share"
+            | "set_trap"
+            | "sabotage"
+            | "stash"
+            | "mark"
+            | "ignite"
+            | "barricade"
+            | "bandage"
+            | "take_medicine"
+            | "play_dead"
+            | "feint"
+            | "hold_breath"
+            | "negotiate"
+            | "bribe"
+            | "promise"
+            | "ally"
+            | "betray"
     )
 }
 
@@ -148,7 +180,11 @@ pub(crate) fn check(w: &World, actor_id: &str, draft: &ActionDraft) -> Result<In
                 return Err(KernelError::action("威胁缺少 demand"));
             }
         }
-        _ => return Err(KernelError::action(format!("未知语义动作 {id}"))),
+        _ => {
+            if let Some(target) = target(draft) {
+                target_here(w, actor_id, target)?;
+            }
+        }
     }
     Ok(Intent::Semantic {
         action_id: id.into(),
@@ -363,7 +399,55 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
             );
             Ok(vec![format!("要求{target_name}：{demand}")])
         }
-        _ => Err(KernelError::action(format!("未知语义动作 {id}"))),
+        _ => {
+            let def = ActionDef::by_id(id)
+                .ok_or_else(|| KernelError::action(format!("未知动作 {id}")))?;
+            let target = target(draft).map(str::to_owned);
+            if let Some(target) = target.as_deref() {
+                w.notify(target, format!("{me}对你做了{}", def.verb));
+                w.apply_state(
+                    target,
+                    CharacterState::new(
+                        StateKind::Wary,
+                        format!("{me}的{}", def.verb),
+                        minutes,
+                        Some(30.0),
+                        Some(actor_id.into()),
+                    ),
+                )?;
+            }
+            match def.visibility {
+                crate::action_pool::ActionVisibility::Public => w.log(
+                    EventInfo::about(actor_id, &me),
+                    format!("{me}使用了{}", def.verb),
+                ),
+                _ => {
+                    w.actor_mut(actor_id)
+                        .journal
+                        .record(minutes, format!("使用了{}", def.verb));
+                }
+            }
+            if id == "play_dead" {
+                w.apply_state(
+                    actor_id,
+                    CharacterState::new(StateKind::PlayingDead, "装死", minutes, Some(30.0), None),
+                )?;
+            } else if id == "feint" {
+                if let Some(target) = target.as_deref() {
+                    w.apply_state(
+                        target,
+                        CharacterState::new(
+                            StateKind::OffGuard,
+                            "假动作",
+                            minutes,
+                            Some(5.0),
+                            None,
+                        ),
+                    )?;
+                }
+            }
+            Ok(vec![format!("{}完成", def.verb)])
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::common;
+use kernel::action_pool::ActionDef;
 use kernel::state::{CharacterState, StateKind};
 use kernel::World;
 use protocol::{ActionDraft, IntentDraft};
@@ -112,4 +113,40 @@ fn stage_2a_semantic_actions_apply_states() {
         .states("r1")
         .iter()
         .any(|state| state.kind == StateKind::Fleeing));
+}
+
+#[test]
+fn later_action_batches_are_registered_with_stable_ids() {
+    for id in [
+        "eavesdrop",
+        "peek",
+        "scout",
+        "tail",
+        "probe",
+        "spread_rumor",
+        "call_for_help",
+        "rescue",
+        "cover",
+        "watch",
+        "share",
+        "set_trap",
+        "sabotage",
+        "stash",
+        "mark",
+        "ignite",
+        "barricade",
+        "bandage",
+        "take_medicine",
+        "play_dead",
+        "feint",
+        "hold_breath",
+        "negotiate",
+        "bribe",
+        "promise",
+        "ally",
+        "betray",
+    ] {
+        let def = ActionDef::by_id(id).unwrap_or_else(|| panic!("missing {id}"));
+        assert!(!def.verb.is_empty() && !def.description.is_empty());
+    }
 }
