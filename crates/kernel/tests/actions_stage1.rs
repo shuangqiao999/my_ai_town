@@ -2,7 +2,7 @@ use crate::common;
 use kernel::action_pool::ActionDef;
 use kernel::state::{CharacterState, StateKind};
 use kernel::World;
-use protocol::{ActionDraft, IntentDraft};
+use protocol::{ActionDraft, BodyConditionKind, IntentDraft};
 
 fn world() -> World {
     common::world_with(
@@ -149,4 +149,25 @@ fn later_action_batches_are_registered_with_stable_ids() {
         let def = ActionDef::by_id(id).unwrap_or_else(|| panic!("missing {id}"));
         assert!(!def.verb.is_empty() && !def.description.is_empty());
     }
+}
+
+#[test]
+fn rescue_cures_an_injury() {
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    w.apply_condition("r2", BodyConditionKind::Injury, 2.0, "test")
+        .unwrap();
+    let revision = w.actor("r1").unwrap().actions.revision;
+    let mut rescue = action("rescue");
+    rescue.action_id = Some("rescue".into());
+    rescue.recipient = Some("r2".into());
+    w.run_actions("r1", "rescue", revision, &[rescue]).unwrap();
+    common::finish(&mut w, "r1", "rescue");
+    assert!(w
+        .actor("r2")
+        .unwrap()
+        .needs
+        .active_conditions()
+        .iter()
+        .all(|c| c.kind != BodyConditionKind::Injury));
 }

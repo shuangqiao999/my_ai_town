@@ -399,6 +399,159 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
             );
             Ok(vec![format!("要求{target_name}：{demand}")])
         }
+        "eavesdrop" => {
+            let chats = w.nearby_chats(actor_id);
+            let Some(chat) = chats.first() else {
+                return Err(KernelError::action("附近没有可以监听的交谈"));
+            };
+            let names: Vec<String> = chat
+                .members
+                .iter()
+                .filter_map(|id| w.actor(id).map(|a| a.name.clone()))
+                .collect();
+            let text = format!("听到了{}的交谈", names.join("、"));
+            w.actor_mut(actor_id).journal.record(minutes, text.clone());
+            Ok(vec![text])
+        }
+        "peek" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("窥视缺少 target"))?
+                .to_owned();
+            let items: Vec<String> = w
+                .topo
+                .props()
+                .iter()
+                .filter(|p| w.inventory.carried_by(&p.id, &target))
+                .map(|p| p.name.clone())
+                .collect();
+            let text = format!(
+                "看见{}带着{}",
+                actor_ref(w, &target)?.name,
+                items.join("、")
+            );
+            w.actor_mut(actor_id).journal.record(minutes, text.clone());
+            Ok(vec![text])
+        }
+        "scout" => {
+            let exits = w
+                .exits(actor_id)
+                .map(|list| list.into_iter().map(|e| e.to).collect::<Vec<_>>())
+                .unwrap_or_default();
+            let text = format!("侦察到出口：{}", exits.join("、"));
+            w.actor_mut(actor_id).journal.record(minutes, text.clone());
+            Ok(vec![text])
+        }
+        "tail" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("尾随缺少 target"))?
+                .to_owned();
+            let place = w.topo.locale_name(&actor_ref(w, &target)?.locus.locale);
+            let text = format!("跟到{}去了{}", actor_ref(w, &target)?.name, place);
+            w.actor_mut(actor_id).journal.record(minutes, text.clone());
+            Ok(vec![text])
+        }
+        "probe" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("试探缺少 target"))?
+                .to_owned();
+            w.adjust_relationship(&target, actor_id, 1.0, 1.0, 0.0);
+            let text = format!("试探了{}的口风", actor_ref(w, &target)?.name);
+            w.actor_mut(actor_id).journal.record(minutes, text.clone());
+            Ok(vec![text])
+        }
+        "spread_rumor" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("散布传闻缺少 target"))?
+                .to_owned();
+            let about = param(draft, "about").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, -1.0, -2.0, 0.0);
+            w.notify(&target, format!("{me}向你提起关于{about}的传闻"));
+            w.actor_mut(actor_id)
+                .journal
+                .record(minutes, format!("向{target_name}散布关于{about}的传闻"));
+            Ok(vec![format!("向{target_name}散布了传闻")])
+        }
+        "call_for_help" => {
+            w.apply_state(
+                actor_id,
+                CharacterState::new(StateKind::Exposed, "呼救", minutes, Some(20.0), None),
+            )?;
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}呼救：{}", param(draft, "message").unwrap_or_default()),
+            );
+            Ok(vec!["呼救声传了出去".into()])
+        }
+        "rescue" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("救助缺少 target"))?
+                .to_owned();
+            if w.actor(&target).is_some_and(|a| {
+                a.needs
+                    .active_conditions()
+                    .iter()
+                    .any(|c| c.kind == protocol::BodyConditionKind::Injury)
+            }) {
+                w.cure_condition(&target, protocol::BodyConditionKind::Injury, "救助")?;
+            }
+            w.actor_mut(&target)
+                .needs
+                .restore(protocol::Need::Health, 20.0);
+            w.adjust_relationship(&target, actor_id, 4.0, 12.0, 0.0);
+            w.notify(&target, format!("{me}救助了你"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}救助了{}", actor_ref(w, &target)?.name),
+            );
+            Ok(vec![format!("救助了{}", actor_ref(w, &target)?.name)])
+        }
+        "cover" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("掩护缺少 target"))?
+                .to_owned();
+            w.apply_state(
+                actor_id,
+                CharacterState::new(StateKind::Exposed, "掩护", minutes, Some(10.0), None),
+            )?;
+            w.adjust_relationship(&target, actor_id, 3.0, 10.0, 0.0);
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}掩护了{}", actor_ref(w, &target)?.name),
+            );
+            Ok(vec![format!("掩护了{}", actor_ref(w, &target)?.name)])
+        }
+        "share" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("分享缺少 target"))?
+                .to_owned();
+            if let Some(item) = draft.prop_id.as_deref() {
+                if w.inventory.carried_by(item, actor_id) {
+                    w.inventory.seize(&mut w.topo, &mut w.props, &target, item);
+                    w.refresh_inventory();
+                }
+            }
+            w.adjust_relationship(&target, actor_id, 2.0, 6.0, 0.0);
+            w.notify(&target, format!("{me}和你分享了东西或消息"));
+            Ok(vec![format!("与{}分享", actor_ref(w, &target)?.name)])
+        }
+        "bandage" => {
+            let target = target(draft).unwrap_or(actor_id).to_owned();
+            if w.actor(&target).is_some_and(|a| {
+                a.needs
+                    .active_conditions()
+                    .iter()
+                    .any(|c| c.kind == protocol::BodyConditionKind::Injury)
+            }) {
+                w.cure_condition(&target, protocol::BodyConditionKind::Injury, "包扎")?;
+            }
+            w.notify(&target, format!("{me}替你包扎了伤口"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}替{}包扎伤口", actor_ref(w, &target)?.name),
+            );
+            Ok(vec![format!("给{}包扎了伤口", actor_ref(w, &target)?.name)])
+        }
         _ => {
             let def = ActionDef::by_id(id)
                 .ok_or_else(|| KernelError::action(format!("未知动作 {id}")))?;
