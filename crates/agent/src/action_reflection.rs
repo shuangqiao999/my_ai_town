@@ -54,6 +54,8 @@ pub(crate) struct ReflectionPart {
     pub counterfactual: String,
     #[serde(default)]
     pub second_best: String,
+    #[serde(default)]
+    pub target_presence_confidence: f64,
     pub correction_needed: bool,
 }
 
@@ -103,6 +105,11 @@ impl ActionReflectionReply {
             || !(0.0..=1.0).contains(&self.reflection.uncertainty)
         {
             return Err("uncertainty 须在 0 到 1".into());
+        }
+        if !self.reflection.target_presence_confidence.is_finite()
+            || !(0.0..=1.0).contains(&self.reflection.target_presence_confidence)
+        {
+            return Err("target_presence_confidence 须在 0 到 1".into());
         }
         if !self.reflection.motive.is_empty()
             && !matches!(
@@ -156,6 +163,7 @@ impl ActionReflectionReply {
             uncertainty: self.reflection.uncertainty,
             counterfactual: cut(&self.reflection.counterfactual, ALTERNATIVE_CHARS),
             second_best: cut(&self.reflection.second_best, ALTERNATIVE_CHARS),
+            target_presence_confidence: self.reflection.target_presence_confidence,
         }
     }
 }
@@ -195,6 +203,7 @@ pub(crate) fn result_schema() -> Value {
                     "uncertainty": {"type": "number", "minimum": 0, "maximum": 1},
                     "counterfactual": {"type": "string", "maxLength": ALTERNATIVE_CHARS},
                     "second_best": {"type": "string", "maxLength": ALTERNATIVE_CHARS},
+                    "target_presence_confidence": {"type": "number", "minimum": 0, "maximum": 1},
                     "correction_needed": {"type": "boolean"}
                 },
                 "required": ["self_question", "predicted_outcome", "goal_alignment", "risk", "risk_note", "alternative_considered", "correction_needed"],

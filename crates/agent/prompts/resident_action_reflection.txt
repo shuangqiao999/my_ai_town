@@ -29,7 +29,7 @@
 - 只输出一个 JSON 对象，不要 Markdown，不要解释。
 - 字段：
   internal_thought：第一人称内心想法，最多 80 字。
-  reflection：self_question 最多 40 字；predicted_outcome 最多 60 字；motive 是动机；target_justification 是目标合理性；goal_alignment 为 high/medium/low；risk 为 none/low/medium/high；risk_note 最多 40 字；alternative_considered 最多 60 字，没有写“无”；correction_needed 为布尔值；expected_cost 写预计时间/体力/关系代价，最多 80 字；uncertainty 是 0 到 1 的把握不足；counterfactual 写失败后的替代路径；second_best 写你放弃但值得保留的第二方案。
+  reflection：self_question 最多 40 字；predicted_outcome 最多 60 字；motive 是动机；target_justification 是目标合理性；goal_alignment 为 high/medium/low；risk 为 none/low/medium/high；risk_note 最多 40 字；alternative_considered 最多 60 字，没有写“无”；correction_needed 为布尔值；expected_cost 写预计时间/体力/关系代价，最多 80 字；uncertainty 是 0 到 1 的把握不足；counterfactual 写失败后的替代路径；second_best 写你放弃但值得保留的第二方案；target_presence_confidence 是目标人物仍在预期地点的把握，0 到 1。
   decision：calls 是动作数组，每项含 action_id 和 action_params；confidence 是 0 到 1；reason 最多 60 字。
   memory_note：可选的新认知，最多 80 字；没有写空字符串。
   evidence_used：引用的记忆/教训/状态，每条最多 40 字，没有写空数组。

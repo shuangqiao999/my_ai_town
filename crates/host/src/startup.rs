@@ -137,6 +137,8 @@ pub(crate) struct WorldSetup {
     pub default_tuning: NeedsTuning,
     /// 分阶段功能开关，来自应用配置。
     pub features: protocol::FeatureFlags,
+    /// 成长回路的独立数值配置。
+    pub growth_rules: agent::growth::GrowthRules,
     /// 当前地图的经济参数。
     pub economy_rules: protocol::EconomyRules,
 }

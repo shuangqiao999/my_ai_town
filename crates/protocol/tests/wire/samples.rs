@@ -165,6 +165,7 @@ fn detail_view() -> ResidentDetailView {
             uncertainty: 0.2,
             counterfactual: "问不到就自己找".into(),
             second_best: "看告示".into(),
+            target_presence_confidence: 0.7,
         }),
         outcome_records: vec![],
         consolidation_records: vec![],

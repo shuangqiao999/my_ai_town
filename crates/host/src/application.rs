@@ -14,6 +14,8 @@ pub const LEGACY_PROP_CATALOG_PATH: &str = "data/props/compatibility/retired-cor
 pub const SCENE_ASSETS_PATH: &str = "data/scene-assets";
 pub const COMPATIBILITY_PATH: &str = "data/props/compatibility/physiology-v1.json";
 pub const FEATURES_PATH: &str = "config/features.json";
+/// 成长回路的独立数值配置，和 features.json 同目录。
+pub const GROWTH_PATH: &str = "config/growth.json";
 
 #[derive(Debug, Deserialize)]
 pub struct Application {
@@ -40,6 +42,9 @@ pub struct Application {
     /// 分阶段功能开关；文件不存在时全部关闭。
     #[serde(default = "features_default")]
     pub features_path: String,
+    /// 成长回路的独立数值配置。
+    #[serde(default = "growth_default")]
+    pub growth_path: String,
     /// 内置村民模板目录
     #[serde(default = "library_default")]
     pub resident_library_path: String,
@@ -73,6 +78,9 @@ fn needs_rules_default() -> String {
 }
 fn features_default() -> String {
     FEATURES_PATH.into()
+}
+fn growth_default() -> String {
+    GROWTH_PATH.into()
 }
 fn prop_catalog_default() -> String {
     PROP_CATALOG_PATH.into()

@@ -42,6 +42,7 @@ impl ResidentDriver {
         common: &str,
         mode: &Mode,
         settings: &Settings,
+        growth_rules: &agent::growth::GrowthRules,
         saved: Option<AgentSave>,
     ) -> Result<Self, HostError> {
         let (target, mock) = match mode {
@@ -60,7 +61,16 @@ impl ResidentDriver {
             settings.trace_full_prompts(),
             agent_trace::Limits::DEFAULT,
         );
-        Self::new(world, population, common, target, mock, saved, trace)
+        Self::new(
+            world,
+            population,
+            common,
+            target,
+            mock,
+            growth_rules,
+            saved,
+            trace,
+        )
     }
     /// 存档里的会话在这里恢复成运行器，整个启动流程只恢复这一次。
     pub fn new(
@@ -69,6 +79,7 @@ impl ResidentDriver {
         common: &str,
         target: LlmTarget,
         mock: Option<Duration>,
+        growth_rules: &agent::growth::GrowthRules,
         saved: Option<AgentSave>,
         trace: TraceLog,
     ) -> Result<Self, HostError> {
@@ -76,6 +87,9 @@ impl ResidentDriver {
             Some(saved) => ResidentRuntime::restore(saved.runtime, world)?,
             None => ResidentRuntime::new(Limits::default())?,
         };
+        runtime
+            .set_growth_rules(growth_rules.clone())
+            .map_err(HostError::Config)?;
         for resident in population.residents.values() {
             runtime.register(
                 world,

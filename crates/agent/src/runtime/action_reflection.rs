@@ -163,6 +163,24 @@ impl ResidentRuntime {
         } else {
             Vec::new()
         };
+        let last_seen: Vec<_> = if world.features().growth_last_seen {
+            s.last_seen
+                .iter()
+                .map(|(id, seen)| {
+                    let staleness = (world.minutes() - seen.at).max(0.0);
+                    json!({
+                        "id": id,
+                        "name": seen.name,
+                        "last_seen_at": kernel::clock_string(seen.at),
+                        "last_seen_where": world.topo.locale_name(&seen.locale),
+                        "staleness_minutes": staleness,
+                        "stale": staleness > self.growth_rules.last_seen_staleness_minutes
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -188,6 +206,7 @@ impl ResidentRuntime {
                 "mental_models": mental.clone(),
                 "intent_without_goal": intents.clone(),
                 "pending_lessons": pending_lessons.clone(),
+                "people_last_seen": last_seen.clone(),
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
@@ -213,6 +232,7 @@ impl ResidentRuntime {
                 "mental_models": mental.clone(),
                 "intent_without_goal": intents.clone(),
                 "pending_lessons": pending_lessons.clone(),
+                "people_last_seen": last_seen.clone(),
                 "last_reflection": s.last_action_reflection,
                 "personality": s.personality,
                 "self_model": s.self_model,
@@ -243,6 +263,10 @@ impl ResidentRuntime {
         if world.features().growth_permission_guard {
             system.push_str("\n\n");
             system.push_str(prompts::PERMISSION_RULE);
+        }
+        if world.features().growth_last_seen {
+            system.push_str("\n\n");
+            system.push_str(prompts::LAST_SEEN_RULE);
         }
         let messages = vec![
             Message::text(Role::System, system),

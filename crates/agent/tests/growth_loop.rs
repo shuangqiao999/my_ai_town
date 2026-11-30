@@ -324,3 +324,20 @@ fn pending_lessons_deduplicate_and_clear_when_the_related_action_runs() {
     s.mark_lessons_for_calls(&[call], 3.0);
     assert!(s.pending_lessons.is_empty());
 }
+
+#[test]
+fn last_seen_is_updated_only_when_the_person_is_currently_visible() {
+    use agent::session::Session;
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    let mut s = Session::new(1, "r1", "看清谁在眼前");
+    let seen = json!({"locale":"loc_a","people_here":[{"id":"r2","name":"小禾"}]});
+    s.note_seen_people(&w, &seen, 455.0);
+    assert_eq!(s.last_seen["r2"].locale, "loc_a");
+    assert_eq!(s.last_seen["r2"].at, 455.0);
+
+    let absent = json!({"locale":"loc_b","people_here":[]});
+    s.note_seen_people(&w, &absent, 520.0);
+    assert_eq!(s.last_seen["r2"].locale, "loc_a");
+    assert_eq!(s.last_seen["r2"].at, 455.0);
+}

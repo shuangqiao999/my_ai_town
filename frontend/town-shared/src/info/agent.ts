@@ -171,6 +171,10 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   if (r.counterfactual)
     rows.push(text('p', `失败后的路：${playerText(r.counterfactual)}`, 'dim'))
   if (r.second_best) rows.push(text('p', `第二方案：${playerText(r.second_best)}`, 'dim'))
+  if (typeof r.target_presence_confidence === 'number')
+    rows.push(
+      text('p', `目标仍在预期地点的把握：${Math.round(r.target_presence_confidence * 100)}%`, 'dim')
+    )
   rows.push(text('p', `决定：${playerText(r.reason)}`, 'dim'))
   if (r.memory_note) rows.push(text('p', `记下的：${playerText(r.memory_note)}`, 'dim'))
   if (r.evidence_used?.length)

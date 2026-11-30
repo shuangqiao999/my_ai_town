@@ -665,6 +665,7 @@ export interface ActionReflectionView {
   uncertainty?: number
   counterfactual?: string
   second_best?: string
+  target_presence_confidence?: number
 }
 
 /** 小镇当前使用的服务商与模型 */

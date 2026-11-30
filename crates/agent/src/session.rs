@@ -6,6 +6,7 @@ use crate::{
 };
 pub use protocol::{GoalStatus, HoldCause, PauseKind};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 提示词保留所有当前事务和最近这么多个已结束目标。
@@ -50,6 +51,14 @@ pub struct PendingLesson {
 
 fn one_u32() -> u32 {
     1
+}
+
+/// 本人最后一次亲眼看见某人时，他在哪。只有看见才更新，不从旧记忆推断当前位置。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LastSeen {
+    pub name: String,
+    pub locale: String,
+    pub at: f64,
 }
 
 /// 本人对另一个人的主观判断。它是猜测，不是世界事实；来源和置信度与内容一起保存。
@@ -483,6 +492,9 @@ pub struct Session {
     /// 近期已学到但尚未执行的教训；有界，关闭功能时为空。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_lessons: Vec<PendingLesson>,
+    /// 本人最后一次看见某人的位置；有界，旧存档为空。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_seen: BTreeMap<String, LastSeen>,
     /// 对别人的目标、知识、信任和欺骗风险的一阶判断；不是世界事实。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mental_models: BTreeMap<String, MentalModel>,
@@ -538,6 +550,7 @@ impl Session {
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
             pending_lessons: Vec::new(),
+            last_seen: BTreeMap::new(),
             mental_models: BTreeMap::new(),
             replan_note: None,
             needs_calibration: false,
@@ -604,6 +617,7 @@ impl Session {
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
             pending_lessons: self.pending_lessons.clone(),
+            last_seen: self.last_seen.clone(),
             mental_models: self.mental_models.clone(),
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
@@ -696,6 +710,42 @@ impl Session {
             }
         }
         self.pending_lessons.retain(|lesson| !lesson.applied);
+    }
+
+    /// 把本轮亲眼看见的人记到最后已知位置；看不见的人保留旧记录。
+    pub fn note_seen_people(&mut self, world: &kernel::World, observation: &Value, now: f64) {
+        let Some(locale) = observation["locale"].as_str() else {
+            return;
+        };
+        let Some(people) = observation["people_here"].as_array() else {
+            return;
+        };
+        for person in people {
+            let Some(id) = person["id"].as_str() else {
+                continue;
+            };
+            let Some(actor) = world.actor(id) else {
+                continue;
+            };
+            self.last_seen.insert(
+                id.into(),
+                LastSeen {
+                    name: actor.name.clone(),
+                    locale: locale.into(),
+                    at: now,
+                },
+            );
+        }
+        if self.last_seen.len() > 64 {
+            let oldest = self
+                .last_seen
+                .iter()
+                .min_by(|a, b| a.1.at.total_cmp(&b.1.at))
+                .map(|(id, _)| id.clone());
+            if let Some(id) = oldest {
+                self.last_seen.remove(&id);
+            }
+        }
     }
 
     /// 更新对一个具体人物的主观判断。目标必须是已有的人；数值越界时夹回合法范围。

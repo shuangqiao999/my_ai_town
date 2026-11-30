@@ -9,6 +9,31 @@ use serde_json::{json, Value};
 pub(crate) const POST_TOOL: &str = "submit_post_review";
 pub(crate) const CALIBRATION_TOOL: &str = "submit_calibration";
 
+/// 独立成长配置，由 host 从 config/growth.json 读入；不写入世界存档。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GrowthRules {
+    pub last_seen_staleness_minutes: f64,
+}
+
+impl Default for GrowthRules {
+    fn default() -> Self {
+        Self {
+            last_seen_staleness_minutes: 60.0,
+        }
+    }
+}
+
+impl GrowthRules {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.last_seen_staleness_minutes.is_finite() || self.last_seen_staleness_minutes <= 0.0
+        {
+            return Err("last_seen_staleness_minutes 必须是正数".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PostActionReviewReply {

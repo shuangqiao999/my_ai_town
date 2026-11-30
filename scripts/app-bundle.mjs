@@ -24,6 +24,7 @@ export function stageAppBundle(dest) {
     'config/needs_rules.json',
     'config/weather_rules.json',
     'config/features.json',
+    'config/growth.json',
     'config/providers.json',
   ])
     fs.cpSync(path.join(root, file), path.join(dest, 'app', file))

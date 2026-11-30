@@ -110,6 +110,7 @@ fn load_map(
         scene: ScenePlacer::new(manifest.as_ref()),
         default_tuning: startup::survival_tuning(survival)?,
         features: load_features(&app.features_path),
+        growth_rules: load_growth_rules(&app.growth_path)?,
         economy_rules: load_economy_rules(document)?,
     })
 }
@@ -134,6 +135,17 @@ fn load_features(path: &str) -> protocol::FeatureFlags {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
+}
+
+fn load_growth_rules(path: &str) -> Result<agent::growth::GrowthRules, HostError> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|e| HostError::Config(format!("读取成长配置失败：{e}")))?;
+    let rules: agent::growth::GrowthRules = serde_json::from_str(&source)
+        .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
+    rules
+        .validate()
+        .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
+    Ok(rules)
 }
 
 fn load_weather_rules(path: &str) -> Result<kernel::weather::WeatherRules, HostError> {
@@ -229,6 +241,7 @@ fn build_runtime(
         &world_settings,
         args,
         &settings,
+        &setup.growth_rules,
         saved.agent,
     )?;
     // 管理服务给了共用村民库就用它，顺便把旧版存在各小镇目录里的模板收进来；
@@ -292,6 +305,7 @@ fn start_driver(
     world_settings: &WorldSettings,
     args: &Args,
     settings: &Settings,
+    growth_rules: &agent::growth::GrowthRules,
     saved: Option<AgentSave>,
 ) -> Result<ResidentDriver, HostError> {
     let mut driver = ResidentDriver::build(
@@ -300,6 +314,7 @@ fn start_driver(
         &world_settings.worldview,
         &args.mode,
         settings,
+        growth_rules,
         saved,
     )?;
     if let Some(id) = world.release_possession() {

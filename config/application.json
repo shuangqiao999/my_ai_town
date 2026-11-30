@@ -6,5 +6,6 @@
   "credentials_path": "config/credentials.json",
   "prop_catalog_path": "data/props/core/definitions.json",
   "builtin_model_path": "target/builtin-model",
-  "trace_full_prompts": true
+  "trace_full_prompts": true,
+  "growth_path": "config/growth.json"
 }

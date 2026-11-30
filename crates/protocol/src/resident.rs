@@ -614,6 +614,8 @@ pub struct ActionReflectionView {
     pub counterfactual: String,
     #[serde(default)]
     pub second_best: String,
+    #[serde(default)]
+    pub target_presence_confidence: f64,
 }
 
 /// 村民在等什么：自己写的理由、最迟醒来的时刻，以及哪类事件来了会提前醒（只按时间等时没有）。

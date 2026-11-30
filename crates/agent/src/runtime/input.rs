@@ -273,6 +273,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::PERMISSION_RULE);
         }
+        if world.features().growth_last_seen {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::LAST_SEEN_RULE);
+        }
         Ok(Message::text(Role::System, prompt))
     }
 
@@ -285,6 +289,9 @@ impl ResidentRuntime {
         observation: &Value,
     ) -> Result<(Message, Value), AgentError> {
         s.note_situation(situation_digest(observation));
+        if world.features().growth_last_seen {
+            s.note_seen_people(world, observation, world.minutes());
+        }
         let mut body = serde_json::Map::new();
         body.insert(
             "observation".into(),
@@ -354,6 +361,37 @@ impl ResidentRuntime {
                 .collect();
             if !pending.is_empty() {
                 body.insert("pending_lessons".into(), json!(pending));
+            }
+        }
+        if world.features().growth_last_seen {
+            let here: std::collections::BTreeSet<&str> = observation["people_here"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|person| person["id"].as_str())
+                .collect();
+            let seen: Vec<_> = s
+                .last_seen
+                .iter()
+                .filter(|(id, _)| !here.contains(id.as_str()))
+                .map(|(id, seen)| {
+                    let staleness = (world.minutes() - seen.at).max(0.0);
+                    json!({
+                        "id": id,
+                        "name": seen.name,
+                        "last_seen_at": kernel::clock_string(seen.at),
+                        "last_seen_where": world.topo.locale_name(&seen.locale),
+                        "status": if staleness > self.growth_rules.last_seen_staleness_minutes {
+                            "信息可能过时"
+                        } else {
+                            "已离开，去向未知"
+                        },
+                        "staleness_minutes": staleness
+                    })
+                })
+                .collect();
+            if !seen.is_empty() {
+                body.insert("people_last_seen".into(), json!(seen));
             }
         }
         let lessons = super::action_reflection::consolidated_lessons(s);

@@ -239,6 +239,7 @@ pub struct ResidentRuntime {
     queued_growth_requests: Vec<AgentRequest>,
     /// 等待动作/互动终态后做事后评估的草案；只在内存里。
     pending_post_reviews: BTreeMap<String, growth::PendingPostReview>,
+    growth_rules: crate::growth::GrowthRules,
 }
 
 impl ResidentRuntime {
@@ -269,6 +270,7 @@ impl ResidentRuntime {
             queued_action_reflections: Vec::new(),
             queued_growth_requests: Vec::new(),
             pending_post_reviews: BTreeMap::new(),
+            growth_rules: crate::growth::GrowthRules::default(),
         })
     }
     pub fn state(&self) -> &RuntimeState {
@@ -276,6 +278,17 @@ impl ResidentRuntime {
     }
     pub fn session(&self, actor: &str) -> Option<&Session> {
         self.state.sessions.get(actor)
+    }
+
+    /// 由 host 注入独立成长配置；非法阈值不覆盖当前值。
+    pub fn set_growth_rules(&mut self, rules: crate::growth::GrowthRules) -> Result<(), String> {
+        rules.validate()?;
+        self.growth_rules = rules;
+        Ok(())
+    }
+
+    pub fn growth_rules(&self) -> &crate::growth::GrowthRules {
+        &self.growth_rules
     }
     /// host 按居民当前模型设置是否允许行动前自省；内置模型和离线接线模式关闭。
     pub fn set_action_reflection(&mut self, actor: &str, enabled: bool) {
