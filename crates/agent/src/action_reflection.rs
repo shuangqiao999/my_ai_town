@@ -12,6 +12,7 @@ const OUTCOME_CHARS: usize = 120;
 const RISK_NOTE_CHARS: usize = 80;
 const ALTERNATIVE_CHARS: usize = 120;
 const REASON_CHARS: usize = 120;
+const COST_CHARS: usize = 80;
 const MEMORY_NOTE_CHARS: usize = 160;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -41,6 +42,14 @@ pub(crate) struct ReflectionPart {
     pub risk: ReflectionRisk,
     pub risk_note: String,
     pub alternative_considered: String,
+    #[serde(default)]
+    pub expected_cost: String,
+    #[serde(default)]
+    pub uncertainty: f64,
+    #[serde(default)]
+    pub counterfactual: String,
+    #[serde(default)]
+    pub second_best: String,
     pub correction_needed: bool,
 }
 
@@ -86,6 +95,11 @@ impl ActionReflectionReply {
         {
             return Err("confidence 须在 0 到 1".into());
         }
+        if !self.reflection.uncertainty.is_finite()
+            || !(0.0..=1.0).contains(&self.reflection.uncertainty)
+        {
+            return Err("uncertainty 须在 0 到 1".into());
+        }
         if !self.reflection.motive.is_empty()
             && !matches!(
                 self.reflection.motive.as_str(),
@@ -130,6 +144,10 @@ impl ActionReflectionReply {
             memory_note: cut(&self.memory_note, MEMORY_NOTE_CHARS),
             evidence_used: self.evidence_used.iter().map(|e| cut(e, 80)).collect(),
             personality_influence: cut(&self.personality_influence, 120),
+            expected_cost: cut(&self.reflection.expected_cost, COST_CHARS),
+            uncertainty: self.reflection.uncertainty,
+            counterfactual: cut(&self.reflection.counterfactual, ALTERNATIVE_CHARS),
+            second_best: cut(&self.reflection.second_best, ALTERNATIVE_CHARS),
         }
     }
 }
@@ -165,6 +183,10 @@ pub(crate) fn result_schema() -> Value {
                     "risk": {"type": "string", "enum": ["none", "low", "medium", "high"]},
                     "risk_note": {"type": "string", "maxLength": RISK_NOTE_CHARS},
                     "alternative_considered": {"type": "string", "maxLength": ALTERNATIVE_CHARS},
+                    "expected_cost": {"type": "string", "maxLength": COST_CHARS},
+                    "uncertainty": {"type": "number", "minimum": 0, "maximum": 1},
+                    "counterfactual": {"type": "string", "maxLength": ALTERNATIVE_CHARS},
+                    "second_best": {"type": "string", "maxLength": ALTERNATIVE_CHARS},
                     "correction_needed": {"type": "boolean"}
                 },
                 "required": ["self_question", "predicted_outcome", "goal_alignment", "risk", "risk_note", "alternative_considered", "correction_needed"],

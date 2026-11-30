@@ -2,7 +2,7 @@
 use super::limits::*;
 use crate::{
     event, resident,
-    session::{Goal, GoalCondition, GoalStatus, Session},
+    session::{Goal, GoalCondition, GoalStatus, PlanStep, Session},
 };
 use kernel::World;
 use protocol::{ActionStatus, InteractionStatus};
@@ -20,6 +20,8 @@ pub(super) struct GoalUpdate {
     status: GoalStatus,
     #[serde(default)]
     next_steps: Option<Vec<String>>,
+    #[serde(default)]
+    plan_steps: Option<Vec<PlanStep>>,
     #[serde(default)]
     commitment: Option<String>,
     #[serde(default)]
@@ -44,7 +46,29 @@ impl GoalUpdate {
             && self.next_steps.as_ref().is_none_or(|steps| {
                 steps.len() <= GOAL_STEPS_MAX && steps.iter().all(|s| chars(s) <= GOAL_STEP_CHARS)
             })
+            && self
+                .plan_steps
+                .as_ref()
+                .is_none_or(|steps| valid_plan(steps))
     }
+}
+
+fn valid_plan(steps: &[PlanStep]) -> bool {
+    if steps.len() > GOAL_STEPS_MAX {
+        return false;
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    steps.iter().enumerate().all(|(index, step)| {
+        !step.id.trim().is_empty()
+            && !step.title.trim().is_empty()
+            && step.title.chars().count() <= GOAL_STEP_CHARS
+            && step.id.len() <= GOAL_ID_BYTES
+            && step
+                .depends_on
+                .is_none_or(|dep| dep < index && dep < steps.len())
+            && step.minutes.is_none_or(|m| m.is_finite() && m >= 0.0)
+            && ids.insert(step.id.clone())
+    })
 }
 
 /// 校验约定时刻 `D日数 HH:MM`，返回规范写法；空串表示清除。
@@ -199,6 +223,9 @@ pub(super) fn set_goal(
         next_steps: args
             .next_steps
             .unwrap_or_else(|| previous.map(|g| g.next_steps.clone()).unwrap_or_default()),
+        plan_steps: args
+            .plan_steps
+            .unwrap_or_else(|| previous.map(|g| g.plan_steps.clone()).unwrap_or_default()),
         commitment: args
             .commitment
             .unwrap_or_else(|| previous.map(|g| g.commitment.clone()).unwrap_or_default()),

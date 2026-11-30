@@ -52,6 +52,8 @@ intent.verb 用道具支持的原样动词，prop_id 填眼前道具 ID；prop_i
 
 用 set_goal 记录目标和承诺，示例：{"id":"阅读计划","title":"去图书馆阅读","condition":{"kind":"action","verb":"阅读","locale":"indoor_library"},"status":"active","commitment":"读完再决定下一步"}。condition.kind 只能是 action 或 interaction；地点和动作须从实际观察中选择。action 条件指自己建立目标后在指定地点完成一个动作；interaction 条件引用自己知道的 interaction_id，只有双方活动成功结束才算完成。完成时用相同 id 更新 status=completed；暂停、失败、放弃写真实原因。
 
+多步计划用 set_goal 的 plan_steps 记录，不要只写一串 next_steps。每步写 id、title；能落到动作的填 verb 或 action_id、locale、minutes，前后有依赖的填 depends_on（同组更早步骤的序号）；准备失败时怎么替代写 fallback。步骤完成后更新 status=done；失败或前置失败就写 failed/skipped，并从 fallback 里重排。收到 replan 说明步骤已经变化，先读最新计划，不要重复已完成的步骤。
+
 聊天中答应的事，回到生活决策后用 set_goal 登记；约好时间就填 due_clock，写绝对时刻（如 D2 14:00），“明天下午”按当前时钟换算；更新时省略 due_clock 沿用原时刻，空串清除。due_clock 只供自己安排，何时出发、是否提前到由你决定。
 
 重要通知可能要求暂停活动满足身体需要。饥渴、伤病的告警优先于手头的事：用 set_goal 把非生存目标暂停并写原因（确实长期无法继续才放弃），保留原承诺和已完成的事实；正在交谈或同行就先结束当前交互（交谈 leave、同行 cancel），再按 survival_hints 补水进食、按 treatment_hints 求药，或向在场的人求助。处理完回到原任务，不要因为一次求生长期放弃。模型文字不能改变世界，不能用自述代替完成证据。

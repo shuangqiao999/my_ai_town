@@ -995,6 +995,9 @@ struct ContextUsage {
 
 /// 请求已确定发出：记下本轮带上的目标、索引、记忆、主题和观察字段，下一轮不再重复。
 fn mark_shown(s: &mut Session, body: &Value) {
+    if body.get("replan").is_some() {
+        s.replan_note = None;
+    }
     for key in SLOW_OBSERVATION_FIELDS {
         if body["observation"].get(key).is_some() {
             let value = observation_field_digest(&body["observation"], key);

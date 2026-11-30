@@ -283,6 +283,9 @@ impl ResidentRuntime {
         if let Some(reminder) = &s.streaks.nudge {
             body.insert("reminder".into(), json!(reminder));
         }
+        if let Some(replan) = &s.replan_note {
+            body.insert("replan".into(), json!(replan));
+        }
         if world.features().actions_core {
             body.insert(
                 "available_actions".into(),
@@ -333,6 +336,10 @@ impl ResidentRuntime {
                     "risk_note": reflection.risk_note,
                     "reason": reflection.reason,
                     "memory_note": reflection.memory_note,
+                    "expected_cost": reflection.expected_cost,
+                    "uncertainty": reflection.uncertainty,
+                    "counterfactual": reflection.counterfactual,
+                    "second_best": reflection.second_best,
                 }),
             );
         }

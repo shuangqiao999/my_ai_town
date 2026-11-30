@@ -235,3 +235,74 @@ fn consolidation_updates_bounded_mental_models() {
     assert_eq!(model.goal_confidence, 0.7);
     assert!(s.needs_calibration);
 }
+#[test]
+fn plan_steps_fail_forward_and_skip_dependents() {
+    use agent::session::{Goal, GoalCondition, GoalStatus, PlanStep, PlanStepStatus, Session};
+    use protocol::{ActionGroup, ActionResult, ActionStatus, GroupStatus};
+    let mut s = Session::new(1, "r1", "按计划走");
+    s.goals.insert(
+        "build".into(),
+        Goal {
+            id: "build".into(),
+            title: "修好棚子".into(),
+            condition: GoalCondition::Action {
+                verb: "修棚".into(),
+                locale: "loc_a".into(),
+            },
+            status: GoalStatus::Active,
+            next_steps: vec!["找木料".into(), "修棚".into()],
+            plan_steps: vec![
+                PlanStep {
+                    id: "wood".into(),
+                    title: "找木料".into(),
+                    status: PlanStepStatus::Pending,
+                    depends_on: None,
+                    locale: Some("loc_b".into()),
+                    verb: Some("采集".into()),
+                    action_id: None,
+                    minutes: Some(30.0),
+                    fallback: "向邻居借".into(),
+                },
+                PlanStep {
+                    id: "build".into(),
+                    title: "修棚".into(),
+                    status: PlanStepStatus::Pending,
+                    depends_on: Some(0),
+                    locale: Some("loc_a".into()),
+                    verb: Some("修棚".into()),
+                    action_id: None,
+                    minutes: Some(60.0),
+                    fallback: String::new(),
+                },
+            ],
+            commitment: String::new(),
+            reason: String::new(),
+            created_at: 0.0,
+            updated_at: 0.0,
+            due_clock: None,
+            evidence: vec![],
+        },
+    );
+    let group = ActionGroup {
+        id: "g".into(),
+        accepted_at: 0.0,
+        actions: vec![],
+        results: vec![ActionResult {
+            action_id: "gather-1".into(),
+            group_id: "g".into(),
+            prop_id: None,
+            verb: "采集".into(),
+            started_at: Some(0.0),
+            ended_at: 1.0,
+            status: ActionStatus::Failed,
+            changes: vec![],
+            reason: Some("没有材料".into()),
+            event_ids: vec![],
+        }],
+        status: GroupStatus::Failed,
+    };
+    assert!(s.advance_plan(&group, 1.0));
+    let steps = &s.goals["build"].plan_steps;
+    assert_eq!(steps[0].status, PlanStepStatus::Failed);
+    assert_eq!(steps[1].status, PlanStepStatus::Skipped);
+}

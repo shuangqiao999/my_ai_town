@@ -158,6 +158,14 @@ impl ResidentRuntime {
             s.streaks.failures = Default::default();
             s.streaks.action_failures = 0;
         }
+        if group.status != GroupStatus::Running && s.advance_plan(&group, world.minutes()) {
+            s.replan_note =
+                Some("计划步骤已经变化；先看新的步骤状态，再决定继续、替换还是暂停目标".into());
+        }
+        if group.status == GroupStatus::Failed {
+            s.replan_note =
+                Some("上一次动作失败；重读回执，保留已完成步骤，改走替代步骤或先处理阻断".into());
+        }
         let value = json!({"ok":group.status==GroupStatus::Succeeded,"group":group});
         if reported_running {
             s.messages.push(Message::text(

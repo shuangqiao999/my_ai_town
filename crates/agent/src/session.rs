@@ -63,6 +63,45 @@ pub enum GoalCondition {
     Interaction { interaction_id: String },
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStepStatus {
+    #[default]
+    Pending,
+    Active,
+    Done,
+    Failed,
+    Skipped,
+}
+
+impl PlanStepStatus {
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Pending | Self::Active)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanStep {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub status: PlanStepStatus,
+    /// 依赖同一目标里更早的步骤；前置失败时本步跳过。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verb: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fallback: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Goal {
     pub id: String,
@@ -70,6 +109,9 @@ pub struct Goal {
     pub condition: GoalCondition,
     pub status: GoalStatus,
     pub next_steps: Vec<String>,
+    /// 结构化的多步计划；旧目标没有这一项时为空，`next_steps` 继续可用。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan_steps: Vec<PlanStep>,
     pub commitment: String,
     pub reason: String,
     pub created_at: f64,
@@ -421,6 +463,9 @@ pub struct Session {
     /// 对别人的目标、知识、信任和欺骗风险的一阶判断；不是世界事实。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mental_models: BTreeMap<String, MentalModel>,
+    /// 行动失败后下一次生活请求要明确重规划的原因；发出一次后清掉。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replan_note: Option<String>,
     /// 刚完成一次带成长字段的整理，需要紧接着做人格校准。
     #[serde(default)]
     pub needs_calibration: bool,
@@ -470,6 +515,7 @@ impl Session {
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
             mental_models: BTreeMap::new(),
+            replan_note: None,
             needs_calibration: false,
             wake: Default::default(),
             streaks: Default::default(),
@@ -534,6 +580,7 @@ impl Session {
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
             mental_models: self.mental_models.clone(),
+            replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
             wake: self.wake.clone(),
             streaks: self.streaks.clone(),
@@ -595,6 +642,65 @@ impl Session {
             };
             self.mental_models.remove(&oldest);
         }
+    }
+
+    /// 动作组结束后推进目标里的结构化步骤：匹配的动作成功记完成，失败记失败，
+    /// 依赖它的后续步骤标为跳过。模型仍可用 set_goal 改写计划。
+    pub fn advance_plan(&mut self, group: &protocol::ActionGroup, now: f64) -> bool {
+        let mut changed = false;
+        for goal in self.goals.values_mut().filter(|goal| goal.status.is_open()) {
+            if goal.plan_steps.is_empty() {
+                continue;
+            }
+            for result in &group.results {
+                let Some((index, step)) =
+                    goal.plan_steps.iter_mut().enumerate().find(|(_, step)| {
+                        step.status.is_open()
+                            && (step.action_id.as_deref() == Some(result.action_id.as_str())
+                                || step.verb.as_deref() == Some(result.verb.as_str()))
+                    })
+                else {
+                    continue;
+                };
+                match result.status {
+                    protocol::ActionStatus::Succeeded => {
+                        step.status = PlanStepStatus::Done;
+                        changed = true;
+                    }
+                    protocol::ActionStatus::Failed
+                    | protocol::ActionStatus::Interrupted
+                    | protocol::ActionStatus::Cancelled => {
+                        step.status = PlanStepStatus::Failed;
+                        let mut failed = BTreeSet::from([index]);
+                        loop {
+                            let before = failed.len();
+                            for (i, step) in goal.plan_steps.iter().enumerate() {
+                                if step.status.is_open()
+                                    && step.depends_on.is_some_and(|d| failed.contains(&d))
+                                {
+                                    failed.insert(i);
+                                }
+                            }
+                            if failed.len() == before {
+                                break;
+                            }
+                        }
+                        for i in failed {
+                            if let Some(step) = goal.plan_steps.get_mut(i) {
+                                if step.status.is_open() {
+                                    step.status = PlanStepStatus::Skipped;
+                                }
+                            }
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                goal.updated_at = now;
+            }
+        }
+        changed
     }
 
     /// 与这些人有关的心智模型；按最近更新排序，最多取 limit 条。

@@ -565,6 +565,16 @@ pub struct ActionReflectionView {
     pub evidence_used: Vec<String>,
     #[serde(default)]
     pub personality_influence: String,
+    /// 这次行动预计消耗和不确定性；让下一轮反思看到自己当时怎么估的。
+    #[serde(default)]
+    pub expected_cost: String,
+    #[serde(default)]
+    pub uncertainty: f64,
+    /// 失败后的替代路径，以及没有采用但值得保留的第二方案。
+    #[serde(default)]
+    pub counterfactual: String,
+    #[serde(default)]
+    pub second_best: String,
 }
 
 /// 村民在等什么：自己写的理由、最迟醒来的时刻，以及哪类事件来了会提前醒（只按时间等时没有）。

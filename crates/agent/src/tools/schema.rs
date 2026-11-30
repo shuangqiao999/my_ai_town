@@ -443,6 +443,20 @@ pub(super) fn mode_action() -> Value {
 const MODE_TEXT_CHARS: usize = 600;
 const MODE_REASON_CHARS: usize = 200;
 pub(super) fn set_goal() -> Value {
+    let plan_step = object(
+        json!({
+            "id": {"type":"string","minLength":1,"maxLength":GOAL_ID_BYTES},
+            "title": text(GOAL_STEP_CHARS),
+            "status": {"type":"string","enum":["pending","active","done","failed","skipped"]},
+            "depends_on": {"type":"integer","minimum":0},
+            "locale": {"type":"string"},
+            "verb": {"type":"string"},
+            "action_id": {"type":"string"},
+            "minutes": {"type":"number","minimum":0},
+            "fallback": text(GOAL_STEP_CHARS)
+        }),
+        &["id", "title"],
+    );
     object(
         json!({
             "id": {"type":"string","minLength":1,"maxLength":GOAL_ID_BYTES},
@@ -450,6 +464,7 @@ pub(super) fn set_goal() -> Value {
             "condition": condition(),
             "status": enumeration(&goal_statuses()),
             "next_steps": strings(GOAL_STEPS_MAX, GOAL_STEP_CHARS),
+            "plan_steps": {"type":"array","maxItems":GOAL_STEPS_MAX,"items":plan_step},
             "commitment": string(GOAL_TEXT_CHARS),
             "reason": string(GOAL_TEXT_CHARS),
             "due_clock": {"type":"string","maxLength":16,"description":"约定时刻，如 D2 14:00；省略沿用，空串清除"}
