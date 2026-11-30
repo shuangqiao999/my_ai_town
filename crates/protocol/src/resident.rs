@@ -237,6 +237,18 @@ pub struct ResidentDetailView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_goal_adjustment: Option<PendingGoalAdjustmentView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mental_models: Vec<MentalModelView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub social_offers: Vec<SocialOfferView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alliances: Vec<AllianceView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub promises: Vec<PromiseView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<EnvironmentDetailView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perception: Option<PerceptionView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<crate::SkillView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<crate::OwnedToolView>,
@@ -718,6 +730,35 @@ pub struct ResidentInteractionView {
     pub result: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStepStatusView {
+    Pending,
+    Active,
+    Done,
+    Failed,
+    Skipped,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanStepView {
+    pub id: String,
+    pub title: String,
+    pub status: PlanStepStatusView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verb: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fallback: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResidentGoalView {
     pub id: String,
@@ -726,7 +767,122 @@ pub struct ResidentGoalView {
     pub reason: String,
     pub commitment: String,
     pub next_steps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan_steps: Vec<PlanStepView>,
     pub updated_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MentalModelView {
+    pub target: String,
+    pub name: String,
+    pub goal_guess: String,
+    pub goal_confidence: f64,
+    #[serde(default)]
+    pub knowledge_guess: Vec<String>,
+    pub trust: f64,
+    pub hostility: f64,
+    pub deception_risk: f64,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+    pub updated_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SocialOfferView {
+    pub id: String,
+    pub from: String,
+    pub from_name: String,
+    pub kind: String,
+    pub terms: String,
+    pub expires_minutes: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SocialMemberView {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AllianceView {
+    pub id: String,
+    pub members: Vec<SocialMemberView>,
+    pub terms: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromiseView {
+    pub id: String,
+    pub from: String,
+    pub from_name: String,
+    pub to: String,
+    pub to_name: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_clock: Option<String>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentTrapView {
+    pub id: String,
+    pub locale: String,
+    pub kind: String,
+    pub owner: String,
+    pub owner_name: String,
+    pub expires_minutes: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentFireView {
+    pub locale: String,
+    pub owner: String,
+    pub owner_name: String,
+    pub intensity: f64,
+    pub expires_minutes: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentBarricadeView {
+    pub locale: String,
+    pub owner: String,
+    pub owner_name: String,
+    pub expires_minutes: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentBrokenPropView {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentMarkView {
+    pub locale: String,
+    pub owner: String,
+    pub owner_name: String,
+    pub symbol: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentDetailView {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub traps: Vec<EnvironmentTrapView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fires: Vec<EnvironmentFireView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barricades: Vec<EnvironmentBarricadeView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken_props: Vec<EnvironmentBrokenPropView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<EnvironmentMarkView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PerceptionView {
+    pub light: String,
+    pub exposure: crate::Exposure,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

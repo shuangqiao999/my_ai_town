@@ -242,6 +242,115 @@ export interface ResidentAgentView {
   /** 最近一次自己发起、被对方婉拒的邀请（编号）；换了，画面上这个人头上冒怒气 */
   declined_invitation?: string
 }
+export type PlanStepStatusView = 'pending' | 'active' | 'done' | 'failed' | 'skipped'
+
+export interface PlanStepView {
+  id: string
+  title: string
+  status: PlanStepStatusView
+  depends_on?: number
+  locale?: string
+  verb?: string
+  action_id?: string
+  minutes?: number
+  fallback?: string
+}
+
+export interface MentalModelView {
+  target: string
+  name: string
+  goal_guess: string
+  goal_confidence: number
+  knowledge_guess: string[]
+  trust: number
+  hostility: number
+  deception_risk: number
+  evidence: string[]
+  updated_at: number
+}
+
+export interface SocialOfferView {
+  id: string
+  from: string
+  from_name: string
+  kind: string
+  terms: string
+  expires_minutes: number
+}
+
+export interface SocialMemberView {
+  id: string
+  name: string
+}
+
+export interface AllianceView {
+  id: string
+  members: SocialMemberView[]
+  terms: string
+}
+
+export interface PromiseView {
+  id: string
+  from: string
+  from_name: string
+  to: string
+  to_name: string
+  content: string
+  due_clock?: string
+  status: string
+}
+
+export interface EnvironmentTrapView {
+  id: string
+  locale: string
+  kind: string
+  owner: string
+  owner_name: string
+  expires_minutes: number
+}
+
+export interface EnvironmentFireView {
+  locale: string
+  owner: string
+  owner_name: string
+  intensity: number
+  expires_minutes: number
+}
+
+export interface EnvironmentBarricadeView {
+  locale: string
+  owner: string
+  owner_name: string
+  expires_minutes: number
+}
+
+export interface EnvironmentBrokenPropView {
+  id: string
+  name: string
+}
+
+export interface EnvironmentMarkView {
+  locale: string
+  owner: string
+  owner_name: string
+  symbol: string
+}
+
+export interface EnvironmentDetailView {
+  traps?: EnvironmentTrapView[]
+  fires?: EnvironmentFireView[]
+  barricades?: EnvironmentBarricadeView[]
+  broken_props?: EnvironmentBrokenPropView[]
+  marks?: EnvironmentMarkView[]
+}
+
+export type Exposure = 'indoor' | 'outdoor' | 'unknown' | 'offstage'
+
+export interface PerceptionView {
+  light: string
+  exposure: Exposure
+}
+
 /** 角色卡「目标与记忆」里的细节。不随名册发：页面用 watch_resident 说了在看谁，世界才把那一位的
  *  发来（resident_detail），之后变了再发 */
 export interface ResidentDetailView {
@@ -252,6 +361,7 @@ export interface ResidentDetailView {
     reason: string
     commitment: string
     next_steps: string[]
+    plan_steps?: PlanStepView[]
     updated_at: number
   }[]
   results: ActionResultView[]
@@ -283,6 +393,12 @@ export interface ResidentDetailView {
   personality?: PersonalityView
   self_model?: SelfModelView
   pending_goal_adjustment?: PendingGoalAdjustmentView
+  mental_models?: MentalModelView[]
+  social_offers?: SocialOfferView[]
+  alliances?: AllianceView[]
+  promises?: PromiseView[]
+  environment?: EnvironmentDetailView
+  perception?: PerceptionView
   skills?: SkillView[]
   tools?: OwnedToolView[]
   resource_nodes?: ResourceNodeView[]

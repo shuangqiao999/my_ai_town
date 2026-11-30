@@ -48,6 +48,34 @@ const progressLabels = {
   regressed: '倒退了',
   unknown: '未知',
 }
+const planStepStatusLabels = {
+  pending: '待做',
+  active: '进行中',
+  done: '完成',
+  failed: '失败',
+  skipped: '跳过',
+}
+const lightLabels: Record<string, string> = {
+  bright: '明亮',
+  dim: '昏暗',
+  dark: '黑暗',
+}
+const exposureLabels: Record<string, string> = {
+  indoor: '室内',
+  outdoor: '室外',
+  unknown: '位置不明',
+  offstage: '不在场',
+}
+const socialKindLabels: Record<string, string> = {
+  ally: '结盟',
+  negotiate: '谈判',
+}
+const promiseStatusLabels: Record<string, string> = {
+  active: '进行中',
+  kept: '已履行',
+  broken: '已违背',
+  expired: '已过期',
+}
 
 function outcomeRow(o: Outcome): HTMLElement {
   const row = text('article', '', 'agent-outcome')
@@ -93,8 +121,14 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   if (r.risk_note) rows.push(text('p', playerText(r.risk_note), 'dim'))
   if (r.alternative_considered && r.alternative_considered !== '无')
     rows.push(text('p', `考虑过：${playerText(r.alternative_considered)}`, 'dim'))
+  if (r.expected_cost) rows.push(text('p', `预计代价：${playerText(r.expected_cost)}`, 'dim'))
+  if (typeof r.uncertainty === 'number')
+    rows.push(text('p', `不确定性：${Math.round(r.uncertainty * 100)}%`, 'dim'))
+  if (r.counterfactual)
+    rows.push(text('p', `失败后的路：${playerText(r.counterfactual)}`, 'dim'))
+  if (r.second_best) rows.push(text('p', `第二方案：${playerText(r.second_best)}`, 'dim'))
   rows.push(text('p', `决定：${playerText(r.reason)}`, 'dim'))
-  if (r.memory_note) rows.push(text('p', `记下：${playerText(r.memory_note)}`, 'dim'))
+  if (r.memory_note) rows.push(text('p', `记下的：${playerText(r.memory_note)}`, 'dim'))
   return rows
 }
 
@@ -220,7 +254,22 @@ function goalRow(goal: Goal) {
     row.append(text('p', `${ongoing ? '记着的事' : '当时的约定'}：${playerText(goal.commitment)}`))
   if (goal.reason) row.append(text('p', playerText(goal.reason), 'dim'))
   if (ongoing && goal.next_steps.length)
-    row.append(text('p', `接下来：${playerText(goal.next_steps.join('；'))}`))
+    row.append(text('p', `接下来：${playerText(goal.next_steps.join('、'))}`))
+  if (goal.plan_steps?.length) {
+    const list = text('div', '', 'agent-plan-steps')
+    for (const [index, step] of goal.plan_steps.entries()) {
+      const bits = [
+        `步骤 ${index + 1}：${playerText(step.title)}`,
+        planStepStatusLabels[step.status] ?? step.status,
+      ]
+      if (step.depends_on !== undefined) bits.push(`依赖第 ${step.depends_on + 1} 步`)
+      if (step.locale) bits.push(step.locale)
+      if (step.minutes !== undefined) bits.push(`${Math.round(step.minutes)} 分钟`)
+      list.append(text('p', bits.join(' · '), step.status === 'failed' ? 'agent-warn' : 'dim'))
+      if (step.fallback) list.append(text('p', `失败后：${playerText(step.fallback)}`, 'dim'))
+    }
+    row.append(list)
+  }
   return row
 }
 
@@ -333,6 +382,116 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     }
     if (view.self_model?.identity_note)
       fragment.append(text('h4', '自我认识'), text('p', playerText(view.self_model.identity_note)))
+    if (view.perception)
+      fragment.append(
+        text('h4', '此刻视线'),
+        text(
+          'p',
+          `${lightLabels[view.perception.light] ?? view.perception.light} · ${exposureLabels[view.perception.exposure] ?? view.perception.exposure}`,
+          'dim'
+        )
+      )
+    if (view.mental_models?.length)
+      fragment.append(
+        text('h4', '对别人的判断'),
+        ...view.mental_models.map((model) => {
+          const bits = [
+            `${model.name}：${playerText(model.goal_guess) || '还看不清目标'}`,
+            `把握 ${Math.round(model.goal_confidence * 100)}%`,
+            `信任 ${model.trust.toFixed(2)}`,
+            `敌意 ${Math.round(model.hostility * 100)}%`,
+            `欺骗风险 ${Math.round(model.deception_risk * 100)}%`,
+          ]
+          if (model.knowledge_guess.length)
+            bits.push(`可能知道：${model.knowledge_guess.map(playerText).join('、')}`)
+          return text('p', bits.join(' · '), 'dim')
+        })
+      )
+    if (view.social_offers?.length)
+      fragment.append(
+        text('h4', '待回应的约定'),
+        ...view.social_offers.map((offer) =>
+          text(
+            'p',
+            `${offer.from_name} 提出${socialKindLabels[offer.kind] ?? offer.kind}：${playerText(offer.terms) || '没有写条件'} · ${Math.round(offer.expires_minutes)} 分钟后失效`,
+            'dim'
+          )
+        )
+      )
+    if (view.alliances?.length)
+      fragment.append(
+        text('h4', '联盟'),
+        ...view.alliances.map((alliance) =>
+          text(
+            'p',
+            `${alliance.members.map((member) => member.name).join('、')}${alliance.terms ? ` · ${playerText(alliance.terms)}` : ''}`,
+            'dim'
+          )
+        )
+      )
+    if (view.promises?.length)
+      fragment.append(
+        text('h4', '承诺'),
+        ...view.promises.map((promise) =>
+          text(
+            'p',
+            `${promise.from_name} → ${promise.to_name}：${playerText(promise.content)} · ${promiseStatusLabels[promise.status] ?? promise.status}${promise.due_clock ? ` · 到期 ${promise.due_clock}` : ''}`,
+            'dim'
+          )
+        )
+      )
+    if (view.environment) {
+      const environment = view.environment
+      if (environment.traps?.length)
+        fragment.append(
+          text('h4', '陷阱'),
+          ...environment.traps.map((trap) =>
+            text(
+              'p',
+              `${trap.locale} · ${playerText(trap.kind)} · ${trap.owner_name}布置 · ${Math.round(trap.expires_minutes)} 分钟后失效`,
+              'dim'
+            )
+          )
+        )
+      if (environment.fires?.length)
+        fragment.append(
+          text('h4', '火'),
+          ...environment.fires.map((fire) =>
+            text(
+              'p',
+              `${fire.locale} · 强度 ${fire.intensity.toFixed(1)} · ${fire.owner_name}点燃 · ${Math.round(fire.expires_minutes)} 分钟后熄灭`,
+              'dim'
+            )
+          )
+        )
+      if (environment.barricades?.length)
+        fragment.append(
+          text('h4', '封堵'),
+          ...environment.barricades.map((barricade) =>
+            text(
+              'p',
+              `${barricade.locale} · ${barricade.owner_name}封住 · ${Math.round(barricade.expires_minutes)} 分钟后失效`,
+              'dim'
+            )
+          )
+        )
+      if (environment.broken_props?.length)
+        fragment.append(
+          text('h4', '损坏的道具'),
+          ...environment.broken_props.map((prop) => text('p', prop.name, 'dim'))
+        )
+      if (environment.marks?.length)
+        fragment.append(
+          text('h4', '记号'),
+          ...environment.marks.map((mark) =>
+            text(
+              'p',
+              `${mark.locale} · ${playerText(mark.symbol)} · ${mark.owner_name}留下`,
+              'dim'
+            )
+          )
+        )
+    }
     if (view.life)
       fragment.append(
         text(

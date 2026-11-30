@@ -6,12 +6,15 @@ use crate::{
     event, interaction,
     memory::{self, MemoryStatus, TEXT_PREVIEW_CHARS},
     runtime::ResidentRuntime,
-    session::{Goal, GoalStatus, PendingTool, Session},
+    session::{Goal, GoalStatus, PendingTool, PlanStepStatus, Session},
 };
 use kernel::{world::Actor, World};
 use protocol::{
-    AgentState, AgentWaitView, FactKind, GoalMark, ResidentAgentView, ResidentDetailView,
-    ResidentGoalView, ResidentMemoryView, ResidentUsage,
+    AgentState, AgentWaitView, AllianceView, EnvironmentBarricadeView, EnvironmentBrokenPropView,
+    EnvironmentDetailView, EnvironmentFireView, EnvironmentMarkView, EnvironmentTrapView, FactKind,
+    GoalMark, MentalModelView, PerceptionView, PlanStepStatusView, PlanStepView, PromiseView,
+    ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentMemoryView, ResidentUsage,
+    SocialMemberView, SocialOfferView,
 };
 
 /// 观察仪各列表的上限。
@@ -172,9 +175,93 @@ fn goal_views(s: &Session) -> Vec<ResidentGoalView> {
             reason: g.reason.clone(),
             commitment: g.commitment.clone(),
             next_steps: g.next_steps.clone(),
+            plan_steps: g
+                .plan_steps
+                .iter()
+                .map(|step| PlanStepView {
+                    id: step.id.clone(),
+                    title: step.title.clone(),
+                    status: match step.status {
+                        PlanStepStatus::Pending => PlanStepStatusView::Pending,
+                        PlanStepStatus::Active => PlanStepStatusView::Active,
+                        PlanStepStatus::Done => PlanStepStatusView::Done,
+                        PlanStepStatus::Failed => PlanStepStatusView::Failed,
+                        PlanStepStatus::Skipped => PlanStepStatusView::Skipped,
+                    },
+                    depends_on: step.depends_on,
+                    locale: step.locale.clone(),
+                    verb: step.verb.clone(),
+                    action_id: step.action_id.clone(),
+                    minutes: step.minutes,
+                    fallback: step.fallback.clone(),
+                })
+                .collect(),
             updated_at: g.updated_at,
         })
         .collect()
+}
+
+fn environment_detail(world: &World, actor: &str, locale: &str) -> Option<EnvironmentDetailView> {
+    let view = world.environment_view(actor, locale);
+    if view == Default::default() {
+        return None;
+    }
+    Some(EnvironmentDetailView {
+        traps: view
+            .traps
+            .into_iter()
+            .map(|trap| EnvironmentTrapView {
+                id: trap.id,
+                locale: trap.locale,
+                kind: trap.kind,
+                owner_name: actor_name(world, &trap.owner),
+                owner: trap.owner,
+                expires_minutes: trap.expires_minutes,
+            })
+            .collect(),
+        fires: view
+            .fires
+            .into_iter()
+            .map(|fire| EnvironmentFireView {
+                locale: fire.locale,
+                owner_name: actor_name(world, &fire.owner),
+                owner: fire.owner,
+                intensity: fire.intensity,
+                expires_minutes: fire.expires_minutes,
+            })
+            .collect(),
+        barricades: view
+            .barricades
+            .into_iter()
+            .map(|barricade| EnvironmentBarricadeView {
+                locale: barricade.locale,
+                owner_name: actor_name(world, &barricade.owner),
+                owner: barricade.owner,
+                expires_minutes: barricade.expires_minutes,
+            })
+            .collect(),
+        broken_props: view
+            .broken_props
+            .into_iter()
+            .map(|id| EnvironmentBrokenPropView {
+                name: world
+                    .topo
+                    .prop(&id)
+                    .map_or_else(|| id.clone(), |prop| prop.name.clone()),
+                id,
+            })
+            .collect(),
+        marks: view
+            .marks
+            .into_iter()
+            .map(|mark| EnvironmentMarkView {
+                locale: mark.locale,
+                owner_name: actor_name(world, &mark.owner),
+                owner: mark.owner,
+                symbol: mark.symbol,
+            })
+            .collect(),
+    })
 }
 
 fn recent_results(a: &Actor) -> Vec<protocol::ActionResultView> {
@@ -307,6 +394,69 @@ impl ResidentRuntime {
             personality: Some(s.personality),
             self_model: Some(s.self_model.clone()),
             pending_goal_adjustment: s.pending_goal_adjustment.clone(),
+            mental_models: s
+                .mental_models
+                .values()
+                .map(|model| MentalModelView {
+                    target: model.target.clone(),
+                    name: actor_name(world, &model.target),
+                    goal_guess: model.goal_guess.clone(),
+                    goal_confidence: model.goal_confidence,
+                    knowledge_guess: model.knowledge_guess.clone(),
+                    trust: model.trust,
+                    hostility: model.hostility,
+                    deception_risk: model.deception_risk,
+                    evidence: model.evidence.clone(),
+                    updated_at: model.updated_at,
+                })
+                .collect(),
+            social_offers: world
+                .social_offers_for(actor)
+                .into_iter()
+                .map(|offer| SocialOfferView {
+                    id: offer.id,
+                    from: offer.from.clone(),
+                    from_name: actor_name(world, &offer.from),
+                    kind: offer.kind.as_str().into(),
+                    terms: offer.terms,
+                    expires_minutes: (offer.expires_at - world.minutes()).max(0.0),
+                })
+                .collect(),
+            alliances: world
+                .alliances_for(actor)
+                .into_iter()
+                .map(|alliance| AllianceView {
+                    id: alliance.id,
+                    members: alliance
+                        .members
+                        .iter()
+                        .map(|id| SocialMemberView {
+                            id: id.clone(),
+                            name: actor_name(world, id),
+                        })
+                        .collect(),
+                    terms: alliance.terms,
+                })
+                .collect(),
+            promises: world
+                .promises_for(actor)
+                .into_iter()
+                .map(|promise| PromiseView {
+                    id: promise.id,
+                    from: promise.from.clone(),
+                    from_name: actor_name(world, &promise.from),
+                    to: promise.to.clone(),
+                    to_name: actor_name(world, &promise.to),
+                    content: promise.content,
+                    due_clock: promise.due_clock,
+                    status: promise.status.as_str().into(),
+                })
+                .collect(),
+            environment: environment_detail(world, actor, &a.locus.locale),
+            perception: Some(PerceptionView {
+                light: world.light_level(actor).as_str().into(),
+                exposure: world.exposure_at(actor),
+            }),
             skills: if show_skills {
                 a.skills
                     .iter()
