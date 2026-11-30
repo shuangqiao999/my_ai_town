@@ -325,6 +325,147 @@ fn pending_lessons_deduplicate_and_clear_when_the_related_action_runs() {
     assert!(s.pending_lessons.is_empty());
 }
 
+fn structured_lesson(id: &str, text: &str) -> protocol::LessonView {
+    protocol::LessonView {
+        lesson_id: id.into(),
+        text: text.into(),
+        applicable_when: Vec::new(),
+        not_applicable_when: Vec::new(),
+        confidence: 0.5,
+        evidence_for: Vec::new(),
+        evidence_against: Vec::new(),
+        usage_stats: Default::default(),
+        status: protocol::LessonStatus::Candidate,
+        created_at: 1.0,
+        updated_at: 1.0,
+        parent_lesson_id: None,
+        generation: 0,
+        speculative: false,
+    }
+}
+
+#[test]
+fn lesson_effects_and_misapplication_update_structured_state() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先问再动");
+    s.lessons
+        .insert("l1".into(), structured_lesson("l1", "先问再动"));
+    assert!(s.record_lesson_effect("l1", protocol::LessonEffect::Harmful, "o1", 10.0));
+    let lesson = &s.lessons["l1"];
+    assert_eq!(lesson.usage_stats.harmful, 1);
+    assert_eq!(lesson.status, protocol::LessonStatus::Weakened);
+    assert!(lesson.confidence < 0.5);
+    assert_eq!(lesson.evidence_against.len(), 1);
+    assert!(s.mark_lesson_misapplied("l1", "o2", 11.0));
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Unstable);
+}
+
+#[test]
+fn consolidation_v2_applies_revisions_usage_and_new_lessons() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察再判断");
+    s.lessons
+        .insert("l1".into(), structured_lesson("l1", "陌生人不可信"));
+    s.pending_revisions.push(protocol::LessonRevisionView {
+        lesson_id: "l1".into(),
+        action: protocol::LessonRevisionAction::Refine,
+        new_applicable_when: vec![protocol::LessonConditionView {
+            kind: protocol::LessonConditionKind::Situation,
+            field: "alone".into(),
+            operator: protocol::ConditionOperator::Equal,
+            value: json!(true),
+            description: String::new(),
+        }],
+        new_not_applicable_when: Vec::new(),
+        new_text: Some("独自一人时先保持距离".into()),
+        split_into: Vec::new(),
+        merge_with: Vec::new(),
+        new_confidence: Some(0.8),
+        rationale: "多次经历".into(),
+        evidence: vec!["e1".into()],
+    });
+    s.pending_meta_lessons
+        .push(structured_lesson("m1", "先分清情境再套用经验"));
+    let record = s.apply_consolidation_v2(
+        "整理",
+        vec![structured_lesson("l2", "先确认再出发")],
+        vec![protocol::LessonRevisionView {
+            lesson_id: "l1".into(),
+            action: protocol::LessonRevisionAction::Refine,
+            new_applicable_when: vec![protocol::LessonConditionView {
+                kind: protocol::LessonConditionKind::Situation,
+                field: "alone".into(),
+                operator: protocol::ConditionOperator::Equal,
+                value: json!(true),
+                description: String::new(),
+            }],
+            new_not_applicable_when: Vec::new(),
+            new_text: Some("独自一人时先保持距离".into()),
+            split_into: Vec::new(),
+            merge_with: Vec::new(),
+            new_confidence: Some(0.8),
+            rationale: "多次经历".into(),
+            evidence: vec!["e1".into()],
+        }],
+        vec![structured_lesson("m1", "先分清情境再套用经验")],
+        vec![protocol::LessonUsageUpdateView {
+            lesson_id: "l1".into(),
+            helpful: 2,
+            neutral: 0,
+            harmful: 0,
+            new_status: None,
+        }],
+        20.0,
+    );
+    assert_eq!(s.lessons["l1"].text, "独自一人时先保持距离");
+    assert_eq!(s.lessons["l1"].confidence, 0.8);
+    assert_eq!(s.lessons["l1"].usage_stats.helpful, 2);
+    assert!(s.lessons.contains_key("l2"));
+    assert!(s.lessons.contains_key("m1"));
+    assert!(s.pending_revisions.is_empty());
+    assert!(s.pending_meta_lessons.is_empty());
+    assert_eq!(record.new_lessons.len(), 1);
+    assert_eq!(record.meta_lessons.len(), 1);
+}
+
+#[test]
+fn lifecycle_audit_transitions_and_resets_the_period_counter() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "经验也要更新");
+    s.lessons
+        .insert("l1".into(), structured_lesson("l1", "旧经验"));
+    let mut retired = structured_lesson("l2", "旧办法");
+    retired.status = protocol::LessonStatus::Retired;
+    s.lessons.insert("l2".into(), retired);
+    s.lifecycle_periods = 3;
+    assert!(s.lifecycle_due(3));
+    let record = s.apply_lesson_lifecycle(
+        "审计",
+        vec![
+            agent::growth::LessonTransition {
+                lesson_id: "l1".into(),
+                to_status: protocol::LessonStatus::Retired,
+                reason: "过时".into(),
+                evidence: vec!["e1".into()],
+            },
+            agent::growth::LessonTransition {
+                lesson_id: "l2".into(),
+                to_status: protocol::LessonStatus::Candidate,
+                reason: "值得再试".into(),
+                evidence: vec!["e2".into()],
+            },
+        ],
+        30.0,
+    );
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Retired);
+    assert_eq!(s.lessons["l2"].status, protocol::LessonStatus::Candidate);
+    assert_eq!(record.retired_lessons, vec!["l1".to_string()]);
+    assert_eq!(record.revived_lessons, vec!["l2".to_string()]);
+    assert_eq!(s.lifecycle_periods, 0);
+    assert_eq!(s.last_lifecycle_run_at, Some(30.0));
+    assert!(!s.lifecycle_due(3));
+}
+
 #[test]
 fn last_seen_is_updated_only_when_the_person_is_currently_visible() {
     use agent::session::Session;

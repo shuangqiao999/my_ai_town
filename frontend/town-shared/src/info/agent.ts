@@ -26,6 +26,9 @@ type Memory = ResidentDetailView['memories'][number]
 type Outcome = NonNullable<ResidentDetailView['outcome_records']>[number]
 type Consolidation = NonNullable<ResidentDetailView['consolidation_records']>[number]
 type Calibration = NonNullable<ResidentDetailView['calibration_records']>[number]
+type Lesson = NonNullable<ResidentDetailView['lessons']>[number]
+type MetaLearning = NonNullable<ResidentDetailView['meta_learning_records']>[number]
+type Lifecycle = NonNullable<ResidentDetailView['lifecycle_records']>[number]
 
 const resultStatusLabels = {
   succeeded: '完成',
@@ -47,6 +50,53 @@ const progressLabels = {
   stalled: '原地踏步',
   regressed: '倒退了',
   unknown: '未知',
+}
+const lessonStatusLabels: Record<string, string> = {
+  candidate: '待验证',
+  supported: '有支持',
+  weakened: '被削弱',
+  rejected: '被否定',
+  retired: '已退休',
+  unstable: '不稳定',
+}
+const effectLabels: Record<string, string> = {
+  helpful: '有用',
+  neutral: '一般',
+  harmful: '有害',
+  unknown: '未知',
+}
+const attributionLabels: Record<string, string> = {
+  none: '没有明确原因',
+  action_choice: '动作选择',
+  lesson_misapplication: '教训误用',
+  information_gap: '信息不足',
+  environment_change: '环境变化',
+  execution_error: '执行错误',
+}
+const misapplicationLabels: Record<string, string> = {
+  condition_too_broad: '条件太宽',
+  condition_missed: '漏看条件',
+  context_misread: '看错情境',
+  lesson_outdated: '经验过时',
+  lesson_overgeneralized: '过度泛化',
+}
+const applicabilityLabels: Record<string, string> = {
+  applicable: '适用',
+  not_applicable: '不适用',
+  uncertain: '不确定',
+}
+const usageLabels: Record<string, string> = {
+  direct_guidance: '直接指导',
+  constraint: '约束',
+  risk_warning: '风险提醒',
+}
+const revisionLabels: Record<string, string> = {
+  refine: '细化',
+  split: '拆分',
+  merge: '合并',
+  weaken: '削弱',
+  retire: '退休',
+  no_change: '暂不改',
 }
 const planStepStatusLabels = {
   pending: '待做',
@@ -101,6 +151,30 @@ function outcomeRow(o: Outcome): HTMLElement {
   for (const effect of o.unexpected_effects)
     row.append(text('p', `意外：${playerText(effect)}`, 'dim'))
   if (o.lesson) row.append(text('p', `学到了：${playerText(o.lesson)}`, 'dim'))
+  if (o.failure_attribution && o.failure_attribution.kind !== 'none')
+    row.append(
+      text(
+        'p',
+        `归因：${attributionLabels[o.failure_attribution.kind] ?? o.failure_attribution.kind}${o.failure_attribution.explanation ? ` · ${playerText(o.failure_attribution.explanation)}` : ''}`,
+        'dim'
+      )
+    )
+  for (const effect of o.lesson_effectiveness ?? [])
+    row.append(
+      text(
+        'p',
+        `教训 ${effect.lesson_id}：${effectLabels[effect.effect] ?? effect.effect}${effect.reason ? ` · ${playerText(effect.reason)}` : ''}`,
+        'dim'
+      )
+    )
+  if (o.misapplication_signal?.is_misapplication)
+    row.append(
+      text(
+        'p',
+        `误用 ${o.misapplication_signal.misapplied_lesson_id ?? ''}${o.misapplication_signal.why_misapplied ? ` · ${misapplicationLabels[o.misapplication_signal.why_misapplied] ?? o.misapplication_signal.why_misapplied}` : ''}${o.misapplication_signal.detail ? ` · ${playerText(o.misapplication_signal.detail)}` : ''}`,
+        'dim'
+      )
+    )
   if (Number.isFinite(o.confidence_delta) && o.confidence_delta !== 0)
     row.append(
       text('p', `信心变化：${o.confidence_delta > 0 ? '+' : ''}${Math.round(o.confidence_delta * 100)}%`, 'dim')
@@ -152,6 +226,53 @@ function calibrationRow(c: Calibration): HTMLElement {
   return row
 }
 
+function lessonRow(lesson: Lesson): HTMLElement {
+  const row = text('article', '', 'agent-lesson')
+  const conditions = lesson.applicable_when.map((condition) => condition.description || condition.field)
+  const counter = lesson.not_applicable_when.map(
+    (condition) => condition.description || condition.field
+  )
+  row.append(
+    text('strong', `${playerText(lesson.text)} · ${lessonStatusLabels[lesson.status] ?? lesson.status}`),
+    text(
+      'p',
+      `把握 ${Math.round(lesson.confidence * 100)}% · 引用 ${lesson.usage_stats.referenced} · 有用 ${lesson.usage_stats.helpful} · 不利 ${lesson.usage_stats.harmful}`,
+      'dim'
+    )
+  )
+  if (conditions.length) row.append(text('p', `适用于：${conditions.map(playerText).join('、')}`, 'dim'))
+  if (counter.length) row.append(text('p', `不适用于：${counter.map(playerText).join('、')}`, 'dim'))
+  if (lesson.speculative) row.append(text('p', '还只是推测', 'dim'))
+  return row
+}
+
+function metaLearningRow(record: MetaLearning): HTMLElement {
+  const row = text('article', '', 'agent-meta-learning')
+  row.append(
+    text('strong', `${record.clock} · ${revisionLabels[record.revision.action] ?? record.revision.action}`),
+    text('p', `「${playerText(record.diagnosis)}」`, 'dim'),
+    text('p', playerText(record.detail), 'dim')
+  )
+  if (record.revision.rationale) row.append(text('p', `理由：${playerText(record.revision.rationale)}`, 'dim'))
+  if (record.perception_note) row.append(text('p', `观察：${playerText(record.perception_note)}`, 'dim'))
+  if (record.meta_unstable) row.append(text('p', '这次判断还不稳定', 'dim'))
+  return row
+}
+
+function lifecycleRow(record: Lifecycle): HTMLElement {
+  const row = text('article', '', 'agent-lifecycle')
+  row.append(text('strong', record.clock), text('p', `「${playerText(record.period_summary)}」`, 'dim'))
+  for (const transition of record.transitions)
+    row.append(
+      text(
+        'p',
+        `${transition.lesson_id}：${lessonStatusLabels[transition.from_status] ?? transition.from_status} → ${lessonStatusLabels[transition.to_status] ?? transition.to_status}${transition.reason ? ` · ${playerText(transition.reason)}` : ''}`,
+        'dim'
+      )
+    )
+  return row
+}
+
 function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   const rows = [
     text('h4', `刚才的自问 · ${r.clock}`),
@@ -189,6 +310,18 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
     rows.push(text('p', `依据：${r.evidence_used.map(playerText).join('；')}`, 'dim'))
   if (r.personality_influence)
     rows.push(text('p', `人格影响：${playerText(r.personality_influence)}`, 'dim'))
+  for (const lesson of r.referenced_lessons ?? [])
+    rows.push(text('p', `用到教训：${playerText(lesson.text)}`, 'dim'))
+  for (const applicability of r.lesson_applicability ?? [])
+    rows.push(
+      text(
+        'p',
+        `适用性 ${applicability.lesson_id}：${applicabilityLabels[applicability.verdict] ?? applicability.verdict} · ${Math.round(applicability.confidence * 100)}%${applicability.reason ? ` · ${playerText(applicability.reason)}` : ''}`,
+        'dim'
+      )
+    )
+  for (const plan of r.lesson_usage_plan ?? [])
+    rows.push(text('p', `使用 ${plan.lesson_id}：${usageLabels[plan.usage] ?? plan.usage}${plan.how ? ` · ${playerText(plan.how)}` : ''}`, 'dim'))
   if (r.should_register_goal)
     rows.push(
       text(
@@ -743,6 +876,12 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     if (view.owned_props || view.wallet)
       fragment.append(assetSection(view.owned_props ?? [], openSections))
     fragment.append(
+      ...section('结构化教训', view.lessons ?? [], '还没有结构化教训', lessonRow),
+      ...section('待审核修正', view.pending_revisions ?? [], '没有待审核的教训修正', (revision) =>
+        text('p', `${revision.lesson_id} · ${revisionLabels[revision.action] ?? revision.action} · ${playerText(revision.rationale)}`, 'dim')
+      ),
+      ...section('二阶学习', view.meta_learning_records ?? [], '还没有二阶学习记录', metaLearningRow),
+      ...section('教训生命周期', view.lifecycle_records ?? [], '还没有生命周期审计', lifecycleRow),
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),
       ...section('最近校准', view.calibration_records ?? [], '还没有人格校准', calibrationRow),
