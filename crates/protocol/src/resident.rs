@@ -215,11 +215,29 @@ pub struct GoalMark {
 /// 角色卡「目标与记忆」里的细节。一位村民的这一份有好几 KB，只发给说了在看他的连接
 /// （ClientMsg::WatchResident → ServerMsg::ResidentDetail），说的时候一份，之后变了才发。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CharacterStateView {
+    pub kind: String,
+    pub label: String,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_minutes: Option<f64>,
+    pub magnitude: f64,
+    pub visibility: String,
+    pub blocks_action: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResidentDetailView {
     pub goals: Vec<ResidentGoalView>,
     pub results: Vec<ActionResultView>,
     pub interactions: Vec<ResidentInteractionView>,
     pub memories: Vec<ResidentMemoryView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<CharacterStateView>,
     /// 最近一次行动前自省；只给角色卡看，不进公共事件流。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflection: Option<ActionReflectionView>,
@@ -564,6 +582,10 @@ pub struct ActionReflectionView {
     pub internal_thought: String,
     pub self_question: String,
     pub predicted_outcome: String,
+    #[serde(default)]
+    pub motive: String,
+    #[serde(default)]
+    pub target_justification: String,
     pub goal_alignment: ReflectionGoalAlignment,
     pub risk: ReflectionRisk,
     pub risk_note: String,

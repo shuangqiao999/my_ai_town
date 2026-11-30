@@ -76,6 +76,20 @@ const promiseStatusLabels: Record<string, string> = {
   broken: '已违背',
   expired: '已过期',
 }
+const motiveLabels: Record<string, string> = {
+  survival: '生存',
+  resource: '资源',
+  goal: '目标',
+  relationship: '关系',
+  revenge: '报复',
+  none: '没有明确动机',
+}
+const justificationLabels: Record<string, string> = {
+  high: '理由充分',
+  medium: '理由一般',
+  low: '理由较弱',
+  none: '没有对象',
+}
 
 function outcomeRow(o: Outcome): HTMLElement {
   const row = text('article', '', 'agent-outcome')
@@ -86,16 +100,40 @@ function outcomeRow(o: Outcome): HTMLElement {
   )
   for (const effect of o.unexpected_effects)
     row.append(text('p', `意外：${playerText(effect)}`, 'dim'))
-  if (o.lesson) row.append(text('p', `学到：${playerText(o.lesson)}`, 'dim'))
+  if (o.lesson) row.append(text('p', `学到了：${playerText(o.lesson)}`, 'dim'))
+  if (Number.isFinite(o.confidence_delta) && o.confidence_delta !== 0)
+    row.append(
+      text('p', `信心变化：${o.confidence_delta > 0 ? '+' : ''}${Math.round(o.confidence_delta * 100)}%`, 'dim')
+    )
   return row
 }
 
 function consolidationRow(c: Consolidation): HTMLElement {
   const row = text('article', '', 'agent-consolidation')
   row.append(text('strong', c.clock), text('p', `「${playerText(c.period_summary)}」`))
-  for (const lesson of c.lessons) row.append(text('p', `经验：${playerText(lesson.text)}`, 'dim'))
+  for (const lesson of c.lessons) {
+    const bits = [`经验：${playerText(lesson.text)}`]
+    if (lesson.evidence) bits.push(`依据：${playerText(lesson.evidence)}`)
+    if (Number.isFinite(lesson.confidence)) bits.push(`把握 ${Math.round(lesson.confidence * 100)}%`)
+    if (lesson.tags.length) bits.push(lesson.tags.join('、'))
+    row.append(text('p', bits.join(' · '), 'dim'))
+  }
   for (const rel of c.relationship_updates)
     row.append(text('p', `${playerText(rel.target)}：${playerText(rel.judgment)}`, 'dim'))
+  if (c.self_model.identity_note)
+    row.append(text('p', `当次自我认识：${playerText(c.self_model.identity_note)}`, 'dim'))
+  if (c.self_model.strengths.length)
+    row.append(text('p', `擅长：${c.self_model.strengths.map(playerText).join('、')}`, 'dim'))
+  if (c.self_model.weaknesses.length)
+    row.append(text('p', `弱点：${c.self_model.weaknesses.map(playerText).join('、')}`, 'dim'))
+  if (c.goal_adjustment)
+    row.append(
+      text(
+        'p',
+        `目标调整：${playerText(c.goal_adjustment.reason) || '需要调整'}${c.goal_adjustment.suggested_long_term_goals.length ? ` · ${c.goal_adjustment.suggested_long_term_goals.map(playerText).join('、')}` : ''}`,
+        'dim'
+      )
+    )
   return row
 }
 
@@ -118,6 +156,12 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
       'dim'
     ),
   ]
+  if (r.motive && r.motive !== 'none')
+    rows.push(text('p', `动机：${motiveLabels[r.motive] ?? r.motive}`, 'dim'))
+  if (r.target_justification && r.target_justification !== 'none')
+    rows.push(
+      text('p', `目标合理性：${justificationLabels[r.target_justification] ?? r.target_justification}`, 'dim')
+    )
   if (r.risk_note) rows.push(text('p', playerText(r.risk_note), 'dim'))
   if (r.alternative_considered && r.alternative_considered !== '无')
     rows.push(text('p', `考虑过：${playerText(r.alternative_considered)}`, 'dim'))
@@ -129,6 +173,10 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   if (r.second_best) rows.push(text('p', `第二方案：${playerText(r.second_best)}`, 'dim'))
   rows.push(text('p', `决定：${playerText(r.reason)}`, 'dim'))
   if (r.memory_note) rows.push(text('p', `记下的：${playerText(r.memory_note)}`, 'dim'))
+  if (r.evidence_used?.length)
+    rows.push(text('p', `依据：${r.evidence_used.map(playerText).join('；')}`, 'dim'))
+  if (r.personality_influence)
+    rows.push(text('p', `人格影响：${playerText(r.personality_influence)}`, 'dim'))
   return rows
 }
 
@@ -380,8 +428,43 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         )
       )
     }
-    if (view.self_model?.identity_note)
-      fragment.append(text('h4', '自我认识'), text('p', playerText(view.self_model.identity_note)))
+    if (view.self_model) {
+      const model = view.self_model
+      if (model.identity_note)
+        fragment.append(text('h4', '自我认识'), text('p', playerText(model.identity_note)))
+      if (model.strengths.length)
+        fragment.append(text('p', `擅长：${model.strengths.map(playerText).join('、')}`, 'dim'))
+      if (model.weaknesses.length)
+        fragment.append(text('p', `弱点：${model.weaknesses.map(playerText).join('、')}`, 'dim'))
+    }
+    if (view.pending_goal_adjustment) {
+      const adjustment = view.pending_goal_adjustment
+      fragment.append(
+        text('h4', '待调整的目标'),
+        text('p', playerText(adjustment.reason) || '整理后认为需要调整长期目标', 'dim')
+      )
+      if (adjustment.suggested_long_term_goals.length)
+        fragment.append(
+          text(
+            'p',
+            `建议：${adjustment.suggested_long_term_goals.map(playerText).join('、')}`,
+            'dim'
+          )
+        )
+    }
+    if (view.states?.length)
+      fragment.append(
+        text('h4', '当前状态'),
+        ...view.states.map((state) => {
+          const bits = [state.label, state.source]
+          if (state.target_name) bits.push(`对 ${state.target_name}`)
+          if (state.remaining_minutes !== undefined)
+            bits.push(`剩余 ${Math.round(state.remaining_minutes)} 分钟`)
+          if (state.blocks_action) bits.push('无法行动')
+          bits.push(`可见性 ${state.visibility}`)
+          return text('p', bits.join(' · '), state.blocks_action ? 'agent-warn' : 'dim')
+        })
+      )
     if (view.perception)
       fragment.append(
         text('h4', '此刻视线'),
@@ -404,6 +487,8 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           ]
           if (model.knowledge_guess.length)
             bits.push(`可能知道：${model.knowledge_guess.map(playerText).join('、')}`)
+          if (model.evidence.length)
+            bits.push(`依据：${model.evidence.map(playerText).join('；')}`)
           return text('p', bits.join(' · '), 'dim')
         })
       )

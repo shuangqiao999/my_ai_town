@@ -95,10 +95,10 @@ pub use props::{
 pub use recording::ReelView;
 pub use resident::{
     ActionReflectionView, ActionResultView, AgentLimitRanges, AgentLimits, AgentState, AgentUsage,
-    AgentWaitView, AllianceView, BankAccountView, CalibrationRecordView, ConflictView,
-    ConsolidatedLessonView, ConsolidationRecordView, CultureNormView, CultureStoryView,
-    CultureView, EmotionDeltaView, EmotionView, EmploymentContractView, EmploymentStatus,
-    EnvironmentBarricadeView, EnvironmentBrokenPropView, EnvironmentDetailView,
+    AgentWaitView, AllianceView, BankAccountView, CalibrationRecordView, CharacterStateView,
+    ConflictView, ConsolidatedLessonView, ConsolidationRecordView, CultureNormView,
+    CultureStoryView, CultureView, EmotionDeltaView, EmotionView, EmploymentContractView,
+    EmploymentStatus, EnvironmentBarricadeView, EnvironmentBrokenPropView, EnvironmentDetailView,
     EnvironmentFireView, EnvironmentMarkView, EnvironmentTrapView, EvidenceSource, GoalMark,
     GoalProgress, GoalStatus, HoldCause, LeaseContractView, LifeStage, LifeView, LimitRange,
     LoanContractStatus, LoanContractView, MemoryKind, MemoryStatus, MentalModelView,

@@ -10,11 +10,11 @@ use crate::{
 };
 use kernel::{world::Actor, World};
 use protocol::{
-    AgentState, AgentWaitView, AllianceView, EnvironmentBarricadeView, EnvironmentBrokenPropView,
-    EnvironmentDetailView, EnvironmentFireView, EnvironmentMarkView, EnvironmentTrapView, FactKind,
-    GoalMark, MentalModelView, PerceptionView, PlanStepStatusView, PlanStepView, PromiseView,
-    ResidentAgentView, ResidentDetailView, ResidentGoalView, ResidentMemoryView, ResidentUsage,
-    SocialMemberView, SocialOfferView,
+    AgentState, AgentWaitView, AllianceView, CharacterStateView, EnvironmentBarricadeView,
+    EnvironmentBrokenPropView, EnvironmentDetailView, EnvironmentFireView, EnvironmentMarkView,
+    EnvironmentTrapView, FactKind, GoalMark, MentalModelView, PerceptionView, PlanStepStatusView,
+    PlanStepView, PromiseView, ResidentAgentView, ResidentDetailView, ResidentGoalView,
+    ResidentMemoryView, ResidentUsage, SocialMemberView, SocialOfferView,
 };
 
 /// 观察仪各列表的上限。
@@ -387,6 +387,21 @@ impl ResidentRuntime {
                 .map(|i| interaction::summary(world, i))
                 .collect(),
             memories: memories.get(s, a),
+            states: a
+                .states
+                .iter()
+                .map(|state| CharacterStateView {
+                    kind: state.kind.as_str().into(),
+                    label: state.kind.label().into(),
+                    source: state.source.clone(),
+                    target: state.target.clone(),
+                    target_name: state.target.as_deref().map(|id| actor_name(world, id)),
+                    remaining_minutes: state.remaining_minutes(world.minutes()),
+                    magnitude: state.magnitude,
+                    visibility: state.kind.visibility().as_str().into(),
+                    blocks_action: state.kind.blocks_action(),
+                })
+                .collect(),
             reflection: s.last_action_reflection.clone(),
             outcome_records: s.outcome_records.clone(),
             consolidation_records: s.consolidation_records.clone(),

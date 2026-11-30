@@ -134,6 +134,8 @@ impl ActionReflectionReply {
             internal_thought: cut(&self.internal_thought, THOUGHT_CHARS),
             self_question: cut(&self.reflection.self_question, QUESTION_CHARS),
             predicted_outcome: cut(&self.reflection.predicted_outcome, OUTCOME_CHARS),
+            motive: self.reflection.motive.clone(),
+            target_justification: self.reflection.target_justification.clone(),
             goal_alignment: self.reflection.goal_alignment,
             risk: self.reflection.risk,
             risk_note: cut(&self.reflection.risk_note, RISK_NOTE_CHARS),

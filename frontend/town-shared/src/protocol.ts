@@ -353,6 +353,18 @@ export interface PerceptionView {
 
 /** 角色卡「目标与记忆」里的细节。不随名册发：页面用 watch_resident 说了在看谁，世界才把那一位的
  *  发来（resident_detail），之后变了再发 */
+export interface CharacterStateView {
+  kind: string
+  label: string
+  source: string
+  target?: string
+  target_name?: string
+  remaining_minutes?: number
+  magnitude: number
+  visibility: string
+  blocks_action: boolean
+}
+
 export interface ResidentDetailView {
   goals: {
     id: string
@@ -385,6 +397,7 @@ export interface ResidentDetailView {
     tags: string[]
     importance: number
   }[]
+  states?: CharacterStateView[]
   /** 最近一次行动前自省；只在角色卡显示，不进公共事件流 */
   reflection?: ActionReflectionView
   outcome_records?: OutcomeRecordView[]
@@ -634,6 +647,10 @@ export interface ActionReflectionView {
   internal_thought: string
   self_question: string
   predicted_outcome: string
+  motive?: string
+  target_justification?: string
+  evidence_used?: string[]
+  personality_influence?: string
   goal_alignment: ReflectionGoalAlignment
   risk: ReflectionRisk
   risk_note: string
