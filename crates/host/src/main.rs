@@ -138,8 +138,13 @@ fn load_features(path: &str) -> protocol::FeatureFlags {
 }
 
 fn load_growth_rules(path: &str) -> Result<agent::growth::GrowthRules, HostError> {
-    let source = std::fs::read_to_string(path)
-        .map_err(|e| HostError::Config(format!("读取成长配置失败：{e}")))?;
+    let source = match std::fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(agent::growth::GrowthRules::default())
+        }
+        Err(error) => return Err(HostError::Config(format!("读取成长配置失败：{error}"))),
+    };
     let rules: agent::growth::GrowthRules = serde_json::from_str(&source)
         .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
     rules

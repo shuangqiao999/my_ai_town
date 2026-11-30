@@ -362,6 +362,7 @@ impl ResidentRuntime {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve_action_reflection(
         &self,
         world: &World,

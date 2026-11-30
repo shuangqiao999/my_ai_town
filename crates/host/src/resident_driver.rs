@@ -73,6 +73,7 @@ impl ResidentDriver {
         )
     }
     /// 存档里的会话在这里恢复成运行器，整个启动流程只恢复这一次。
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         world: &mut World,
         population: &Population,
