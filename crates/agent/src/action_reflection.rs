@@ -33,6 +33,10 @@ pub(crate) struct ActionReflectionReply {
 pub(crate) struct ReflectionPart {
     pub self_question: String,
     pub predicted_outcome: String,
+    #[serde(default)]
+    pub motive: String,
+    #[serde(default)]
+    pub target_justification: String,
     pub goal_alignment: ReflectionGoalAlignment,
     pub risk: ReflectionRisk,
     pub risk_note: String,
@@ -80,7 +84,23 @@ impl ActionReflectionReply {
         }
         if !self.decision.confidence.is_finite() || !(0.0..=1.0).contains(&self.decision.confidence)
         {
-            return Err("confidence 须在 0–1".into());
+            return Err("confidence 须在 0 到 1".into());
+        }
+        if !self.reflection.motive.is_empty()
+            && !matches!(
+                self.reflection.motive.as_str(),
+                "survival" | "resource" | "goal" | "relationship" | "revenge" | "none"
+            )
+        {
+            return Err("motive 取值无效".into());
+        }
+        if !self.reflection.target_justification.is_empty()
+            && !matches!(
+                self.reflection.target_justification.as_str(),
+                "high" | "medium" | "low" | "none"
+            )
+        {
+            return Err("target_justification 取值无效".into());
         }
         if self
             .decision
@@ -139,6 +159,8 @@ pub(crate) fn result_schema() -> Value {
                 "properties": {
                     "self_question": {"type": "string", "maxLength": QUESTION_CHARS},
                     "predicted_outcome": {"type": "string", "maxLength": OUTCOME_CHARS},
+                    "motive": {"type": "string", "enum": ["survival", "resource", "goal", "relationship", "revenge", "none"]},
+                    "target_justification": {"type": "string", "enum": ["high", "medium", "low", "none"]},
                     "goal_alignment": {"type": "string", "enum": ["high", "medium", "low"]},
                     "risk": {"type": "string", "enum": ["none", "low", "medium", "high"]},
                     "risk_note": {"type": "string", "maxLength": RISK_NOTE_CHARS},

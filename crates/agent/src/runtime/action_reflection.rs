@@ -121,10 +121,26 @@ impl ResidentRuntime {
             call["name"] == "mode_action"
                 || call["name"] == "offer_invitation"
                 || call["name"] == "reply_invitation"
+                || (call["name"] == "run_actions"
+                    && call["arguments"]["actions"]
+                        .as_array()
+                        .is_some_and(|actions| {
+                            actions.iter().any(|action| {
+                                matches!(
+                                    action["action_id"].as_str(),
+                                    Some("snatch" | "strike" | "threaten" | "betray")
+                                )
+                            })
+                        }))
         }) {
             "high"
         } else {
             "medium"
+        };
+        let available_actions = if world.features().actions_core {
+            crate::action_pool::available_actions(&observation)
+        } else {
+            Vec::new()
         };
         let body = if chat {
             let chat_view = world
@@ -152,6 +168,7 @@ impl ResidentRuntime {
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
                 "precheck": precheck,
+                "available_actions": available_actions.clone(),
                 "draft": {
                     "thought": reply.thought,
                     "calls": draft_calls,
@@ -174,6 +191,7 @@ impl ResidentRuntime {
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
                 "precheck": precheck,
+                "available_actions": available_actions,
                 "draft": {
                     "thought": reply.thought,
                     "calls": draft_calls,

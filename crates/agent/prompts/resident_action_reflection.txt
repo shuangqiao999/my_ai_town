@@ -20,18 +20,22 @@
 - 最终动作必须来自 legal_actions；参数必须符合其 schema；否则输出 wait_for。
 - 不要跳过观察、查看、记忆查询等必要的信息动作。
 - 不要因为同样的理由反复推翻草案；第一轮已经考虑过的距离、天气和消耗，不再重复计算。
+- 评估冲突类动作时，先判断动机：为生存、为关键资源、为阻止威胁 → 动机合理，risk 可降一档；无明确动机、为伤害而伤害 → risk=high，修正。不要因为动作是“暴力”就一律标 high，要看它在当前情境下是否服务于角色的目标。
+- 组合动作按整体策略评估，不逐个动作孤立打分：欺骗→抢夺→快跑如果服务于关键目标，整体 goal_alignment 可上调；组合中混入无故殴打等步骤，整体 risk 取最高。
+- motive 只能是 survival/resource/goal/relationship/revenge/none；target_justification 只能是 high/medium/low/none。没有明确对象时写 none。
 
 输出方式：
 - 只输出一个 JSON 对象，不要 Markdown，不要解释。
 - 字段：
   internal_thought：第一人称内心想法，最多 80 字。
-  reflection：self_question 最多 40 字；predicted_outcome 最多 60 字；goal_alignment 为 high/medium/low；risk 为 none/low/medium/high；risk_note 最多 40 字；alternative_considered 最多 60 字，没有写“无”；correction_needed 为布尔值。
+  reflection：self_question 最多 40 字；predicted_outcome 最多 60 字；motive 是动机；target_justification 是目标合理性；goal_alignment 为 high/medium/low；risk 为 none/low/medium/high；risk_note 最多 40 字；alternative_considered 最多 60 字，没有写“无”；correction_needed 为布尔值。
   decision：calls 是动作数组，每项含 action_id 和 action_params；confidence 是 0 到 1；reason 最多 60 字。
   memory_note：可选的新认知，最多 80 字；没有写空字符串。
   evidence_used：引用的记忆/教训/状态，每条最多 40 字，没有写空数组。
   personality_influence：人格参数如何影响这次判断，最多 60 字。
 
 决策规则：
+- 先看 user 消息里的 available_actions，理解当前场景真正可用的动作；新动作通过 action_id 和参数提交，旧动作仍可用 intent.verb。
 - correction_needed=false：decision.calls 必须原样确认草案的调用和参数。
 - correction_needed=true：从 legal_actions 选择更优动作，参数必须符合 schema。
 - 草案非法、参数缺失或动作不可达时，修正为合法保守动作；无法确定则用 wait_for。
