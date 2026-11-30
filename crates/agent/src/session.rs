@@ -368,7 +368,7 @@ pub struct Session {
     /// 最近一次行动前自省；只给角色卡和下一次自省看，不进公共事件流。
     #[serde(default)]
     pub last_action_reflection: Option<protocol::ActionReflectionView>,
-    /// 当前模型能否做行动前自省；内置模型按训练题面关闭。
+    /// 当前模型能否做行动前自省；所有实际模型都走同一条成长链。
     #[serde(default = "action_reflection_default")]
     pub action_reflection: bool,
     /// 成长回路的人格倾向；由 Calibration 微调。
@@ -386,6 +386,9 @@ pub struct Session {
     pub calibration_records: Vec<protocol::CalibrationRecordView>,
     #[serde(default)]
     pub pending_goal_adjustment: Option<protocol::PendingGoalAdjustmentView>,
+    /// 整理确认后待写回世界的关系判断；下一次 poll 由运行器落到关系数值。
+    #[serde(default)]
+    pub pending_relationship_updates: Vec<protocol::RelationshipUpdateView>,
     /// 事后评估留下的候选长期记忆，供下一次整理提炼消费。
     #[serde(default)]
     pub memory_candidates: Vec<MemoryCandidate>,
@@ -435,6 +438,7 @@ impl Session {
             consolidation_records: Vec::new(),
             calibration_records: Vec::new(),
             pending_goal_adjustment: None,
+            pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
             needs_calibration: false,
             wake: Default::default(),
@@ -497,6 +501,7 @@ impl Session {
             consolidation_records: self.consolidation_records.clone(),
             calibration_records: self.calibration_records.clone(),
             pending_goal_adjustment: self.pending_goal_adjustment.clone(),
+            pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
             needs_calibration: self.needs_calibration,
             wake: self.wake.clone(),

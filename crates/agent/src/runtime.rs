@@ -364,7 +364,16 @@ impl ResidentRuntime {
                 .state
                 .sessions
                 .remove(&actor)
-                .expect("会话列表来自同一张表");
+                .expect("会话列表和键来自同一张表");
+            for update in std::mem::take(&mut session.pending_relationship_updates) {
+                world.adjust_relationship(
+                    &actor,
+                    &update.target,
+                    update.trust_delta * 0.5,
+                    update.trust_delta,
+                    0.0,
+                );
+            }
             session.memory.ingest(world, &actor);
             if world.actor(&actor).is_none_or(|a| a.possession.is_none()) {
                 self.resolve_pending(world, &mut session);

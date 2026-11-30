@@ -116,6 +116,12 @@ fn a_world_action_gets_one_confirmation_round_and_then_executes() {
         .as_ref()
         .expect("角色卡应留下这次自省");
     assert!(reflection.self_question.contains("最要紧"));
+    assert!(r
+        .session("r1")
+        .unwrap()
+        .memory_candidates
+        .iter()
+        .any(|candidate| candidate.text.contains("先确认再行动")));
 }
 
 #[test]

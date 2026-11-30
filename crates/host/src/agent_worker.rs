@@ -4,7 +4,7 @@ use crate::llm::{post_completion, LlmTarget};
 use crate::tasks::TaskPool;
 use agent::{
     completion::{self, ModelError},
-    conversation::{ModelReply, Role},
+    conversation::{ModelReply, Role, ToolCall},
     runtime::{AgentRequest, RuntimeState},
 };
 use serde::{Deserialize, Serialize};
@@ -84,9 +84,8 @@ pub fn complete(target: &LlmTarget, request: &AgentRequest) -> Result<ModelReply
     let local_qwen =
         target.provider == "ollama" && target.model.to_ascii_lowercase().starts_with("qwen3.5");
     if request.stamp.kind == protocol::RequestKind::ActionReflection {
-        // 内置模型按生活题面训练，自省题面是分布外；能力开关本应挡住，这里再兜底。
         if target.provider == crate::builtin::PROVIDER {
-            return Err(ModelError::NotSent("内置模型不接受行动前自省".into()));
+            return Ok(local_reflection_reply(request));
         }
         if local_qwen {
             let body = completion::local_action_reflection_request_body(request, &target.model);
@@ -103,7 +102,7 @@ pub fn complete(target: &LlmTarget, request: &AgentRequest) -> Result<ModelReply
         protocol::RequestKind::PostActionReview | protocol::RequestKind::Calibration
     ) {
         if target.provider == crate::builtin::PROVIDER {
-            return Err(ModelError::NotSent("内置模型不接受成长回路".into()));
+            return Ok(local_growth_reply(request));
         }
         let tool = match request.stamp.kind {
             protocol::RequestKind::PostActionReview => "submit_post_review",
@@ -145,6 +144,109 @@ pub fn complete(target: &LlmTarget, request: &AgentRequest) -> Result<ModelReply
         completion::parse_local_tool_reply(&response, request)
     } else {
         completion::parse_tool_reply(&response)
+    }
+}
+
+/// 内置模型不做远程自省/成长题面，但仍在本地完成结构化确认和记录，保证所有模型都能走同一条链。
+fn local_reflection_reply(request: &AgentRequest) -> ModelReply {
+    let body = request
+        .messages
+        .iter()
+        .rev()
+        .filter_map(|m| serde_json::from_str::<Value>(&m.content).ok())
+        .find(|v| v.get("draft").is_some())
+        .unwrap_or_default();
+    let calls: Vec<Value> = body["draft"]["calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|call| {
+            Some(json!({
+                "action_id": call["name"].as_str()?,
+                "action_params": call["arguments"].clone()
+            }))
+        })
+        .collect();
+    ModelReply {
+        thought: String::new(),
+        calls: vec![ToolCall {
+            id: format!("local_reflection_{}", request.stamp.id),
+            name: "submit_action_reflection".into(),
+            arguments: json!({
+                "internal_thought": body["draft"]["thought"].as_str().unwrap_or("先确认当前计划。"),
+                "reflection": {
+                    "self_question": "这一步是否符合当前目标？",
+                    "predicted_outcome": "按当前计划继续推进。",
+                    "motive": "goal",
+                    "target_justification": "medium",
+                    "goal_alignment": "medium",
+                    "risk": "medium",
+                    "risk_note": "本地模型只确认结构化草案。",
+                    "alternative_considered": "无",
+                    "correction_needed": false
+                },
+                "decision": {
+                    "calls": calls,
+                    "confidence": 0.8,
+                    "reason": "本地确认当前计划。"
+                },
+                "memory_note": "",
+                "evidence_used": [],
+                "personality_influence": "保持当前设定。"
+            }),
+        }],
+        usage: None,
+    }
+}
+
+fn local_growth_reply(request: &AgentRequest) -> ModelReply {
+    let body = request
+        .messages
+        .iter()
+        .rev()
+        .filter_map(|m| serde_json::from_str::<Value>(&m.content).ok())
+        .find(|v| v.get("execution_result").is_some() || v.get("outcome_records").is_some())
+        .unwrap_or_default();
+    let (name, arguments) = if request.stamp.kind == protocol::RequestKind::Calibration {
+        (
+            "submit_calibration",
+            json!({
+                "calibration_record": {
+                    "summary": "保持当前人格。",
+                    "adjustments": [],
+                    "personality_note": ""
+                }
+            }),
+        )
+    } else {
+        (
+            "submit_post_review",
+            json!({
+                "outcome_record": {
+                    "summary": body["execution_result"].to_string(),
+                    "prediction_accuracy": "unknown",
+                    "goal_progress": "unknown",
+                    "goal_note": "",
+                    "unexpected_effects": [],
+                    "lesson": "",
+                    "confidence_delta": 0.0
+                },
+                "memory_candidate": {
+                    "text": "",
+                    "importance": 0.0,
+                    "tags": []
+                }
+            }),
+        )
+    };
+    ModelReply {
+        thought: String::new(),
+        calls: vec![ToolCall {
+            id: format!("local_growth_{}", request.stamp.id),
+            name: name.into(),
+            arguments,
+        }],
+        usage: None,
     }
 }
 

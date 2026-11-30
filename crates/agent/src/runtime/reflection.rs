@@ -87,6 +87,7 @@ pub(super) fn messages(
         "memory_index": docs.get("INDEX.md"),
         "self": docs.get("self.md"),
         "relevant_notes": related_notes(world, s, &focus, false),
+        "memory_candidates": s.memory_candidates.clone(),
         "goals_known_in_this_period": goals
     });
     // 背景索引和单条经历都能回查，不能让一份超长来源永久堵住整理队列。

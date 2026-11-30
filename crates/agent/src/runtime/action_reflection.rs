@@ -404,7 +404,7 @@ fn fallback_resolution(
     }
 }
 
-fn consolidated_lessons(s: &Session) -> Vec<Value> {
+pub(super) fn consolidated_lessons(s: &Session) -> Vec<Value> {
     let mut lessons: Vec<_> = s
         .memory
         .records

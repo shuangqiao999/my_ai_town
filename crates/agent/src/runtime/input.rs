@@ -314,6 +314,28 @@ impl ResidentRuntime {
         if digest(&[&goals.to_string()]) != s.shown.sent_goals_digest {
             body.insert("goals".into(), view::goals(s));
         }
+        body.insert("personality".into(), json!(s.personality));
+        body.insert("self_model".into(), json!(s.self_model));
+        let lessons = super::action_reflection::consolidated_lessons(s);
+        if !lessons.is_empty() {
+            body.insert("lessons".into(), json!(lessons));
+        }
+        if let Some(adjustment) = &s.pending_goal_adjustment {
+            body.insert("goal_adjustment".into(), json!(adjustment));
+        }
+        if let Some(reflection) = &s.last_action_reflection {
+            body.insert(
+                "last_reflection".into(),
+                json!({
+                    "internal_thought": reflection.internal_thought,
+                    "goal_alignment": reflection.goal_alignment,
+                    "risk": reflection.risk,
+                    "risk_note": reflection.risk_note,
+                    "reason": reflection.reason,
+                    "memory_note": reflection.memory_note,
+                }),
+            );
+        }
         let focus = relevance::Focus::of_observation(s, observation);
         let memories = self.context_memories(s, &focus)?;
         if !memories.is_empty() {

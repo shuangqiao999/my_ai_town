@@ -324,6 +324,7 @@ pub fn apply_reflection(
             trust_delta: relation.trust_delta,
         })
         .collect();
+    session.pending_relationship_updates = relationship_updates.clone();
     let record = protocol::ConsolidationRecordView {
         sim_minutes: now,
         clock: kernel::clock_string(now),
@@ -334,6 +335,7 @@ pub fn apply_reflection(
         goal_adjustment: session.pending_goal_adjustment.clone(),
     };
     session.push_consolidation(record);
+    session.memory_candidates.clear();
     session.needs_calibration = growth;
     Ok(())
 }

@@ -264,6 +264,23 @@ impl ResidentRuntime {
         }
         if let Some(view) = view.as_ref() {
             s.last_action_reflection = Some(view.clone());
+            let note = view.memory_note.trim();
+            if !note.is_empty()
+                && !matches!(
+                    crate::worldview::WorldviewGuard {
+                        anchors: s.worldview_anchors.clone()
+                    }
+                    .assess(note),
+                    crate::worldview::GuardOutcome::Reject(_)
+                )
+            {
+                s.push_memory_candidate(crate::session::MemoryCandidate {
+                    at: world.minutes(),
+                    text: note.into(),
+                    importance: 0.45,
+                    tags: vec!["reflection".into(), "pre_action".into()],
+                });
+            }
         }
         s.streaks.model_failures = 0;
         s.input.rejections = 0;
