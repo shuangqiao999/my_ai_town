@@ -107,6 +107,11 @@ fn a_world_action_gets_one_confirmation_round_and_then_executes() {
         "",
         vec![reflection_call(draft_decision(&review), false, 0.9)]
     ));
+    let cursors = r.session("r1").unwrap().cursors.clone();
+    assert!(
+        cursors.acknowledged <= cursors.delivered,
+        "自省观察送达后 acknowledged 不能超过 delivered：{cursors:?}"
+    );
     w.step(3.0);
     assert_eq!(w.actor("r1").unwrap().locus.locale, "loc_b");
     let reflection = r

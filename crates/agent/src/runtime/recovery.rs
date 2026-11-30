@@ -16,7 +16,8 @@ use protocol::GroupStatus;
 use std::collections::BTreeSet;
 
 impl ResidentRuntime {
-    pub fn restore(state: RuntimeState, world: &World) -> Result<Self, AgentError> {
+    pub fn restore(mut state: RuntimeState, world: &World) -> Result<Self, AgentError> {
+        repair_session_cursors(&mut state, world);
         validate_state(&state, world).map_err(AgentError::Restore)?;
         let mut runtime = Self::with_state(state)?;
         runtime.state.epoch = runtime
@@ -65,6 +66,23 @@ impl ResidentRuntime {
         fresh.state.next_request = self.state.next_request;
         fresh.state.next_session = self.state.next_session;
         Ok(fresh)
+    }
+}
+
+/// 修复旧版本行动前自省留下的游标：自省观察已经送出，但 delivered 没有同步推进，
+/// 采纳后 acknowledged 会超过 delivered。只在 acknowledged 仍落在本人事件范围内时修复，
+/// 不改事件、目标和记忆；其他越界仍交给完整校验拒绝。
+fn repair_session_cursors(state: &mut RuntimeState, world: &World) {
+    for (actor, session) in &mut state.sessions {
+        let Some(resident) = world.actor(actor) else {
+            continue;
+        };
+        let cursor = resident.journal.cursor();
+        if session.cursors.acknowledged > session.cursors.delivered
+            && session.cursors.acknowledged <= cursor
+        {
+            session.cursors.delivered = session.cursors.acknowledged;
+        }
     }
 }
 

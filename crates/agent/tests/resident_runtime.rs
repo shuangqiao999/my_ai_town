@@ -1031,3 +1031,20 @@ fn an_event_only_wait_wakes_within_the_hour_and_unreachable_events_are_refused()
     let woke = life_request(&mut r, &mut w);
     assert!(said(&woke, r#""woke_by":"deadline""#), "到点醒来重看");
 }
+
+#[test]
+fn restoring_legacy_acknowledged_ahead_of_delivered_repairs_the_session() {
+    let mut w = world();
+    let r = runtime(&mut w, Limits::default());
+    read_board(&mut w, "r1", "repair-cursor", "旧存档的游标修复测试");
+    let cursor = w.actor("r1").unwrap().journal.cursor();
+    let mut state = r.state().clone();
+    let session = state.sessions.get_mut("r1").unwrap();
+    session.cursors.acknowledged = cursor;
+    session.cursors.delivered = 0;
+
+    let restored = ResidentRuntime::restore(state, &w).unwrap();
+    let session = restored.session("r1").unwrap();
+    assert_eq!(session.cursors.delivered, cursor);
+    assert_eq!(session.cursors.acknowledged, cursor);
+}

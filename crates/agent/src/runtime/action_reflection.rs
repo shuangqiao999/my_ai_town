@@ -228,6 +228,9 @@ impl ResidentRuntime {
             return false;
         }
 
+        // 自省观察也已经送给模型；它被采纳时会推进 acknowledged。若这里不先推进
+        // delivered，下一次恢复就会出现 acknowledged > delivered。
+        s.cursors.delivered = s.cursors.delivered.max(cursor);
         self.state.next_request += 1;
         let stamp = RequestStamp {
             id: self.state.next_request,
