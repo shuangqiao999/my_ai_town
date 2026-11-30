@@ -22,6 +22,8 @@ const CALIBRATION_RECORDS_MAX: usize = 5;
 const MEMORY_CANDIDATES_MAX: usize = 16;
 /// 一阶心智模型的数量上限；只留最近接触过的人，避免世界存档跟着人数无限增长。
 const MENTAL_MODELS_MAX: usize = 24;
+/// 只保留最近几条已学到但尚未在行为中体现的教训。
+const PENDING_LESSONS_MAX: usize = 3;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +32,24 @@ pub struct MemoryCandidate {
     pub text: String,
     pub importance: f64,
     pub tags: Vec<String>,
+}
+
+/// 从 Post 或校准学到、但还没在行为里体现的教训。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingLesson {
+    pub text: String,
+    pub source_outcome_id: String,
+    pub created_at: f64,
+    #[serde(default)]
+    pub applied: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_at: Option<f64>,
+    #[serde(default = "one_u32")]
+    pub repeated: u32,
+}
+
+fn one_u32() -> u32 {
+    1
 }
 
 /// 本人对另一个人的主观判断。它是猜测，不是世界事实；来源和置信度与内容一起保存。
@@ -460,6 +480,9 @@ pub struct Session {
     /// 事后评估留下的候选长期记忆，供下一次整理提炼消费。
     #[serde(default)]
     pub memory_candidates: Vec<MemoryCandidate>,
+    /// 近期已学到但尚未执行的教训；有界，关闭功能时为空。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_lessons: Vec<PendingLesson>,
     /// 对别人的目标、知识、信任和欺骗风险的一阶判断；不是世界事实。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mental_models: BTreeMap<String, MentalModel>,
@@ -514,6 +537,7 @@ impl Session {
             pending_goal_adjustment: None,
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
+            pending_lessons: Vec::new(),
             mental_models: BTreeMap::new(),
             replan_note: None,
             needs_calibration: false,
@@ -579,6 +603,7 @@ impl Session {
             pending_goal_adjustment: self.pending_goal_adjustment.clone(),
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
+            pending_lessons: self.pending_lessons.clone(),
             mental_models: self.mental_models.clone(),
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
@@ -617,6 +642,60 @@ impl Session {
             candidate,
             MEMORY_CANDIDATES_MAX,
         );
+    }
+
+    /// 记一条已学到但尚未执行的教训；相似教训只增加 repeated。
+    pub fn add_pending_lesson(&mut self, text: &str, source_outcome_id: &str, now: f64) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if let Some(existing) = self
+            .pending_lessons
+            .iter_mut()
+            .find(|lesson| lesson_similar(&lesson.text, text))
+        {
+            existing.repeated = existing.repeated.saturating_add(1);
+            return;
+        }
+        self.pending_lessons.push(PendingLesson {
+            text: text.chars().take(120).collect(),
+            source_outcome_id: source_outcome_id.into(),
+            created_at: now,
+            applied: false,
+            applied_at: None,
+            repeated: 1,
+        });
+        while self.pending_lessons.len() > PENDING_LESSONS_MAX {
+            let Some(oldest) = self
+                .pending_lessons
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    a.repeated
+                        .cmp(&b.repeated)
+                        .then(a.created_at.total_cmp(&b.created_at))
+                })
+                .map(|(index, _)| index)
+            else {
+                break;
+            };
+            self.pending_lessons.remove(oldest);
+        }
+    }
+
+    /// 实际成功提交了相关动作后，把对应教训标记为已执行并移出待办。
+    pub fn mark_lessons_for_calls(&mut self, calls: &[ToolCall], now: f64) {
+        if calls.is_empty() {
+            return;
+        }
+        for lesson in &mut self.pending_lessons {
+            if !lesson.applied && lesson_matches_calls(&lesson.text, calls) {
+                lesson.applied = true;
+                lesson.applied_at = Some(now);
+            }
+        }
+        self.pending_lessons.retain(|lesson| !lesson.applied);
     }
 
     /// 更新对一个具体人物的主观判断。目标必须是已有的人；数值越界时夹回合法范围。
@@ -910,6 +989,57 @@ impl Session {
         self.folded.known_tokens = None;
         Some(stamp)
     }
+}
+
+fn lesson_similar(a: &str, b: &str) -> bool {
+    let chars = |text: &str| -> BTreeSet<char> {
+        text.chars()
+            .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
+            .collect()
+    };
+    let (a, b) = (chars(a), chars(b));
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let common = a.intersection(&b).count();
+    common * 2 >= a.len().min(b.len())
+}
+
+fn lesson_matches_calls(text: &str, calls: &[ToolCall]) -> bool {
+    let ask = ["问", "询问", "聊", "交谈", "开口", "征求"];
+    let look = ["看", "查看", "观察", "确认", "打听"];
+    let travel = ["去", "前往", "走到", "到达"];
+    let give = ["给", "带", "分享", "交给"];
+    let body = ["吃", "喝", "服药", "包扎"];
+    let goal = ["登记目标", "记下目标", "set_goal"];
+    let says = |words: &[&str], markers: &[&str]| {
+        words.iter().any(|word| text.contains(word))
+            && markers.iter().any(|marker| text.contains(marker))
+    };
+    for call in calls {
+        let args = call.arguments.to_string();
+        if (says(&ask, &["问", "询问", "交谈", "聊"])
+            && (call.name == "interact"
+                || call.name == "offer_invitation"
+                || args.contains("交谈")
+                || args.contains("询问")))
+            || (says(&look, &["查看", "观察", "确认", "打听"])
+                && (call.name == "observe"
+                    || call.name == "inspect"
+                    || args.contains("查看")
+                    || args.contains("观察")))
+            || (says(&travel, &["前往", "去"])
+                && (call.name == "run_actions" && (args.contains("前往") || args.contains("goto"))))
+            || (says(&give, &["给", "带", "分享", "交给"])
+                && (args.contains("give") || args.contains("分享") || args.contains("转让")))
+            || (says(&body, &["吃", "喝", "服药", "包扎"])
+                && (args.contains("吃") || args.contains("喝")))
+            || (says(&goal, &["目标"]) && call.name == "set_goal")
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn push_bounded<T>(list: &mut Vec<T>, value: T, max: usize) {

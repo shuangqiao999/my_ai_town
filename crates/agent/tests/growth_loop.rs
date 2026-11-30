@@ -306,3 +306,21 @@ fn plan_steps_fail_forward_and_skip_dependents() {
     assert_eq!(steps[0].status, PlanStepStatus::Failed);
     assert_eq!(steps[1].status, PlanStepStatus::Skipped);
 }
+
+#[test]
+fn pending_lessons_deduplicate_and_clear_when_the_related_action_runs() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先问再行动");
+    s.add_pending_lesson("先问问对方要不要，别想当然", "outcome:1", 1.0);
+    s.add_pending_lesson("先问问对方要不要，别想当然", "outcome:2", 2.0);
+    assert_eq!(s.pending_lessons.len(), 1);
+    assert_eq!(s.pending_lessons[0].repeated, 2);
+
+    let call = tool_call(
+        "ask",
+        "interact",
+        json!({"operation":"say","message":"你要不要一起吃？"}),
+    );
+    s.mark_lessons_for_calls(&[call], 3.0);
+    assert!(s.pending_lessons.is_empty());
+}

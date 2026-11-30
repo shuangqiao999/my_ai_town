@@ -111,6 +111,9 @@ impl ResidentRuntime {
             return false;
         }
         let success = item.status == InteractionStatus::Succeeded;
+        if success && world.features().growth_pending_lessons {
+            s.mark_lessons_for_calls(std::slice::from_ref(call), world.minutes());
+        }
         let value = json!({"ok":success,"interaction":item});
         if let Some(pending) = self.pending_post_review(&s.actor_id).cloned() {
             self.begin_post_review(world, s, &pending, value.clone());
@@ -157,6 +160,9 @@ impl ResidentRuntime {
         } else if group.status == GroupStatus::Succeeded {
             s.streaks.failures = Default::default();
             s.streaks.action_failures = 0;
+            if world.features().growth_pending_lessons {
+                s.mark_lessons_for_calls(std::slice::from_ref(call), world.minutes());
+            }
         }
         if group.status != GroupStatus::Running && s.advance_plan(&group, world.minutes()) {
             s.replan_note =

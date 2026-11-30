@@ -265,6 +265,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::INTENT_GOAL_RULE);
         }
+        if world.features().growth_pending_lessons {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::PENDING_LESSON_RULE);
+        }
         Ok(Message::text(Role::System, prompt))
     }
 
@@ -327,6 +331,27 @@ impl ResidentRuntime {
         }
         body.insert("personality".into(), json!(s.personality));
         body.insert("self_model".into(), json!(s.self_model));
+        if world.features().growth_pending_lessons {
+            let pending: Vec<_> = s
+                .pending_lessons
+                .iter()
+                .map(|lesson| {
+                    json!({
+                        "text": lesson.text,
+                        "since": kernel::clock_string(lesson.created_at),
+                        "repeated": lesson.repeated,
+                        "hint": if lesson.repeated > 1 {
+                            "这条教训已经重复出现，但还没在行为中体现；相关时优先执行它"
+                        } else {
+                            "这条教训还没在行为中体现；相关时优先执行它"
+                        }
+                    })
+                })
+                .collect();
+            if !pending.is_empty() {
+                body.insert("pending_lessons".into(), json!(pending));
+            }
+        }
         let lessons = super::action_reflection::consolidated_lessons(s);
         if !lessons.is_empty() {
             body.insert("lessons".into(), json!(lessons));

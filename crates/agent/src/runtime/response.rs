@@ -452,6 +452,15 @@ impl ResidentRuntime {
         };
         let at = world.minutes();
         s.push_outcome(parsed.outcome_view(at));
+        if world.features().growth_pending_lessons
+            && !parsed.outcome_record.lesson.trim().is_empty()
+        {
+            s.add_pending_lesson(
+                &parsed.outcome_record.lesson,
+                &format!("outcome:{}", kernel::clock_string(at)),
+                at,
+            );
+        }
         let guard = crate::worldview::WorldviewGuard {
             anchors: s.worldview_anchors.clone(),
         };
@@ -718,6 +727,9 @@ impl ResidentRuntime {
                 Ok(ToolOutcome::Complete(value)) => {
                     if name == Some(ToolName::RunActions) {
                         s.streaks.action_failures = 0;
+                    }
+                    if world.features().growth_pending_lessons {
+                        s.mark_lessons_for_calls(std::slice::from_ref(call), world.minutes());
                     }
                     json!({"ok":true,"result":value})
                 }

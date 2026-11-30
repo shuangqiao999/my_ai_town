@@ -148,6 +148,21 @@ impl ResidentRuntime {
         } else {
             Vec::new()
         };
+        let pending_lessons: Vec<_> = if world.features().growth_pending_lessons {
+            s.pending_lessons
+                .iter()
+                .map(|lesson| {
+                    json!({
+                        "text": lesson.text,
+                        "since": kernel::clock_string(lesson.created_at),
+                        "repeated": lesson.repeated,
+                        "hint": "这条教训还没在行为中体现；当前情境相关时，先在 decision.calls 里执行它"
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -172,6 +187,7 @@ impl ResidentRuntime {
                 "recent_memories": memories,
                 "mental_models": mental.clone(),
                 "intent_without_goal": intents.clone(),
+                "pending_lessons": pending_lessons.clone(),
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
@@ -196,6 +212,7 @@ impl ResidentRuntime {
                 "recent_memories": memories,
                 "mental_models": mental.clone(),
                 "intent_without_goal": intents.clone(),
+                "pending_lessons": pending_lessons.clone(),
                 "last_reflection": s.last_action_reflection,
                 "personality": s.personality,
                 "self_model": s.self_model,
@@ -218,6 +235,10 @@ impl ResidentRuntime {
         if world.features().growth_intent_goal {
             system.push_str("\n\n");
             system.push_str(prompts::ACTION_REFLECTION_GOAL_RULE);
+        }
+        if world.features().growth_pending_lessons {
+            system.push_str("\n\n");
+            system.push_str(prompts::PENDING_LESSON_RULE);
         }
         let messages = vec![
             Message::text(Role::System, system),
