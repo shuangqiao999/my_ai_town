@@ -28,6 +28,8 @@ fn action(verb: &str) -> ActionDraft {
         recipient: None,
         writing: None,
         gather: None,
+        action_id: None,
+        params: Default::default(),
         depends_on: None,
     }
 }
@@ -68,4 +70,46 @@ fn depends_on_must_point_backwards_and_chain_runs_in_order() {
     bad.intent.duration_minutes = Some(1.0);
     bad.depends_on = Some(1);
     assert!(w.run_actions("r1", "bad-chain", revision, &[bad]).is_err());
+}
+
+#[test]
+fn stage_2a_semantic_actions_apply_states() {
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    let revision = w.actor("r1").unwrap().actions.revision;
+
+    let mut strike = action("strike");
+    strike.action_id = Some("strike".into());
+    strike.recipient = Some("r2".into());
+    strike.params.insert("intensity".into(), "heavy".into());
+    w.run_actions("r1", "strike", revision, &[strike]).unwrap();
+    common::finish(&mut w, "r1", "strike");
+    assert!(w
+        .states("r2")
+        .iter()
+        .any(|state| state.kind == StateKind::Stunned));
+
+    let revision = w.actor("r1").unwrap().actions.revision;
+    let mut deceive = action("deceive");
+    deceive.action_id = Some("deceive".into());
+    deceive.recipient = Some("r2".into());
+    deceive.params.insert("claim".into(), "东边有水源".into());
+    w.run_actions("r1", "deceive", revision, &[deceive])
+        .unwrap();
+    common::finish(&mut w, "r1", "deceive");
+    assert!(w
+        .states("r2")
+        .iter()
+        .any(|state| state.kind == StateKind::Deceived));
+
+    let revision = w.actor("r1").unwrap().actions.revision;
+    let mut sprint = action("sprint");
+    sprint.action_id = Some("sprint".into());
+    sprint.params.insert("destination".into(), "loc_b".into());
+    w.run_actions("r1", "sprint", revision, &[sprint]).unwrap();
+    common::finish(&mut w, "r1", "sprint");
+    assert!(w
+        .states("r1")
+        .iter()
+        .any(|state| state.kind == StateKind::Fleeing));
 }

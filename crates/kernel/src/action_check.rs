@@ -60,6 +60,13 @@ pub(crate) fn check_draft<'a>(
     draft: &ActionDraft,
     locale: &str,
 ) -> Result<(Intent, Option<&'a Spot>)> {
+    if draft
+        .action_id
+        .as_deref()
+        .is_some_and(crate::semantic::is_semantic)
+    {
+        return Ok((w.check_semantic(actor, draft)?, None));
+    }
     if matches!(
         crate::intent::BuiltinVerb::parse(&draft.intent.verb),
         Some(
@@ -94,6 +101,11 @@ pub(crate) fn check_intent<'a>(
 ) -> Result<Option<&'a Spot>> {
     if let Some(op) = draft.and_then(|d| d.inventory.as_ref()) {
         w.check_inventory(actor, op)?;
+        return Ok(None);
+    }
+    if matches!(intent, Intent::Semantic { .. }) {
+        let draft = draft.ok_or_else(|| KernelError::action("语义动作要有动作草案"))?;
+        w.check_semantic(actor, draft)?;
         return Ok(None);
     }
     if let Intent::Claim { .. } = intent {
@@ -153,6 +165,7 @@ pub(crate) fn check_intent<'a>(
             None
         }
         Intent::Force { .. } | Intent::Hide => unreachable!("动手和藏在上面已经查完"),
+        Intent::Semantic { .. } => unreachable!("语义动作在上面已经查完"),
         Intent::Gather { .. } => None,
         Intent::Claim { .. } => None,
         Intent::Do { verb, station, .. } => {

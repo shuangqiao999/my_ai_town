@@ -617,6 +617,10 @@ fn validate_plan_item(intent: &Intent, topo: &Topology, affordances: &Affordance
             KernelError::snapshot("存档采集时长无效")
         ),
         Intent::Claim { .. } => {}
+        Intent::Semantic { minutes, .. } => ensure!(
+            minutes.is_finite() && *minutes >= 1.0,
+            KernelError::snapshot("存档语义动作时长无效")
+        ),
         Intent::Do { verb, cond, .. } => {
             ensure!(
                 affordances.is_verb(verb),

@@ -21,6 +21,8 @@ fn action(verb: &str, prop: Option<&str>) -> ActionDraft {
         recipient: None,
         writing: None,
         gather: None,
+        action_id: None,
+        params: Default::default(),
         depends_on: None,
         intent: IntentDraft {
             verb: verb.into(),

@@ -1083,6 +1083,8 @@ fn gather(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolErr
             action_id: args.action_id,
             tool_id: args.tool_id,
         }),
+        action_id: None,
+        params: Default::default(),
         depends_on: None,
     };
     let (group_id, revision) = (command_id(ctx, call, Command::Actions), revision(ctx)?);

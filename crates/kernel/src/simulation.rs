@@ -304,6 +304,20 @@ impl World {
         {
             return self.finish_claim(id, &draft);
         }
+        if let Some(draft) = self.actors[id]
+            .current
+            .action
+            .as_ref()
+            .filter(|b| {
+                b.draft
+                    .action_id
+                    .as_deref()
+                    .is_some_and(crate::semantic::is_semantic)
+            })
+            .map(|b| b.draft.clone())
+        {
+            return self.finish_semantic(id, &draft);
+        }
         let mut changes = self.finish_body_use(id)?;
         if let Some(dest) = self.arrive(id) {
             let text = crate::outcome::arrived(&self.topo.locale_name(&dest));

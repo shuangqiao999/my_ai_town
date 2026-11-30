@@ -192,6 +192,8 @@ impl World {
             recipient: None,
             writing: None,
             gather: None,
+            action_id: None,
+            params: Default::default(),
             depends_on: None,
         };
         let group = format!("{id}{LEAD_SUFFIX}");

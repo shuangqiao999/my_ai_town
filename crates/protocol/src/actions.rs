@@ -1,11 +1,18 @@
 //! Agent 命令与世界回执。正文用于展示，编号与状态用于接续和去重。
 use crate::IntentDraft;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionDraft {
     pub intent: IntentDraft,
+    /// 新动作目录的稳定编号；旧内建动作没有这一项。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_id: Option<String>,
+    /// 新动作的少量字符串参数；旧内建动作仍用下面的具名字段。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inventory: Option<InventoryAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

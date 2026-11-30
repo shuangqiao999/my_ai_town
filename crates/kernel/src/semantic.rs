@@ -1,0 +1,382 @@
+//! 新动作目录的执行适配：把稳定 action_id 转成世界状态变化。
+//! 旧内建动作仍走 intent/force/prop 的原有路径。
+
+use crate::{
+    action_pool::ActionDef,
+    error::{KernelError, Result},
+    intent::Intent,
+    state::{CharacterState, StateKind},
+    World,
+};
+use protocol::{ActionDraft, EventInfo};
+
+/// 这些 action_id 走语义动作路径；后续批次只在这里追加。
+pub(crate) fn is_semantic(id: &str) -> bool {
+    matches!(
+        id,
+        "snatch" | "strike" | "sprint" | "deceive" | "hide" | "threaten"
+    )
+}
+
+fn target(draft: &ActionDraft) -> Option<&str> {
+    draft
+        .recipient
+        .as_deref()
+        .or_else(|| draft.params.get("target").map(String::as_str))
+}
+
+fn param<'a>(draft: &'a ActionDraft, key: &str) -> Option<&'a str> {
+    draft.params.get(key).map(String::as_str)
+}
+
+fn ensure_params(draft: &ActionDraft, def: &ActionDef) -> Result<()> {
+    for key in draft.params.keys() {
+        if !def.params.contains(&key.as_str()) {
+            return Err(KernelError::action(format!(
+                "动作 {} 不接受参数 {key}",
+                def.action_id
+            )));
+        }
+    }
+    if draft.inventory.is_some() || draft.gather.is_some() || draft.writing.is_some() {
+        return Err(KernelError::action(
+            "新动作只使用 action_id/params 和对象字段",
+        ));
+    }
+    Ok(())
+}
+
+fn actor_ref<'a>(w: &'a World, id: &str) -> Result<&'a crate::actor::Actor> {
+    w.actor(id)
+        .ok_or_else(|| KernelError::NoSuchActor(id.into()))
+}
+
+fn target_here(w: &World, actor: &str, target: &str) -> Result<()> {
+    let me = actor_ref(w, actor)?;
+    let other = actor_ref(w, target)?;
+    if target == actor || other.is_avatar() || !other.present() {
+        return Err(KernelError::action("目标不在眼前"));
+    }
+    if me.locus.locale != other.locus.locale {
+        return Err(KernelError::action("目标不在同一地点"));
+    }
+    Ok(())
+}
+
+fn no_block(w: &World, actor: &str) -> Result<()> {
+    if w.states(actor)
+        .iter()
+        .any(|state| state.kind.blocks_action())
+    {
+        return Err(KernelError::action("当前状态无法行动"));
+    }
+    Ok(())
+}
+
+pub(crate) fn check(w: &World, actor_id: &str, draft: &ActionDraft) -> Result<Intent> {
+    let id = draft
+        .action_id
+        .as_deref()
+        .ok_or_else(|| KernelError::action("新动作缺少 action_id"))?;
+    let def = ActionDef::by_id(id).ok_or_else(|| KernelError::action(format!("未知动作 {id}")))?;
+    ensure_params(draft, def)?;
+    no_block(w, actor_id)?;
+    match id {
+        "snatch" => {
+            let target = target(draft).ok_or(KernelError::action("抢夺缺少 target"))?;
+            let item = draft
+                .prop_id
+                .as_deref()
+                .or_else(|| param(draft, "item"))
+                .ok_or(KernelError::action("抢夺缺少 item"))?;
+            target_here(w, actor_id, target)?;
+            if !w.can_notice(actor_ref(w, target)?) {
+                return Err(KernelError::action("对方未醒着，抢夺会变成偷"));
+            }
+            if !w.inventory.carried_by(item, target) {
+                return Err(KernelError::action("对方身上没有这件物品"));
+            }
+            w.inventory
+                .check_seize(&w.topo, &w.props, target, actor_id, item)?;
+        }
+        "strike" => {
+            let target = target(draft).ok_or(KernelError::action("殴打缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if !matches!(
+                param(draft, "intensity").unwrap_or("light"),
+                "light" | "heavy"
+            ) {
+                return Err(KernelError::action("intensity 只能是 light 或 heavy"));
+            }
+        }
+        "sprint" => {
+            let destination = draft
+                .intent
+                .locale
+                .as_deref()
+                .or_else(|| param(draft, "destination"))
+                .ok_or(KernelError::action("快跑缺少 destination"))?;
+            if !w.topo.is_dwell(destination) || !w.knows_way(actor_id, destination) {
+                return Err(KernelError::action("快跑目的地未知"));
+            }
+            if !actor_ref(w, actor_id)?.needs.can_move() {
+                return Err(KernelError::action("体力不足，无法快跑"));
+            }
+        }
+        "deceive" => {
+            let target = target(draft).ok_or(KernelError::action("迷惑缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if param(draft, "claim").is_none_or(|v| v.trim().is_empty()) {
+                return Err(KernelError::action("迷惑缺少 claim"));
+            }
+            if w.states(target)
+                .iter()
+                .any(|s| s.kind == StateKind::Wary && s.target.as_deref() == Some(actor_id))
+            {
+                return Err(KernelError::action("对方已经警惕你，迷惑无效"));
+            }
+        }
+        "hide" => {
+            if param(draft, "spot").is_none_or(|v| v.trim().is_empty()) {
+                return Err(KernelError::action("躲藏缺少 spot"));
+            }
+        }
+        "threaten" => {
+            let target = target(draft).ok_or(KernelError::action("威胁缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if param(draft, "demand").is_none_or(|v| v.trim().is_empty()) {
+                return Err(KernelError::action("威胁缺少 demand"));
+            }
+        }
+        _ => return Err(KernelError::action(format!("未知语义动作 {id}"))),
+    }
+    Ok(Intent::Semantic {
+        action_id: id.into(),
+        params: draft.params.clone(),
+        minutes: def.cost.minutes.max(1.0),
+    })
+}
+
+pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Result<Vec<String>> {
+    let id = draft
+        .action_id
+        .as_deref()
+        .ok_or_else(|| KernelError::action("新动作缺少 action_id"))?;
+    let _def = ActionDef::by_id(id).ok_or_else(|| KernelError::action(format!("未知动作 {id}")))?;
+    let me = actor_ref(w, actor_id)?.name.clone();
+    let minutes = w.minutes;
+    match id {
+        "snatch" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("抢夺缺少 target"))?
+                .to_owned();
+            let item = draft
+                .prop_id
+                .clone()
+                .or_else(|| param(draft, "item").map(str::to_owned))
+                .ok_or(KernelError::action("抢夺缺少 item"))?;
+            let target_name = actor_ref(w, &target)?.name.clone();
+            let item_name = w
+                .topo
+                .prop(&item)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| item.clone());
+            let bonus = w
+                .states(&target)
+                .iter()
+                .map(|s| s.success_bonus("snatch"))
+                .sum::<f64>();
+            let percent = ((0.60 + bonus) * 100.0).clamp(0.0, 100.0) as u32;
+            if w.happenings.roll(percent) {
+                w.inventory
+                    .seize(&mut w.topo, &mut w.props, actor_id, &item);
+                w.refresh_inventory();
+                w.apply_state(
+                    &target,
+                    CharacterState::new(
+                        StateKind::Wary,
+                        format!("{me}抢夺"),
+                        minutes,
+                        Some(60.0),
+                        Some(actor_id.into()),
+                    ),
+                )?;
+                w.apply_state(
+                    actor_id,
+                    CharacterState::new(
+                        StateKind::Exposed,
+                        "抢夺被目击",
+                        minutes,
+                        Some(15.0),
+                        None,
+                    ),
+                )?;
+                w.adjust_relationship(&target, actor_id, -12.0, -18.0, 3.0);
+                let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+                w.notify(&target, format!("{me}从你手里抢走了{item_name}"));
+                w.onlookers(
+                    &locale,
+                    &[actor_id, &target],
+                    &format!("看见{me}抢走了{target_name}的{item_name}"),
+                    true,
+                );
+                w.log(
+                    EventInfo::about(actor_id, &me),
+                    format!("{me}抢走了{target_name}的{item_name}"),
+                );
+                Ok(vec![format!("从{target_name}手里抢走了{item_name}")])
+            } else {
+                w.apply_state(
+                    &target,
+                    CharacterState::new(
+                        StateKind::Wary,
+                        format!("{me}抢夺未遂"),
+                        minutes,
+                        Some(30.0),
+                        Some(actor_id.into()),
+                    ),
+                )?;
+                w.notify(&target, format!("{me}想抢你的{item_name}，被你护住了"));
+                w.log(
+                    EventInfo::about(actor_id, &me),
+                    format!("{me}想抢{target_name}的{item_name}，没抢到"),
+                );
+                Ok(vec![format!("想抢{item_name}，被{target_name}护住了")])
+            }
+        }
+        "strike" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("殴打缺少 target"))?
+                .to_owned();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            let heavy = param(draft, "intensity") == Some("heavy");
+            let lost = w
+                .actor_mut(&target)
+                .needs
+                .lose_health(if heavy { 18.0 } else { 6.0 });
+            w.apply_condition(
+                &target,
+                protocol::BodyConditionKind::Injury,
+                if heavy { 2.0 } else { 1.0 },
+                &format!("{me}殴打"),
+            )?;
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Stunned,
+                    format!("{me}殴打"),
+                    minutes,
+                    Some(if heavy { 3.0 } else { 1.0 }),
+                    None,
+                ),
+            )?;
+            w.adjust_relationship(&target, actor_id, -20.0, -25.0, 8.0);
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            w.notify(&target, format!("{me}打了你，损失健康 {lost}"));
+            w.onlookers(
+                &locale,
+                &[actor_id, &target],
+                &format!("看见{me}殴打了{target_name}"),
+                true,
+            );
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}殴打了{target_name}"),
+            );
+            Ok(vec![format!("打了{target_name}，造成伤害 {lost}")])
+        }
+        "sprint" => {
+            let destination = draft
+                .intent
+                .locale
+                .clone()
+                .or_else(|| param(draft, "destination").map(str::to_owned))
+                .unwrap_or_default();
+            let place = w.topo.locale_name(&destination);
+            w.apply_state(
+                actor_id,
+                CharacterState::new(StateKind::Fleeing, "快跑", minutes, Some(10.0), None),
+            )?;
+            if w.actor(actor_id)
+                .is_some_and(|a| a.locus.locale != destination)
+            {
+                w.actor_mut(actor_id).locus.locale = destination.clone();
+            }
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}向{place}快跑"),
+            );
+            Ok(vec![format!("快速跑向{place}")])
+        }
+        "deceive" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("迷惑缺少 target"))?
+                .to_owned();
+            let claim = param(draft, "claim").unwrap_or_default();
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Deceived,
+                    format!("{me}的迷惑"),
+                    minutes,
+                    Some(3.0),
+                    None,
+                ),
+            )?;
+            w.notify(&target, format!("{me}对你说：{claim}"));
+            w.actor_mut(actor_id)
+                .journal
+                .record(minutes, format!("对{target}说：{claim}"));
+            Ok(vec!["对方暂时相信了你的说法".into()])
+        }
+        "hide" => {
+            w.apply_state(
+                actor_id,
+                CharacterState::new(StateKind::Hidden, "躲藏", minutes, Some(30.0), None),
+            )?;
+            w.actor_mut(actor_id)
+                .journal
+                .record(minutes, String::from("躲进了藏身处"));
+            Ok(vec!["进入躲藏状态".into()])
+        }
+        "threaten" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("威胁缺少 target"))?
+                .to_owned();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            let demand = param(draft, "demand").unwrap_or_default();
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Wary,
+                    format!("{me}的威胁"),
+                    minutes,
+                    Some(30.0),
+                    Some(actor_id.into()),
+                ),
+            )?;
+            w.adjust_relationship(&target, actor_id, -8.0, -12.0, 5.0);
+            w.notify(&target, format!("{me}威胁你：{demand}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}威胁{target_name}：{demand}"),
+            );
+            Ok(vec![format!("要求{target_name}：{demand}")])
+        }
+        _ => Err(KernelError::action(format!("未知语义动作 {id}"))),
+    }
+}
+
+impl World {
+    pub(crate) fn check_semantic(&self, actor_id: &str, draft: &ActionDraft) -> Result<Intent> {
+        check(self, actor_id, draft)
+    }
+
+    pub(crate) fn finish_semantic(
+        &mut self,
+        actor_id: &str,
+        draft: &ActionDraft,
+    ) -> Result<Vec<String>> {
+        finish(self, actor_id, draft)
+    }
+}

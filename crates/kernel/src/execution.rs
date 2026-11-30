@@ -82,6 +82,15 @@ impl Actor {
                 },
                 None,
             ),
+            Intent::Semantic { minutes, .. } => self.start_at_station(
+                topo,
+                now,
+                &verb,
+                ActKind::Timed {
+                    cond: StopCond::Duration(minutes),
+                },
+                None,
+            ),
             Intent::Do { cond, station, .. } => {
                 let cond = cond.unwrap_or_else(|| {
                     StopCond::Duration(

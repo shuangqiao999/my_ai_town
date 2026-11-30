@@ -13,6 +13,7 @@ use crate::affordance::Affordances;
 use crate::error::{KernelError, Result};
 use crate::topology::Topology;
 use protocol::{IntentDraft, UntilPredicate};
+use std::collections::BTreeMap;
 
 /// 内建动词：不来自道具表的动作词。文案只在 `label` 一处。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -169,6 +170,12 @@ pub enum Intent {
         release: bool,
         to: Option<String>,
     },
+    /// 新动作目录的语义动作；参数由 action_pool 的 action_id 解释。
+    Semantic {
+        action_id: String,
+        params: BTreeMap<String, String>,
+        minutes: f64,
+    },
 }
 
 impl Intent {
@@ -191,6 +198,8 @@ impl Intent {
                     "认领"
                 }
             }
+            Intent::Semantic { action_id, .. } => crate::action_pool::ActionDef::by_id(action_id)
+                .map_or(action_id.as_str(), |def| def.verb),
         }
     }
 
@@ -222,6 +231,8 @@ impl Intent {
                     "认领".into()
                 }
             }
+            Intent::Semantic { action_id, .. } => crate::action_pool::ActionDef::by_id(action_id)
+                .map_or(action_id.clone(), |def| def.verb.into()),
         }
     }
 }

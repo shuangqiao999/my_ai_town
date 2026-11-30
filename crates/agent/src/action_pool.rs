@@ -18,6 +18,22 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
         }
     }
 
+    if let Some(people) = observation["people_here"].as_array() {
+        let mut added = 0;
+        if let Some(person) = people.first() {
+            let id = person["id"].as_str().unwrap_or_default();
+            for action_id in ["snatch", "strike", "deceive"] {
+                if added >= 3 || id.is_empty() || actions.len() >= MAX_ACTIONS {
+                    break;
+                }
+                if let Some(def) = ActionDef::by_id(action_id) {
+                    push_def(&mut actions, &mut seen, def, Some(id), None);
+                    added += 1;
+                }
+            }
+        }
+    }
+
     if let Some(props) = observation["visible_props"].as_array() {
         let mut added = 0;
         for prop in props {
@@ -25,7 +41,7 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
                 continue;
             };
             for verb in verbs {
-                if added >= 3 || actions.len() >= MAX_ACTIONS {
+                if added >= 2 || actions.len() >= MAX_ACTIONS {
                     break;
                 }
                 if verb["available"] == false {
@@ -34,6 +50,9 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
                 let Some(word) = verb["verb"].as_str() else {
                     continue;
                 };
+                if ActionDef::by_verb(word).is_some() {
+                    continue;
+                }
                 let key = format!("prop:{word}");
                 if !seen.insert(key) {
                     continue;
@@ -60,7 +79,7 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
     if let Some(people) = observation["people_here"].as_array() {
         let mut added = 0;
         for person in people {
-            if added >= 3 || actions.len() >= MAX_ACTIONS {
+            if added >= 1 || actions.len() >= MAX_ACTIONS {
                 break;
             }
             let Some(id) = person["id"].as_str() else {
@@ -70,7 +89,7 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
                 continue;
             };
             for verb in verbs {
-                if added >= 3 || actions.len() >= MAX_ACTIONS {
+                if added >= 1 || actions.len() >= MAX_ACTIONS {
                     break;
                 }
                 let Some(label) = verb.as_str() else {

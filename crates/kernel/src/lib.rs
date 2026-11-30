@@ -62,6 +62,7 @@ mod presence;
 mod projection;
 pub mod props;
 mod resources;
+mod semantic;
 pub mod sightings;
 mod simulation;
 mod skills;

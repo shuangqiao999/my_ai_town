@@ -1693,6 +1693,8 @@ fn draft(verb: &str) -> ActionDraft {
         recipient: None,
         writing: None,
         gather: None,
+        action_id: None,
+        params: Default::default(),
         depends_on: None,
     }
 }

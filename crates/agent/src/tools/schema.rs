@@ -235,6 +235,11 @@ fn action() -> Value {
             ),
             "recipient": described(json!({"type":"string"}), "接受者村民 ID，仅道具声明支持时填"),
             "prop_id": described(json!({"type":"string"}), "道具 ID，与 intent 同级"),
+            "action_id": described(json!({"type":"string"}), "available_actions 的动作编号；旧动作可省略"),
+            "params": described(
+                json!({"type":"object","additionalProperties":{"type":"string"}}),
+                "新动作的少量参数，如 target/item/claim；按 available_actions 填"
+            ),
             "depends_on": {"type":"integer","minimum":0,"description":"同组前置动作的序号；前置失败则跳过本项"}
         }),
         &["intent"],
