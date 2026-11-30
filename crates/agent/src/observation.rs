@@ -674,7 +674,7 @@ fn people_here(world: &World, actor: &str, locale: &str) -> Vec<Value> {
         .filter(|id| id != actor)
         .filter_map(|id| {
             let other = world.actor(&id)?;
-            if other.locus.locale != locale {
+            if other.locus.locale != locale || !world.can_perceive_actor(actor, &id) {
                 return None;
             }
             let mut body = json!({
@@ -826,8 +826,19 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         .iter()
         .map(|i| interaction::observation(world, actor, i))
         .collect();
+    let perceived = world.perceived_actors(actor);
+    let heard = world.heard_actors(actor);
+    let unseen = heard.iter().filter(|id| !perceived.contains(id)).count();
+    let light = world.light_level(actor);
     let mut value = json!({
         "actor_id": actor,
+        "perception": {
+            "light": light.as_str(),
+            "light_label": light.label(),
+            "exposure": world.exposure_at(actor),
+            "sight": if light == kernel::perception::LightLevel::Bright { "wide" } else if light == kernel::perception::LightLevel::Dim { "near" } else { "touch" },
+            "hearing": "same_place"
+        },
         "environment": world.weather_context(actor),
         "inventory": inventory_view(world, actor),
         "sim_minutes": world.minutes(),
@@ -849,6 +860,12 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         "interactions": interactions,
         "nearby_chats": world.nearby_chats(actor),
     });
+    if unseen > 0 {
+        value["nearby_sounds"] = json!({
+            "unseen": unseen,
+            "hint": "附近有看不清或躲着的人，只能听到动静"
+        });
+    }
     if !a.states.is_empty() {
         value["states"] = json!(a
             .states

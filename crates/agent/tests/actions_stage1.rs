@@ -1,5 +1,5 @@
 use crate::support::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[test]
 fn life_request_gets_a_scene_capped_action_list() {
@@ -41,4 +41,21 @@ fn action_catalog_covers_all_batches_without_blowing_the_list() {
     let actions = body["available_actions"].as_array().unwrap();
     assert!((8..=15).contains(&actions.len()), "{actions:?}");
     assert!(serde_json::to_vec(actions).unwrap().len() < 8_000);
+}
+use kernel::state::{CharacterState, StateKind};
+
+#[test]
+fn hidden_people_disappear_from_observation_but_leave_a_sound_hint() {
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    w.apply_state(
+        "r2",
+        CharacterState::new(StateKind::Hidden, "躲藏", 420.0, Some(30.0), None),
+    )
+    .unwrap();
+    let (observation, _) = agent::observation::observe(&w, "r1", 0).unwrap();
+    assert_eq!(observation["people_here"], json!([]));
+    assert_eq!(observation["nearby_sounds"]["unseen"], json!(1));
+    assert_eq!(observation["perception"]["sight"], json!("near"));
+    assert!(observation["perception"]["exposure"].is_string());
 }

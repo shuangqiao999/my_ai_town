@@ -117,7 +117,17 @@ impl World {
     pub fn nearby_chats(&self, actor: &str) -> Vec<protocol::NearbyChat> {
         self.actors
             .get(actor)
-            .map(|a| self.interactions.nearby_chats(&self.actors, a))
+            .map(|a| {
+                self.interactions
+                    .nearby_chats(&self.actors, a)
+                    .into_iter()
+                    .filter(|chat| {
+                        chat.members
+                            .iter()
+                            .any(|member| self.can_hear_actor(actor, member))
+                    })
+                    .collect()
+            })
             .unwrap_or_default()
     }
 

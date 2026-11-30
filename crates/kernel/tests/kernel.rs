@@ -23,6 +23,7 @@ mod island;
 mod lease;
 mod lifecycle;
 mod ownership;
+mod perception;
 mod physiology;
 mod precise_navigation;
 mod props;
