@@ -173,6 +173,31 @@ pub(crate) struct ConsolidationV2Record {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct LessonLifecycleReply {
+    pub lifecycle_record: LessonLifecycleRecord,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LessonLifecycleRecord {
+    pub period_summary: String,
+    #[serde(default)]
+    pub transitions: Vec<LessonTransition>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LessonTransition {
+    pub lesson_id: String,
+    pub to_status: protocol::LessonStatus,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct LessonInput {
     pub lesson_id: String,
     pub text: String,
@@ -499,6 +524,33 @@ impl ConsolidationV2Reply {
     }
 }
 
+impl LessonLifecycleReply {
+    pub(crate) fn parse(content: &str) -> Result<Self, String> {
+        parse_json(content)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let record = &self.lifecycle_record;
+        if record.period_summary.trim().is_empty()
+            || record.period_summary.chars().count() > 240
+            || record.transitions.len() > 20
+        {
+            return Err("生命周期审计摘要或条数无效".into());
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for transition in &record.transitions {
+            if transition.lesson_id.trim().is_empty()
+                || transition.reason.chars().count() > 160
+                || transition.evidence.len() > 8
+                || !ids.insert(&transition.lesson_id)
+            {
+                return Err("生命周期转换无效".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl LessonInput {
     fn validate(&self) -> Result<(), String> {
         if self.lesson_id.trim().is_empty()
@@ -640,6 +692,17 @@ pub(crate) fn consolidation_v2_tool() -> Value {
     })
 }
 
+pub(crate) fn lesson_lifecycle_tool() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": LESSON_LIFECYCLE_TOOL,
+            "description": "提交教训生命周期审计结果的 JSON。只调整教训状态，不执行世界动作。",
+            "parameters": lesson_lifecycle_schema()
+        }
+    })
+}
+
 pub(crate) fn meta_learning_tool() -> Value {
     json!({
         "type": "function",
@@ -658,6 +721,7 @@ pub(crate) fn request_schema(kind: RequestKind) -> Value {
         RequestKind::Calibration => calibration_schema(),
         RequestKind::MetaLearningReview => meta_learning_schema(),
         RequestKind::ConsolidationV2 => consolidation_v2_schema(),
+        RequestKind::LessonLifecycle => lesson_lifecycle_schema(),
         _ => json!(false),
     }
 }
@@ -870,6 +934,38 @@ fn consolidation_v2_schema() -> Value {
                     "lesson_revisions": {"type": "array", "maxItems": 8, "items": revision_schema()},
                     "meta_lessons": {"type": "array", "maxItems": 8, "items": lesson_input_schema()},
                     "usage_updates": {"type": "array", "maxItems": 12, "items": usage_update_schema()}
+                },
+                "additionalProperties": false
+            }
+        },
+        "additionalProperties": false
+    })
+}
+
+fn lesson_lifecycle_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["lifecycle_record"],
+        "properties": {
+            "lifecycle_record": {
+                "type": "object",
+                "required": ["period_summary", "transitions"],
+                "properties": {
+                    "period_summary": {"type": "string", "maxLength": 240},
+                    "transitions": {
+                        "type": "array", "maxItems": 20,
+                        "items": {
+                            "type": "object",
+                            "required": ["lesson_id", "to_status", "reason", "evidence"],
+                            "properties": {
+                                "lesson_id": {"type": "string", "maxLength": 80},
+                                "to_status": {"enum": ["candidate", "supported", "weakened", "rejected", "retired", "unstable"]},
+                                "reason": {"type": "string", "maxLength": 160},
+                                "evidence": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 100}}
+                            },
+                            "additionalProperties": false
+                        }
+                    }
                 },
                 "additionalProperties": false
             }

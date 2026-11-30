@@ -401,6 +401,7 @@ pub fn apply_reflection(
     session.memory_candidates.clear();
     session.needs_calibration = growth;
     session.needs_consolidation_v2 = growth;
+    session.note_consolidation_period();
     Ok(())
 }
 fn replace(session: &mut Session, mut page: Page) {

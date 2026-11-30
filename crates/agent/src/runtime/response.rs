@@ -143,6 +143,10 @@ impl ResidentRuntime {
             self.settle_consolidation_v2(world, s, &round, env.reply);
             return true;
         }
+        if round.kind == RequestKind::LessonLifecycle {
+            self.settle_lesson_lifecycle(world, s, &round, env.reply);
+            return true;
+        }
         if round.kind == RequestKind::Calibration {
             self.settle_calibration(world, s, &round, env.reply);
             return true;
@@ -785,6 +789,56 @@ impl ResidentRuntime {
         self.finish_after_consolidation(world, s);
     }
 
+    fn settle_lesson_lifecycle(
+        &mut self,
+        world: &mut World,
+        s: &mut Session,
+        round: &RepliedRound,
+        reply: Result<ModelReply, ModelError>,
+    ) {
+        let reply = reply.and_then(|reply| {
+            reply.validate()?;
+            Ok(reply)
+        });
+        let arguments = single_growth_call(&reply, crate::growth::LESSON_LIFECYCLE_TOOL);
+        let parsed = arguments
+            .as_ref()
+            .and_then(|v| serde_json::to_string(v).ok())
+            .and_then(|text| crate::growth::LessonLifecycleReply::parse(&text).ok())
+            .filter(|p| p.validate().is_ok());
+        let Some(parsed) = parsed else {
+            self.ledger_close(round.id, RequestStatus::Failed, "生命周期审计结果无效");
+            self.finish_growth_chain(world, s);
+            return;
+        };
+        let at = world.minutes();
+        let summary = parsed.lifecycle_record.period_summary.clone();
+        let transitions: Vec<_> = parsed
+            .lifecycle_record
+            .transitions
+            .into_iter()
+            .filter(|transition| s.lessons.contains_key(&transition.lesson_id))
+            .collect();
+        let record = s.apply_lesson_lifecycle(&summary, transitions, at);
+        self.ledger_close(round.id, RequestStatus::Adopted, "生命周期审计已应用");
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "lesson_lifecycle",
+                json!({
+                    "summary": record.period_summary,
+                    "transitions": record.transitions.len(),
+                    "retired": record.retired_lessons.len(),
+                    "revived": record.revived_lessons.len(),
+                    "unstable": record.unstable_lessons.len()
+                }),
+            )
+            .request(round.id),
+        );
+        self.finish_growth_chain(world, s);
+    }
+
     fn finish_after_consolidation(&mut self, world: &World, s: &mut Session) {
         self.finish_growth_chain(world, s);
     }
@@ -1225,6 +1279,12 @@ impl ResidentRuntime {
         if world.features().growth_consolidation_v2 && s.needs_consolidation_v2 {
             s.needs_consolidation_v2 = false;
             self.begin_consolidation_v2(world, s);
+            return;
+        }
+        if world.features().growth_lesson_lifecycle
+            && s.lifecycle_due(self.growth_rules.lesson_lifecycle_periods)
+        {
+            self.begin_lesson_lifecycle(world, s);
             return;
         }
         if s.needs_calibration {

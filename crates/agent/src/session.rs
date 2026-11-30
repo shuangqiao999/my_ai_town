@@ -777,6 +777,70 @@ impl Session {
         record
     }
 
+    pub fn note_consolidation_period(&mut self) {
+        self.lifecycle_periods = self.lifecycle_periods.saturating_add(1);
+    }
+
+    pub fn lifecycle_due(&self, periods: u32) -> bool {
+        periods > 0 && self.lifecycle_periods >= periods
+    }
+
+    pub fn apply_lesson_lifecycle(
+        &mut self,
+        period_summary: &str,
+        transitions: Vec<crate::growth::LessonTransition>,
+        at: f64,
+    ) -> protocol::LessonLifecycleRecordView {
+        let mut views = Vec::new();
+        let mut retired = Vec::new();
+        let mut revived = Vec::new();
+        let mut unstable = Vec::new();
+        for transition in transitions {
+            let Some(lesson) = self.lessons.get_mut(&transition.lesson_id) else {
+                continue;
+            };
+            let from = lesson.status;
+            if from == transition.to_status {
+                continue;
+            }
+            lesson.status = transition.to_status;
+            lesson.updated_at = at;
+            if transition.to_status == protocol::LessonStatus::Unstable {
+                self.meta_unstable_flags
+                    .insert(transition.lesson_id.clone());
+                unstable.push(transition.lesson_id.clone());
+            }
+            if transition.to_status == protocol::LessonStatus::Retired {
+                retired.push(transition.lesson_id.clone());
+            }
+            if from == protocol::LessonStatus::Retired
+                && transition.to_status != protocol::LessonStatus::Retired
+            {
+                revived.push(transition.lesson_id.clone());
+            }
+            views.push(protocol::LessonTransitionView {
+                lesson_id: transition.lesson_id,
+                from_status: from,
+                to_status: transition.to_status,
+                reason: transition.reason,
+                evidence: transition.evidence,
+            });
+        }
+        let record = protocol::LessonLifecycleRecordView {
+            sim_minutes: at,
+            clock: kernel::clock_string(at),
+            period_summary: period_summary.into(),
+            transitions: views,
+            retired_lessons: retired,
+            revived_lessons: revived,
+            unstable_lessons: unstable,
+        };
+        self.last_lifecycle_run_at = Some(at);
+        self.lifecycle_periods = 0;
+        self.push_lifecycle(record.clone());
+        record
+    }
+
     fn apply_lesson_revision(&mut self, revision: protocol::LessonRevisionView, at: f64) {
         let Some(mut lesson) = self.lessons.get(&revision.lesson_id).cloned() else {
             return;

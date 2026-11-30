@@ -162,6 +162,36 @@ impl ResidentRuntime {
         );
     }
 
+    pub(super) fn begin_lesson_lifecycle(&mut self, world: &World, s: &mut Session) {
+        if !world.features().growth_lesson_lifecycle
+            || !s.action_reflection
+            || s.in_flight.is_some()
+        {
+            return;
+        }
+        let body = json!({
+            "task": "教训生命周期审计：输出 JSON 状态转换，不执行动作。",
+            "time": world.clock(),
+            "character": s.instructions,
+            "periods_since_last_audit": s.lifecycle_periods,
+            "last_lifecycle_run_at": s.last_lifecycle_run_at,
+            "structured_lessons": s.active_lessons(24),
+            "all_lessons": s.lessons.values().collect::<Vec<_>>(),
+            "meta_unstable_flags": s.meta_unstable_flags,
+            "recent_lifecycle_records": s.lifecycle_records.iter().rev().take(3).collect::<Vec<_>>(),
+            "recent_outcomes": s.outcome_records.iter().rev().take(8).collect::<Vec<_>>(),
+            "self_model": s.self_model
+        });
+        self.queue_growth_request(
+            world,
+            s,
+            RequestKind::LessonLifecycle,
+            prompts::lesson_lifecycle_system(),
+            body,
+            vec![growth::lesson_lifecycle_tool()],
+        );
+    }
+
     /// 周期整理成功后发起一次人格校准；额度不足或没有成长能力时跳过。
     pub(super) fn begin_calibration(&mut self, world: &World, s: &mut Session) {
         if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
