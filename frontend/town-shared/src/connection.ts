@@ -153,11 +153,15 @@ export function createConnection(
       hadClose = true
       retry()
     }
-    ws.onmessage = (event) => {
+    const receive = (text: string) => {
+      const body = text.replace(/^\uFEFF/, '').trim()
+      if (!body) return
       let message: ServerMsg
       try {
-        message = JSON.parse(event.data)
-      } catch {
+        message = JSON.parse(body)
+      } catch (error) {
+        // 有些 WebView 会把文本帧交给页面时包成 Blob；先解码，真正的坏帧才记一条。
+        console.warn('[town] 服务端 WebSocket 帧不是 JSON', text.slice(0, 120), error)
         events.local('收到无法解析的服务端消息，已忽略', true)
         return
       }
@@ -178,6 +182,24 @@ export function createConnection(
       }
       if (message.type === 'world_identity' || settle(message)) return
       events.message(message)
+    }
+    ws.onmessage = (event) => {
+      if (typeof event.data === 'string') {
+        receive(event.data)
+        return
+      }
+      if (event.data instanceof Blob) {
+        event.data.text().then(receive, (error) => {
+          console.warn('[town] 服务端 WebSocket Blob 解码失败', error)
+          events.local('收到无法解析的服务端消息，已忽略', true)
+        })
+        return
+      }
+      if (event.data instanceof ArrayBuffer) {
+        receive(new TextDecoder().decode(event.data))
+        return
+      }
+      events.local('收到无法解析的服务端消息，已忽略', true)
     }
   }
 
