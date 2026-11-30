@@ -39,8 +39,13 @@ impl ResidentRuntime {
             Err(_) => return,
         };
         let (observation, _) = context::view::observation(s, &raw, 16_000);
-        let body = json!({
-            "task": "行动后对照：输出 JSON 评估结果，不执行新动作。",
+        let v2 = world.features().growth_post_review_v2;
+        let mut body = json!({
+            "task": if v2 {
+                "行动后归因：输出 JSON 评估结果、失败归因、教训效果和误用信号，不执行新动作。"
+            } else {
+                "行动后对照：输出 JSON 评估结果，不执行新动作。"
+            },
             "time": world.clock(),
             "character": s.instructions,
             "pre_reflection": {
@@ -50,7 +55,10 @@ impl ResidentRuntime {
                 "goal_alignment": pending.pre_view.goal_alignment,
                 "risk": pending.pre_view.risk,
                 "confidence": pending.pre_view.confidence,
-                "reason": pending.pre_view.reason
+                "reason": pending.pre_view.reason,
+                "referenced_lessons": pending.pre_view.referenced_lessons,
+                "lesson_applicability": pending.pre_view.lesson_applicability,
+                "lesson_usage_plan": pending.pre_view.lesson_usage_plan
             },
             "executed_calls": pending
                 .executed_calls
@@ -61,6 +69,18 @@ impl ResidentRuntime {
             "observation_after": observation,
             "goals": context::view::goals(s)
         });
+        if v2 {
+            body["structured_lessons"] = json!(s.active_lessons(12));
+            self.queue_growth_request(
+                world,
+                s,
+                RequestKind::PostActionReviewV2,
+                prompts::post_review_v2_system(),
+                body,
+                vec![growth::post_v2_tool()],
+            );
+            return;
+        }
         self.queue_growth_request(
             world,
             s,

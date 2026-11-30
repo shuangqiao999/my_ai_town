@@ -740,6 +740,94 @@ impl Session {
         }
     }
 
+    pub fn record_lesson_effect(
+        &mut self,
+        lesson_id: &str,
+        effect: protocol::LessonEffect,
+        outcome_id: &str,
+        at: f64,
+    ) -> bool {
+        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+            return false;
+        };
+        match effect {
+            protocol::LessonEffect::Helpful => {
+                lesson.usage_stats.helpful = lesson.usage_stats.helpful.saturating_add(1);
+                lesson.confidence = (lesson.confidence + 0.05).clamp(0.0, 1.0);
+                if lesson.status == protocol::LessonStatus::Candidate {
+                    lesson.status = protocol::LessonStatus::Supported;
+                }
+                push_evidence(
+                    &mut lesson.evidence_for,
+                    evidence_ref(outcome_id, at, "行动结果支持"),
+                );
+            }
+            protocol::LessonEffect::Harmful => {
+                lesson.usage_stats.harmful = lesson.usage_stats.harmful.saturating_add(1);
+                lesson.confidence = (lesson.confidence - 0.1).clamp(0.0, 1.0);
+                if matches!(
+                    lesson.status,
+                    protocol::LessonStatus::Candidate | protocol::LessonStatus::Supported
+                ) {
+                    lesson.status = protocol::LessonStatus::Weakened;
+                }
+                push_evidence(
+                    &mut lesson.evidence_against,
+                    evidence_ref(outcome_id, at, "行动结果不利"),
+                );
+            }
+            protocol::LessonEffect::Neutral => {
+                lesson.usage_stats.neutral = lesson.usage_stats.neutral.saturating_add(1);
+            }
+            protocol::LessonEffect::Unknown => {}
+        }
+        lesson.updated_at = at;
+        true
+    }
+
+    pub fn mark_lesson_misapplied(&mut self, lesson_id: &str, outcome_id: &str, at: f64) -> bool {
+        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+            return false;
+        };
+        lesson.status = protocol::LessonStatus::Unstable;
+        lesson.confidence = (lesson.confidence - 0.1).clamp(0.0, 1.0);
+        lesson.updated_at = at;
+        push_evidence(
+            &mut lesson.evidence_against,
+            evidence_ref(outcome_id, at, "被误用"),
+        );
+        true
+    }
+
+    pub fn active_lessons(&self, limit: usize) -> Vec<&protocol::LessonView> {
+        let mut lessons: Vec<_> = self
+            .lessons
+            .values()
+            .filter(|lesson| {
+                !matches!(
+                    lesson.status,
+                    protocol::LessonStatus::Retired | protocol::LessonStatus::Rejected
+                )
+            })
+            .collect();
+        lessons.sort_by(|a, b| {
+            b.confidence
+                .total_cmp(&a.confidence)
+                .then(b.updated_at.total_cmp(&a.updated_at))
+        });
+        lessons.truncate(limit);
+        lessons
+    }
+
+    pub fn note_lesson_reference(&mut self, lesson_ids: &[String], at: f64) {
+        for id in lesson_ids {
+            if let Some(lesson) = self.lessons.get_mut(id) {
+                lesson.usage_stats.referenced = lesson.usage_stats.referenced.saturating_add(1);
+                lesson.usage_stats.last_referenced_at = Some(at);
+            }
+        }
+    }
+
     /// 实际成功提交了相关动作后，把对应教训标记为已执行并移出待办。
     pub fn mark_lessons_for_calls(&mut self, calls: &[ToolCall], now: f64) {
         if calls.is_empty() {
@@ -1081,6 +1169,28 @@ impl Session {
         self.folded.known_tokens = None;
         Some(stamp)
     }
+}
+
+fn evidence_ref(outcome_id: &str, at: f64, note: &str) -> protocol::EvidenceRefView {
+    protocol::EvidenceRefView {
+        event_id: outcome_id.into(),
+        tick: at,
+        outcome_id: outcome_id.into(),
+        note: note.into(),
+    }
+}
+
+fn push_evidence(list: &mut Vec<protocol::EvidenceRefView>, value: protocol::EvidenceRefView) {
+    if list
+        .iter()
+        .any(|item| item.outcome_id == value.outcome_id && item.note == value.note)
+    {
+        return;
+    }
+    if list.len() >= 8 {
+        list.remove(0);
+    }
+    list.push(value);
 }
 
 fn lesson_similar(a: &str, b: &str) -> bool {

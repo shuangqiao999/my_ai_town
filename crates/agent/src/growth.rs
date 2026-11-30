@@ -7,7 +7,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(crate) const POST_TOOL: &str = "submit_post_review";
+pub(crate) const POST_V2_TOOL: &str = "submit_post_review_v2";
 pub(crate) const CALIBRATION_TOOL: &str = "submit_calibration";
+pub(crate) const CONSOLIDATION_V2_TOOL: &str = "submit_consolidation_v2";
+pub(crate) const META_LEARNING_TOOL: &str = "submit_meta_learning";
+pub(crate) const LESSON_LIFECYCLE_TOOL: &str = "submit_lesson_lifecycle";
 
 /// 独立成长配置，由 host 从 config/growth.json 读入；不写入世界存档。
 #[derive(Debug, Clone, Deserialize)]
@@ -64,6 +68,64 @@ pub(crate) struct OutcomeRecord {
     #[serde(default)]
     pub lesson: String,
     pub confidence_delta: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PostActionReviewV2Reply {
+    pub outcome_record: OutcomeRecordV2,
+    pub memory_candidate: MemoryCandidate,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OutcomeRecordV2 {
+    pub summary: String,
+    pub prediction_accuracy: PredictionAccuracy,
+    pub goal_progress: GoalProgress,
+    pub goal_note: String,
+    #[serde(default)]
+    pub unexpected_effects: Vec<String>,
+    #[serde(default)]
+    pub lesson: String,
+    pub confidence_delta: f64,
+    #[serde(default)]
+    pub failure_attribution: Option<FailureAttributionInput>,
+    #[serde(default)]
+    pub lesson_effectiveness: Vec<LessonEffectivenessInput>,
+    #[serde(default)]
+    pub misapplication_signal: Option<MisapplicationSignalInput>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FailureAttributionInput {
+    pub kind: protocol::FailureAttributionKind,
+    #[serde(default)]
+    pub lesson_id: Option<String>,
+    #[serde(default)]
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LessonEffectivenessInput {
+    pub lesson_id: String,
+    pub effect: protocol::LessonEffect,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MisapplicationSignalInput {
+    pub is_misapplication: bool,
+    #[serde(default)]
+    pub misapplied_lesson_id: Option<String>,
+    #[serde(default)]
+    pub why_misapplied: Option<protocol::MisapplicationReason>,
+    #[serde(default)]
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -163,6 +225,88 @@ impl PostActionReviewReply {
     }
 }
 
+impl PostActionReviewV2Reply {
+    pub(crate) fn parse(content: &str) -> Result<Self, String> {
+        parse_json(content)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if !(0.0..=1.0).contains(&self.memory_candidate.importance)
+            || !(-1.0..=1.0).contains(&self.outcome_record.confidence_delta)
+        {
+            return Err("importance 或 confidence_delta 超出范围".into());
+        }
+        if self.outcome_record.lesson_effectiveness.len() > 6 {
+            return Err("教训效果最多 6 条".into());
+        }
+        if self
+            .outcome_record
+            .lesson_effectiveness
+            .iter()
+            .any(|item| item.lesson_id.trim().is_empty())
+        {
+            return Err("教训效果缺少 lesson_id".into());
+        }
+        if let Some(signal) = &self.outcome_record.misapplication_signal {
+            if signal.is_misapplication
+                && signal
+                    .misapplied_lesson_id
+                    .as_deref()
+                    .is_none_or(str::is_empty)
+            {
+                return Err("误用信号缺少 lesson_id".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn outcome_view(&self, at: f64) -> OutcomeRecordView {
+        let record = &self.outcome_record;
+        OutcomeRecordView {
+            sim_minutes: at,
+            clock: kernel::clock_string(at),
+            summary: cut(&record.summary, 160),
+            prediction_accuracy: record.prediction_accuracy,
+            goal_progress: record.goal_progress,
+            goal_note: cut(&record.goal_note, 120),
+            unexpected_effects: record
+                .unexpected_effects
+                .iter()
+                .map(|t| cut(t, 80))
+                .collect(),
+            lesson: cut(&record.lesson, 120),
+            confidence_delta: record.confidence_delta,
+            failure_attribution: record.failure_attribution.as_ref().map(|failure| {
+                protocol::FailureAttributionView {
+                    kind: failure.kind,
+                    lesson_id: failure.lesson_id.clone().filter(|id| !id.is_empty()),
+                    explanation: cut(&failure.explanation, 120),
+                }
+            }),
+            lesson_effectiveness: record
+                .lesson_effectiveness
+                .iter()
+                .map(|effect| protocol::LessonEffectivenessView {
+                    lesson_id: effect.lesson_id.clone(),
+                    effect: effect.effect,
+                    reason: cut(&effect.reason, 120),
+                })
+                .collect(),
+            misapplication_signal: record.misapplication_signal.as_ref().map(|signal| {
+                protocol::MisapplicationSignalView {
+                    is_misapplication: signal.is_misapplication,
+                    misapplied_lesson_id: signal
+                        .misapplied_lesson_id
+                        .clone()
+                        .filter(|id| !id.is_empty()),
+                    why_misapplied: signal.why_misapplied,
+                    detail: cut(&signal.detail, 120),
+                }
+            }),
+        }
+    }
+}
+
 impl CalibrationReply {
     pub(crate) fn parse(content: &str) -> Result<Self, String> {
         parse_json(content)
@@ -225,6 +369,17 @@ pub(crate) fn post_tool() -> Value {
     })
 }
 
+pub(crate) fn post_v2_tool() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": POST_V2_TOOL,
+            "description": "提交行动后归因与教训效果评估的 JSON。只记录，不执行世界动作。",
+            "parameters": post_v2_schema()
+        }
+    })
+}
+
 pub(crate) fn calibration_tool() -> Value {
     json!({
         "type": "function",
@@ -239,6 +394,7 @@ pub(crate) fn calibration_tool() -> Value {
 pub(crate) fn request_schema(kind: RequestKind) -> Value {
     match kind {
         RequestKind::PostActionReview => post_schema(),
+        RequestKind::PostActionReviewV2 => post_v2_schema(),
         RequestKind::Calibration => calibration_schema(),
         _ => json!(false),
     }
@@ -260,6 +416,74 @@ fn post_schema() -> Value {
                     "unexpected_effects": {"type": "array", "items": {"type": "string", "maxLength": 80}},
                     "lesson": {"type": "string", "maxLength": 120},
                     "confidence_delta": {"type": "number", "minimum": -1, "maximum": 1}
+                },
+                "additionalProperties": false
+            },
+            "memory_candidate": {
+                "type": "object",
+                "required": ["text", "importance", "tags"],
+                "properties": {
+                    "text": {"type": "string", "maxLength": 160},
+                    "importance": {"type": "number", "minimum": 0, "maximum": 1},
+                    "tags": {"type": "array", "items": {"enum": ["survival", "social", "goal", "risk", "identity", "skill"]}}
+                },
+                "additionalProperties": false
+            }
+        },
+        "additionalProperties": false
+    })
+}
+
+fn post_v2_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["outcome_record", "memory_candidate"],
+        "properties": {
+            "outcome_record": {
+                "type": "object",
+                "required": ["summary", "prediction_accuracy", "goal_progress", "goal_note", "unexpected_effects", "lesson", "confidence_delta", "failure_attribution", "lesson_effectiveness", "misapplication_signal"],
+                "properties": {
+                    "summary": {"type": "string", "maxLength": 160},
+                    "prediction_accuracy": {"enum": ["accurate", "optimistic", "pessimistic", "unknown"]},
+                    "goal_progress": {"enum": ["advanced", "stalled", "regressed", "unknown"]},
+                    "goal_note": {"type": "string", "maxLength": 120},
+                    "unexpected_effects": {"type": "array", "items": {"type": "string", "maxLength": 80}},
+                    "lesson": {"type": "string", "maxLength": 120},
+                    "confidence_delta": {"type": "number", "minimum": -1, "maximum": 1},
+                    "failure_attribution": {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "kind": {"enum": ["none", "action_choice", "lesson_misapplication", "information_gap", "environment_change", "execution_error"]},
+                            "lesson_id": {"type": ["string", "null"], "maxLength": 80},
+                            "explanation": {"type": "string", "maxLength": 120}
+                        },
+                        "required": ["kind", "explanation"],
+                        "additionalProperties": false
+                    },
+                    "lesson_effectiveness": {
+                        "type": "array", "maxItems": 6,
+                        "items": {
+                            "type": "object",
+                            "required": ["lesson_id", "effect", "reason"],
+                            "properties": {
+                                "lesson_id": {"type": "string", "maxLength": 80},
+                                "effect": {"enum": ["helpful", "neutral", "harmful", "unknown"]},
+                                "reason": {"type": "string", "maxLength": 120}
+                            },
+                            "additionalProperties": false
+                        }
+                    },
+                    "misapplication_signal": {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "is_misapplication": {"type": "boolean"},
+                            "misapplied_lesson_id": {"type": ["string", "null"], "maxLength": 80},
+                            "why_misapplied": {"type": ["string", "null"], "enum": ["condition_too_broad", "condition_missed", "context_misread", "lesson_outdated", "lesson_overgeneralized", null]},
+                            "detail": {"type": "string", "maxLength": 120}
+                        },
+                        "required": ["is_misapplication", "detail"],
+                        "additionalProperties": false
+                    }
                 },
                 "additionalProperties": false
             },

@@ -131,6 +131,10 @@ impl ResidentRuntime {
             self.settle_post_review(world, s, &round, env.reply);
             return true;
         }
+        if round.kind == RequestKind::PostActionReviewV2 {
+            self.settle_post_review_v2(world, s, &round, env.reply);
+            return true;
+        }
         if round.kind == RequestKind::Calibration {
             self.settle_calibration(world, s, &round, env.reply);
             return true;
@@ -487,6 +491,97 @@ impl ResidentRuntime {
             Trace::new(
                 "post_review",
                 json!({"summary": parsed.outcome_record.summary}),
+            )
+            .request(round.id),
+        );
+    }
+
+    fn settle_post_review_v2(
+        &mut self,
+        world: &mut World,
+        s: &mut Session,
+        round: &RepliedRound,
+        reply: Result<ModelReply, ModelError>,
+    ) {
+        let Some(pending) = self.take_pending_post_review(&s.actor_id) else {
+            self.ledger_close(round.id, RequestStatus::Failed, "缺少待评估的动作");
+            return;
+        };
+        let current = if pending.chat {
+            world.actor(&s.actor_id).is_some_and(|a| {
+                a.actions.agent_controlled
+                    && !a.needs.incapacitated()
+                    && !event_arrived(a, pending.seen_cursor, None)
+            })
+        } else {
+            still_current(world, &s.actor_id, &pending_review_stamp(&pending))
+        };
+        if !current {
+            self.ledger_close(round.id, RequestStatus::Outdated, "世界变化，跳过事后归因");
+            return;
+        }
+        let reply = reply.and_then(|reply| {
+            reply.validate()?;
+            Ok(reply)
+        });
+        let arguments = single_growth_call(&reply, crate::growth::POST_V2_TOOL);
+        let parsed = arguments
+            .as_ref()
+            .and_then(|v| serde_json::to_string(v).ok())
+            .and_then(|text| crate::growth::PostActionReviewV2Reply::parse(&text).ok())
+            .filter(|p| p.validate().is_ok());
+        let Some(parsed) = parsed else {
+            self.ledger_close(round.id, RequestStatus::Failed, "事后归因结果无效");
+            return;
+        };
+        let at = world.minutes();
+        let outcome_id = format!("outcome:{}", round.id);
+        let view = parsed.outcome_view(at);
+        s.push_outcome(view.clone());
+        for effect in &parsed.outcome_record.lesson_effectiveness {
+            s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
+        }
+        if let Some(signal) = &parsed.outcome_record.misapplication_signal {
+            if signal.is_misapplication {
+                if let Some(id) = signal.misapplied_lesson_id.as_deref() {
+                    s.mark_lesson_misapplied(id, &outcome_id, at);
+                }
+            }
+        }
+        if world.features().growth_pending_lessons
+            && !parsed.outcome_record.lesson.trim().is_empty()
+        {
+            s.add_pending_lesson(&parsed.outcome_record.lesson, &outcome_id, at);
+        }
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: s.worldview_anchors.clone(),
+        };
+        if parsed.memory_candidate.importance >= 0.3
+            && !parsed.memory_candidate.text.trim().is_empty()
+            && !matches!(
+                guard.assess(&parsed.memory_candidate.text),
+                crate::worldview::GuardOutcome::Reject(_)
+            )
+        {
+            s.push_memory_candidate(crate::session::MemoryCandidate {
+                at,
+                text: parsed.memory_candidate.text.clone(),
+                importance: parsed.memory_candidate.importance,
+                tags: parsed.memory_candidate.tags.clone(),
+            });
+        }
+        self.ledger_close(round.id, RequestStatus::Adopted, "行动后归因已记录");
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "post_review_v2",
+                json!({
+                    "summary": view.summary,
+                    "attribution": view.failure_attribution,
+                    "effects": view.lesson_effectiveness,
+                    "misapplication": view.misapplication_signal
+                }),
             )
             .request(round.id),
         );

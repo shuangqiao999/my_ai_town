@@ -13,6 +13,8 @@ const CHAT_RULES: &str = include_str!("../prompts/resident_chat.txt");
 const ACTION_REFLECTION_RULES: &str = include_str!("../prompts/resident_action_reflection.txt");
 /// 行动后结果评估规则。
 const POST_REVIEW_RULES: &str = include_str!("../prompts/resident_post_review.txt");
+/// 二阶行动后归因规则。
+const POST_REVIEW_V2_RULES: &str = include_str!("../prompts/resident_post_review_v2.txt");
 /// 人格与策略校准规则。
 const CALIBRATION_RULES: &str = include_str!("../prompts/resident_calibration.txt");
 
@@ -51,6 +53,10 @@ pub fn action_reflection_system() -> String {
 /// 行动后评估的 system。
 pub fn post_review_system() -> String {
     POST_REVIEW_RULES.into()
+}
+/// 二阶行动后归因的 system。
+pub fn post_review_v2_system() -> String {
+    POST_REVIEW_V2_RULES.into()
 }
 /// 人格校准的 system。
 pub fn calibration_system() -> String {
