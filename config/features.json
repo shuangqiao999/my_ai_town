@@ -10,5 +10,10 @@
   "culture": true,
   "economy": true,
   "finance": true,
-  "actions_core": true
+  "actions_core": true,
+  "growth_intent_goal": true,
+  "growth_pending_lessons": true,
+  "growth_last_seen": true,
+  "growth_calibration_feedback": true,
+  "growth_permission_guard": true
 }

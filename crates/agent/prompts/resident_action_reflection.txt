@@ -34,6 +34,8 @@
   memory_note：可选的新认知，最多 80 字；没有写空字符串。
   evidence_used：引用的记忆/教训/状态，每条最多 40 字，没有写空数组。
   personality_influence：人格参数如何影响这次判断，最多 60 字。
+  should_register_goal：当前执行动作是否有持续目标、且没有 active goal 覆盖；是填 true。
+  suggested_goal：需要登记时填一句目标标题，最多 80 字；不需要就空字符串。
 
 决策规则：
 - 先看 user 消息里的 available_actions，理解当前场景真正可用的动作；新动作通过 action_id 和参数提交，旧动作仍可用 intent.verb。

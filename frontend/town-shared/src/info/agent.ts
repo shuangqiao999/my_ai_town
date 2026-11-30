@@ -177,6 +177,14 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
     rows.push(text('p', `依据：${r.evidence_used.map(playerText).join('；')}`, 'dim'))
   if (r.personality_influence)
     rows.push(text('p', `人格影响：${playerText(r.personality_influence)}`, 'dim'))
+  if (r.should_register_goal)
+    rows.push(
+      text(
+        'p',
+        `建议登记目标${r.suggested_goal ? `：${playerText(r.suggested_goal)}` : ''}`,
+        'dim'
+      )
+    )
   return rows
 }
 

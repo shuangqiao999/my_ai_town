@@ -599,6 +599,11 @@ pub struct ActionReflectionView {
     pub evidence_used: Vec<String>,
     #[serde(default)]
     pub personality_influence: String,
+    /// 反思建议先登记目标，以及建议的目标标题。
+    #[serde(default)]
+    pub should_register_goal: bool,
+    #[serde(default)]
+    pub suggested_goal: String,
     /// 这次行动预计消耗和不确定性；让下一轮反思看到自己当时怎么估的。
     #[serde(default)]
     pub expected_cost: String,

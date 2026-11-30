@@ -159,6 +159,8 @@ fn detail_view() -> ResidentDetailView {
             memory_note: "先问再走".into(),
             evidence_used: vec!["上次走错路".into()],
             personality_influence: "谨慎让我先确认".into(),
+            should_register_goal: true,
+            suggested_goal: "先去图书馆".into(),
             expected_cost: "10 分钟".into(),
             uncertainty: 0.2,
             counterfactual: "问不到就自己找".into(),

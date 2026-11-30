@@ -143,6 +143,11 @@ impl ResidentRuntime {
             Vec::new()
         };
         let mental = s.mental_models_for(&[], 8);
+        let intents = if world.features().growth_intent_goal {
+            super::input::intent_hints(world, s)
+        } else {
+            Vec::new()
+        };
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -166,6 +171,7 @@ impl ResidentRuntime {
                 "goals": goals,
                 "recent_memories": memories,
                 "mental_models": mental.clone(),
+                "intent_without_goal": intents.clone(),
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
@@ -189,6 +195,7 @@ impl ResidentRuntime {
                 "goals": goals,
                 "recent_memories": memories,
                 "mental_models": mental.clone(),
+                "intent_without_goal": intents.clone(),
                 "last_reflection": s.last_action_reflection,
                 "personality": s.personality,
                 "self_model": s.self_model,
@@ -207,8 +214,13 @@ impl ResidentRuntime {
         };
         let tools = vec![action_reflection::tool_definition()];
         let tools_json = serde_json::to_string(&tools).expect("工具定义可序列化");
+        let mut system = prompts::action_reflection_system();
+        if world.features().growth_intent_goal {
+            system.push_str("\n\n");
+            system.push_str(prompts::ACTION_REFLECTION_GOAL_RULE);
+        }
         let messages = vec![
-            Message::text(Role::System, prompts::action_reflection_system()),
+            Message::text(Role::System, system),
             Message::text(Role::User, body.to_string()),
         ];
         let sent_bytes = wire_bytes(&messages) + tools_json.len() as u64;

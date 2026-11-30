@@ -256,14 +256,16 @@ impl ResidentRuntime {
         let mut map = observation::static_map(world, &s.actor_id)?;
         view::field(&mut s.input, &mut map, "known_places", 4_000);
         context::clean::clean(&mut map);
-        Ok(Message::text(
-            Role::System,
-            prompts::system_prompt(
-                &s.instructions,
-                &map.to_string(),
-                self.state.limits.calls_per_wake,
-            ),
-        ))
+        let mut prompt = prompts::system_prompt(
+            &s.instructions,
+            &map.to_string(),
+            self.state.limits.calls_per_wake,
+        );
+        if world.features().growth_intent_goal {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::INTENT_GOAL_RULE);
+        }
+        Ok(Message::text(Role::System, prompt))
     }
 
     /// 本轮 user 消息：观察必带，慢变字段没变时省略；目标、记忆索引、自动记忆与
@@ -280,6 +282,12 @@ impl ResidentRuntime {
             "observation".into(),
             omit_unchanged(s, &view::slim(observation)),
         );
+        if world.features().growth_intent_goal {
+            let hints = intent_hints(world, s);
+            if !hints.is_empty() {
+                body.insert("intent_without_goal".into(), json!(hints));
+            }
+        }
         if let Some(reminder) = &s.streaks.nudge {
             body.insert("reminder".into(), json!(reminder));
         }
@@ -400,6 +408,113 @@ impl ResidentRuntime {
 }
 
 /// 失败计数只跟处境走：地点、眼前道具、背包、人物、补给提示或事件变了，就重新开始。
+pub(super) fn intent_hints(world: &World, s: &Session) -> Vec<Value> {
+    let Some(actor) = world.actor(&s.actor_id) else {
+        return vec![];
+    };
+    let mut texts = Vec::new();
+    if let Some(reflection) = &s.last_action_reflection {
+        texts.push(reflection.internal_thought.as_str());
+    }
+    if let Some(thought) = &actor.journal.thought {
+        texts.push(thought.text.as_str());
+    }
+    for event in actor
+        .journal
+        .events
+        .iter()
+        .rev()
+        .filter(|event| event.kind == protocol::FactKind::Speech)
+        .take(3)
+    {
+        texts.push(event.text.as_str());
+    }
+    let mut hints = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for text in texts {
+        let Some(intent) = extract_intent(text) else {
+            continue;
+        };
+        if !seen.insert(intent.clone()) {
+            continue;
+        }
+        let place = world
+            .topo
+            .places
+            .iter()
+            .find(|place| text.contains(&place.name) || text.contains(&place.locale));
+        let verb = place.and_then(|place| {
+            world
+                .affordances
+                .options(&place.locale)
+                .iter()
+                .find(|spot| text.contains(&spot.verb))
+                .map(|spot| spot.verb.clone())
+        });
+        let condition = place
+            .zip(verb)
+            .map(|(place, verb)| json!({"kind":"action","verb":verb,"locale":place.locale}));
+        let covered = s
+            .goals
+            .values()
+            .filter(|goal| goal.status.is_open())
+            .any(|goal| {
+                condition.as_ref().is_some_and(|condition| {
+                    matches!(
+                        &goal.condition,
+                        crate::session::GoalCondition::Action { verb, locale }
+                            if condition["verb"].as_str() == Some(verb.as_str())
+                                && condition["locale"].as_str() == Some(locale.as_str())
+                    )
+                }) || goal.title.contains(&intent)
+                    || goal.commitment.contains(&intent)
+                    || goal.next_steps.iter().any(|step| step.contains(&intent))
+            });
+        if covered {
+            continue;
+        }
+        let mut hint = json!({"intent": intent, "detected_at": world.clock()});
+        if let Some(condition) = condition {
+            hint["suggested_goal"] = json!({
+                "title": hint["intent"],
+                "condition": condition
+            });
+        }
+        hints.push(hint);
+        if hints.len() >= 3 {
+            break;
+        }
+    }
+    hints
+}
+
+fn extract_intent(text: &str) -> Option<String> {
+    const MARKERS: [&str; 8] = [
+        "我要",
+        "我想",
+        "我打算",
+        "我应该",
+        "我得",
+        "准备",
+        "需要去",
+        "打算去",
+    ];
+    for marker in MARKERS {
+        let Some(start) = text.find(marker) else {
+            continue;
+        };
+        let rest = &text[start + marker.len()..];
+        let end = rest
+            .find(['。', '！', '？', '；', '\n', '，', ','])
+            .unwrap_or(rest.len());
+        let intent = rest[..end].trim();
+        if intent.chars().count() >= 2 {
+            return Some(intent.chars().take(40).collect());
+        }
+    }
+    None
+}
+
 fn situation_digest(observation: &Value) -> u64 {
     let parts: Vec<String> = [
         "locale",

@@ -651,6 +651,8 @@ export interface ActionReflectionView {
   target_justification?: string
   evidence_used?: string[]
   personality_influence?: string
+  should_register_goal?: boolean
+  suggested_goal?: string
   goal_alignment: ReflectionGoalAlignment
   risk: ReflectionRisk
   risk_note: string

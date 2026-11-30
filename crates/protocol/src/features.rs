@@ -18,4 +18,14 @@ pub struct FeatureFlags {
     pub finance: bool,
     /// 动作目录、状态和场景裁剪框架；关闭时旧动作注入与执行不变。
     pub actions_core: bool,
+    /// 未登记意图提示与 set_goal 引导。
+    pub growth_intent_goal: bool,
+    /// 已学到但未执行的教训追踪。
+    pub growth_pending_lessons: bool,
+    /// 人物最后已知位置与过时判断。
+    pub growth_last_seen: bool,
+    /// 校准结果进入生活决策与反思。
+    pub growth_calibration_feedback: bool,
+    /// 动作权限元数据与反思前权限校验。
+    pub growth_permission_guard: bool,
 }

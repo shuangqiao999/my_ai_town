@@ -95,6 +95,12 @@ pub const STALE_AFTER_NOTICE: &str = "请求期间收到重要通知，请先重
 pub const NO_ACTION_REMINDER: &str =
     "上一轮只有想法，没有提交任何动作。这一轮请直接提交前往、道具、停留或 wait_for；如果还想去某处，现在就出发，不要再只写打算。";
 
+/// 断点 1：持续行动先登记目标。只在 growth_intent_goal 开启时追加到生活请求。
+pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有持续性的行动（去某地、完成某事、帮助某人、看顾某处），先在同一回复里用 set_goal 登记，再执行 run_actions。调用顺序 set_goal 在前；不要只在想法里说“我要去做”。observation 的 intent_without_goal 是系统发现但还没登记目标的意图，看到它时优先补登记；不要为登记目标而登记没有实际动作的空目标。";
+
+/// 断点 1：行动前自省的补登记规则。
+pub const ACTION_REFLECTION_GOAL_RULE: &str = "如果 decision.calls 是执行类动作（非 wait_for、非观察），并且当前 active goal 没有覆盖该动作，correction_needed 必须为 true，并建议先 set_goal 登记目标。目标登记和动作执行可以放在同一回复的 calls 里，set_goal 在前，不要为登记目标单独用一次回复。suggested_goal 填一句目标标题；不要编造不存在的地点、动作或对象。";
+
 /// 静态地图里的基础动作说明；「前往」的参数写法只在这里说明。
 pub const GO_PARAMETERS: &str =
     "intent.locale 填 known_places.id，没去过的地方填 exits 里的 to；不填 target 和 prop_id，地名不拼进 verb";

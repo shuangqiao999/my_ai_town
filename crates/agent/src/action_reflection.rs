@@ -27,6 +27,10 @@ pub(crate) struct ActionReflectionReply {
     pub evidence_used: Vec<String>,
     #[serde(default)]
     pub personality_influence: String,
+    #[serde(default)]
+    pub should_register_goal: bool,
+    #[serde(default)]
+    pub suggested_goal: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -146,6 +150,8 @@ impl ActionReflectionReply {
             memory_note: cut(&self.memory_note, MEMORY_NOTE_CHARS),
             evidence_used: self.evidence_used.iter().map(|e| cut(e, 80)).collect(),
             personality_influence: cut(&self.personality_influence, 120),
+            should_register_goal: self.should_register_goal,
+            suggested_goal: cut(&self.suggested_goal, 80),
             expected_cost: cut(&self.reflection.expected_cost, COST_CHARS),
             uncertainty: self.reflection.uncertainty,
             counterfactual: cut(&self.reflection.counterfactual, ALTERNATIVE_CHARS),
@@ -218,7 +224,9 @@ pub(crate) fn result_schema() -> Value {
             },
             "memory_note": {"type": "string", "maxLength": MEMORY_NOTE_CHARS},
             "evidence_used": {"type": "array", "items": {"type": "string", "maxLength": 80}},
-            "personality_influence": {"type": "string", "maxLength": 120}
+            "personality_influence": {"type": "string", "maxLength": 120},
+            "should_register_goal": {"type": "boolean"},
+            "suggested_goal": {"type": "string", "maxLength": 80}
         },
         "required": ["internal_thought", "reflection", "decision"],
         "additionalProperties": false
