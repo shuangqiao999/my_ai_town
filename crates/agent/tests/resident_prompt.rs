@@ -231,6 +231,11 @@ impl Scene {
             RequestKind::ActionReflection => ("submit_action_reflection", json!({})),
             RequestKind::PostActionReview => ("submit_post_review", json!({})),
             RequestKind::Calibration => ("submit_calibration", json!({})),
+            RequestKind::PostActionReviewV2 => ("submit_post_review_v2", json!({})),
+            RequestKind::PreActionReflectionV3 => ("submit_action_reflection", json!({})),
+            RequestKind::MetaLearningReview => ("submit_meta_learning", json!({})),
+            RequestKind::ConsolidationV2 => ("submit_consolidation_v2", json!({})),
+            RequestKind::LessonLifecycle => ("submit_lesson_lifecycle", json!({})),
         };
         self.answer(q, vec![call]);
     }

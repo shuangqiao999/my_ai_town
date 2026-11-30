@@ -528,6 +528,8 @@ pub struct Session {
     /// 刚完成一次带成长字段的整理，需要紧接着做人格校准。
     #[serde(default)]
     pub needs_calibration: bool,
+    #[serde(default)]
+    pub needs_consolidation_v2: bool,
     #[serde(flatten)]
     wake: Wake,
     #[serde(flatten)]
@@ -587,6 +589,7 @@ impl Session {
             mental_models: BTreeMap::new(),
             replan_note: None,
             needs_calibration: false,
+            needs_consolidation_v2: false,
             wake: Default::default(),
             streaks: Default::default(),
             folded: Default::default(),
@@ -663,6 +666,7 @@ impl Session {
             mental_models: self.mental_models.clone(),
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
+            needs_consolidation_v2: self.needs_consolidation_v2,
             wake: self.wake.clone(),
             streaks: self.streaks.clone(),
             folded: Folded {
@@ -714,6 +718,181 @@ impl Session {
             candidate,
             MEMORY_CANDIDATES_MAX,
         );
+    }
+
+    pub fn apply_consolidation_v2(
+        &mut self,
+        period_summary: &str,
+        new_lessons: Vec<protocol::LessonView>,
+        revisions: Vec<protocol::LessonRevisionView>,
+        meta_lessons: Vec<protocol::LessonView>,
+        usage_updates: Vec<protocol::LessonUsageUpdateView>,
+        at: f64,
+    ) -> protocol::ConsolidationRecordView {
+        for lesson in new_lessons.iter().chain(&meta_lessons) {
+            self.lessons
+                .insert(lesson.lesson_id.clone(), lesson.clone());
+        }
+        for revision in revisions.clone() {
+            self.apply_lesson_revision(revision, at);
+        }
+        for update in &usage_updates {
+            let Some(lesson) = self.lessons.get_mut(&update.lesson_id) else {
+                continue;
+            };
+            lesson.usage_stats.helpful = lesson.usage_stats.helpful.saturating_add(update.helpful);
+            lesson.usage_stats.neutral = lesson.usage_stats.neutral.saturating_add(update.neutral);
+            lesson.usage_stats.harmful = lesson.usage_stats.harmful.saturating_add(update.harmful);
+            if let Some(status) = update.new_status {
+                lesson.status = status;
+            }
+            lesson.updated_at = at;
+        }
+        self.pending_revisions.clear();
+        self.pending_meta_lessons.clear();
+        self.memory_candidates.clear();
+        let lessons = new_lessons
+            .iter()
+            .map(|lesson| protocol::ConsolidatedLessonView {
+                text: lesson.text.clone(),
+                evidence: String::new(),
+                confidence: lesson.confidence,
+                tags: Vec::new(),
+            })
+            .collect();
+        let record = protocol::ConsolidationRecordView {
+            sim_minutes: at,
+            clock: kernel::clock_string(at),
+            period_summary: period_summary.into(),
+            lessons,
+            new_lessons,
+            lesson_revisions: revisions,
+            meta_lessons,
+            usage_updates,
+            relationship_updates: Vec::new(),
+            self_model: self.self_model.clone(),
+            goal_adjustment: self.pending_goal_adjustment.clone(),
+        };
+        self.push_consolidation(record.clone());
+        record
+    }
+
+    fn apply_lesson_revision(&mut self, revision: protocol::LessonRevisionView, at: f64) {
+        let Some(mut lesson) = self.lessons.get(&revision.lesson_id).cloned() else {
+            return;
+        };
+        lesson.updated_at = at;
+        lesson.generation = lesson.generation.saturating_add(1);
+        lesson.speculative = revision.evidence.is_empty();
+        match revision.action {
+            protocol::LessonRevisionAction::Refine => {
+                if let Some(text) = revision.new_text.filter(|text| !text.trim().is_empty()) {
+                    lesson.text = text.chars().take(160).collect();
+                }
+                if !revision.new_applicable_when.is_empty()
+                    || !revision.new_not_applicable_when.is_empty()
+                {
+                    lesson.applicable_when = revision.new_applicable_when.clone();
+                    lesson.not_applicable_when = revision.new_not_applicable_when.clone();
+                }
+                if let Some(confidence) = revision.new_confidence {
+                    lesson.confidence = confidence.clamp(0.0, 1.0);
+                }
+            }
+            protocol::LessonRevisionAction::Weaken => {
+                lesson.confidence = revision
+                    .new_confidence
+                    .unwrap_or((lesson.confidence - 0.1).max(0.0))
+                    .clamp(0.0, 1.0);
+                lesson.status = protocol::LessonStatus::Weakened;
+            }
+            protocol::LessonRevisionAction::Retire => {
+                lesson.status = protocol::LessonStatus::Retired;
+            }
+            protocol::LessonRevisionAction::Split => {
+                lesson.status = protocol::LessonStatus::Retired;
+                for (index, text) in revision.split_into.iter().enumerate() {
+                    let text = text.trim();
+                    if text.is_empty() {
+                        continue;
+                    }
+                    let id = self.unique_lesson_id(&format!("{}:s{}", lesson.lesson_id, index + 1));
+                    self.lessons.insert(
+                        id.clone(),
+                        protocol::LessonView {
+                            lesson_id: id,
+                            text: text.chars().take(160).collect(),
+                            applicable_when: revision.new_applicable_when.clone(),
+                            not_applicable_when: revision.new_not_applicable_when.clone(),
+                            confidence: lesson.confidence,
+                            evidence_for: Vec::new(),
+                            evidence_against: Vec::new(),
+                            usage_stats: Default::default(),
+                            status: protocol::LessonStatus::Candidate,
+                            created_at: at,
+                            updated_at: at,
+                            parent_lesson_id: Some(lesson.lesson_id.clone()),
+                            generation: lesson.generation,
+                            speculative: revision.evidence.is_empty(),
+                        },
+                    );
+                }
+            }
+            protocol::LessonRevisionAction::Merge => {
+                for id in &revision.merge_with {
+                    if let Some(other) = self.lessons.get_mut(id) {
+                        other.status = protocol::LessonStatus::Retired;
+                        other.updated_at = at;
+                    }
+                }
+                lesson.status = protocol::LessonStatus::Retired;
+                let text = revision
+                    .new_text
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or_else(|| lesson.text.clone());
+                let id = self.unique_lesson_id(&format!("{}:merged", lesson.lesson_id));
+                self.lessons.insert(
+                    id.clone(),
+                    protocol::LessonView {
+                        lesson_id: id,
+                        text: text.chars().take(160).collect(),
+                        applicable_when: revision.new_applicable_when.clone(),
+                        not_applicable_when: revision.new_not_applicable_when.clone(),
+                        confidence: revision
+                            .new_confidence
+                            .unwrap_or(lesson.confidence)
+                            .clamp(0.0, 1.0),
+                        evidence_for: Vec::new(),
+                        evidence_against: Vec::new(),
+                        usage_stats: Default::default(),
+                        status: protocol::LessonStatus::Candidate,
+                        created_at: at,
+                        updated_at: at,
+                        parent_lesson_id: Some(lesson.lesson_id.clone()),
+                        generation: lesson.generation,
+                        speculative: revision.evidence.is_empty(),
+                    },
+                );
+            }
+            protocol::LessonRevisionAction::NoChange => {
+                lesson.speculative = true;
+            }
+        }
+        self.lessons.insert(lesson.lesson_id.clone(), lesson);
+    }
+
+    fn unique_lesson_id(&self, base: &str) -> String {
+        if !self.lessons.contains_key(base) {
+            return base.to_string();
+        }
+        let mut index = 2;
+        loop {
+            let id = format!("{base}:{index}");
+            if !self.lessons.contains_key(&id) {
+                return id;
+            }
+            index += 1;
+        }
     }
 
     /// 记一条已学到但尚未执行的教训；相似教训只增加 repeated。

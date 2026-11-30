@@ -400,6 +400,7 @@ pub fn apply_reflection(
     session.push_consolidation(record);
     session.memory_candidates.clear();
     session.needs_calibration = growth;
+    session.needs_consolidation_v2 = growth;
     Ok(())
 }
 fn replace(session: &mut Session, mut page: Page) {

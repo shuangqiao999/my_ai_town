@@ -139,6 +139,10 @@ impl ResidentRuntime {
             self.settle_meta_learning(world, s, &round, env.reply);
             return true;
         }
+        if round.kind == RequestKind::ConsolidationV2 {
+            self.settle_consolidation_v2(world, s, &round, env.reply);
+            return true;
+        }
         if round.kind == RequestKind::Calibration {
             self.settle_calibration(world, s, &round, env.reply);
             return true;
@@ -687,6 +691,104 @@ impl ResidentRuntime {
         );
     }
 
+    fn settle_consolidation_v2(
+        &mut self,
+        world: &mut World,
+        s: &mut Session,
+        round: &RepliedRound,
+        reply: Result<ModelReply, ModelError>,
+    ) {
+        let reply = reply.and_then(|reply| {
+            reply.validate()?;
+            Ok(reply)
+        });
+        let arguments = single_growth_call(&reply, crate::growth::CONSOLIDATION_V2_TOOL);
+        let parsed = arguments
+            .as_ref()
+            .and_then(|v| serde_json::to_string(v).ok())
+            .and_then(|text| crate::growth::ConsolidationV2Reply::parse(&text).ok())
+            .filter(|p| p.validate().is_ok());
+        let Some(parsed) = parsed else {
+            self.ledger_close(round.id, RequestStatus::Failed, "结构化整理结果无效");
+            self.finish_after_consolidation(world, s);
+            return;
+        };
+        let at = world.minutes();
+        let (mut new_lessons, revisions, meta_lessons, usage_updates) = parsed.views(at);
+        if new_lessons.is_empty() && s.lessons.is_empty() {
+            if let Some(latest) = s.consolidation_records.last() {
+                for (index, lesson) in latest.lessons.iter().take(5).enumerate() {
+                    let id = format!("lesson:{}:{}", round.id, index + 1);
+                    new_lessons.push(protocol::LessonView {
+                        lesson_id: id,
+                        text: lesson.text.chars().take(160).collect(),
+                        applicable_when: Vec::new(),
+                        not_applicable_when: Vec::new(),
+                        confidence: lesson.confidence,
+                        evidence_for: Vec::new(),
+                        evidence_against: Vec::new(),
+                        usage_stats: Default::default(),
+                        status: protocol::LessonStatus::Candidate,
+                        created_at: at,
+                        updated_at: at,
+                        parent_lesson_id: None,
+                        generation: 0,
+                        speculative: true,
+                    });
+                }
+            }
+        }
+        let known: std::collections::BTreeSet<String> = s
+            .lessons
+            .keys()
+            .cloned()
+            .chain(new_lessons.iter().map(|lesson| lesson.lesson_id.clone()))
+            .chain(meta_lessons.iter().map(|lesson| lesson.lesson_id.clone()))
+            .collect();
+        if new_lessons
+            .iter()
+            .chain(&meta_lessons)
+            .any(|lesson| s.lessons.contains_key(&lesson.lesson_id))
+            || revisions
+                .iter()
+                .any(|revision| !known.contains(&revision.lesson_id))
+        {
+            self.ledger_close(round.id, RequestStatus::Failed, "结构化整理引用了未知教训");
+            self.finish_after_consolidation(world, s);
+            return;
+        }
+        let summary = parsed.consolidation_record.period_summary.clone();
+        let record = s.apply_consolidation_v2(
+            &summary,
+            new_lessons,
+            revisions,
+            meta_lessons,
+            usage_updates,
+            at,
+        );
+        self.ledger_close(round.id, RequestStatus::Adopted, "结构化整理已应用");
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "consolidation_v2",
+                json!({
+                    "summary": record.period_summary,
+                    "lessons": record.new_lessons.len(),
+                    "revisions": record.lesson_revisions.len(),
+                    "meta_lessons": record.meta_lessons.len(),
+                    "usage_updates": record.usage_updates.len()
+                }),
+            )
+            .request(round.id),
+        );
+        self.finish_after_consolidation(world, s);
+    }
+
+    fn finish_after_consolidation(&mut self, world: &World, s: &mut Session) {
+        self.finish_growth_chain(world, s);
+    }
+
     /// 人格校准：只微调 Session 里的人格倾向参数。
     fn settle_calibration(
         &mut self,
@@ -1096,7 +1198,11 @@ impl ResidentRuntime {
             });
         let continue_reading =
             (read_something || only_looked) && dialogue.len() <= READING_DIALOGUE_MAX;
-        if continue_reading || s.notebook.request.take().is_none() {
+        if continue_reading {
+            return;
+        }
+        if s.notebook.request.take().is_none() {
+            self.finish_growth_chain(world, s);
             return;
         }
         let book = &mut s.notebook;
@@ -1112,6 +1218,15 @@ impl ResidentRuntime {
             s,
             Trace::new("reflection_deferred", data).request(round.id),
         );
+        self.finish_growth_chain(world, s);
+    }
+
+    fn finish_growth_chain(&mut self, world: &World, s: &mut Session) {
+        if world.features().growth_consolidation_v2 && s.needs_consolidation_v2 {
+            s.needs_consolidation_v2 = false;
+            self.begin_consolidation_v2(world, s);
+            return;
+        }
         if s.needs_calibration {
             s.needs_calibration = false;
             self.begin_calibration(world, s);

@@ -153,6 +153,26 @@ pub(crate) struct MetaLearningRecord {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ConsolidationV2Reply {
+    pub consolidation_record: ConsolidationV2Record,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConsolidationV2Record {
+    pub period_summary: String,
+    #[serde(default)]
+    pub new_lessons: Vec<LessonInput>,
+    #[serde(default)]
+    pub lesson_revisions: Vec<protocol::LessonRevisionView>,
+    #[serde(default)]
+    pub meta_lessons: Vec<LessonInput>,
+    #[serde(default)]
+    pub usage_updates: Vec<protocol::LessonUsageUpdateView>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct LessonInput {
     pub lesson_id: String,
     pub text: String,
@@ -398,6 +418,87 @@ impl MetaLearningReply {
     }
 }
 
+impl ConsolidationV2Reply {
+    pub(crate) fn parse(content: &str) -> Result<Self, String> {
+        parse_json(content)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let record = &self.consolidation_record;
+        if record.period_summary.trim().is_empty()
+            || record.period_summary.chars().count() > 240
+            || record.new_lessons.len() > 8
+            || record.meta_lessons.len() > 8
+            || record.lesson_revisions.len() > 8
+            || record.usage_updates.len() > 12
+        {
+            return Err("整理记录摘要或条数无效".into());
+        }
+        for lesson in record.new_lessons.iter().chain(&record.meta_lessons) {
+            lesson.validate()?;
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for lesson in &record.new_lessons {
+            if !ids.insert(&lesson.lesson_id) {
+                return Err("新教训编号重复".into());
+            }
+        }
+        for revision in &record.lesson_revisions {
+            if revision.lesson_id.trim().is_empty()
+                || revision.rationale.chars().count() > 160
+                || revision.evidence.len() > 8
+                || revision.split_into.len() > 6
+                || revision.merge_with.len() > 6
+            {
+                return Err("教训修正无效".into());
+            }
+            if revision
+                .new_confidence
+                .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+            {
+                return Err("修正后的把握须在 0 到 1".into());
+            }
+            check_conditions(&revision.new_applicable_when)?;
+            check_conditions(&revision.new_not_applicable_when)?;
+        }
+        if record.usage_updates.iter().any(|update| {
+            update.lesson_id.trim().is_empty()
+                || update.helpful > 1000
+                || update.neutral > 1000
+                || update.harmful > 1000
+        }) {
+            return Err("教训使用统计无效".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn views(
+        &self,
+        at: f64,
+    ) -> (
+        Vec<protocol::LessonView>,
+        Vec<protocol::LessonRevisionView>,
+        Vec<protocol::LessonView>,
+        Vec<protocol::LessonUsageUpdateView>,
+    ) {
+        let record = &self.consolidation_record;
+        (
+            record
+                .new_lessons
+                .iter()
+                .map(|lesson| lesson.view(at))
+                .collect(),
+            record.lesson_revisions.clone(),
+            record
+                .meta_lessons
+                .iter()
+                .map(|lesson| lesson.view(at))
+                .collect(),
+            record.usage_updates.clone(),
+        )
+    }
+}
+
 impl LessonInput {
     fn validate(&self) -> Result<(), String> {
         if self.lesson_id.trim().is_empty()
@@ -528,6 +629,17 @@ pub(crate) fn calibration_tool() -> Value {
     })
 }
 
+pub(crate) fn consolidation_v2_tool() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": CONSOLIDATION_V2_TOOL,
+            "description": "提交结构化教训整理结果的 JSON。只更新教训库，不执行世界动作。",
+            "parameters": consolidation_v2_schema()
+        }
+    })
+}
+
 pub(crate) fn meta_learning_tool() -> Value {
     json!({
         "type": "function",
@@ -545,6 +657,7 @@ pub(crate) fn request_schema(kind: RequestKind) -> Value {
         RequestKind::PostActionReviewV2 => post_v2_schema(),
         RequestKind::Calibration => calibration_schema(),
         RequestKind::MetaLearningReview => meta_learning_schema(),
+        RequestKind::ConsolidationV2 => consolidation_v2_schema(),
         _ => json!(false),
     }
 }
@@ -720,6 +833,43 @@ fn meta_learning_schema() -> Value {
                     "meta_lesson": lesson_input_schema(),
                     "perception_note": {"type": "string", "maxLength": 160},
                     "meta_unstable": {"type": "boolean"}
+                },
+                "additionalProperties": false
+            }
+        },
+        "additionalProperties": false
+    })
+}
+
+fn usage_update_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["lesson_id", "helpful", "neutral", "harmful"],
+        "properties": {
+            "lesson_id": {"type": "string", "maxLength": 80},
+            "helpful": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "neutral": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "harmful": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "new_status": {"enum": ["candidate", "supported", "weakened", "rejected", "retired", "unstable"]}
+        },
+        "additionalProperties": false
+    })
+}
+
+fn consolidation_v2_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["consolidation_record"],
+        "properties": {
+            "consolidation_record": {
+                "type": "object",
+                "required": ["period_summary", "new_lessons", "lesson_revisions", "meta_lessons", "usage_updates"],
+                "properties": {
+                    "period_summary": {"type": "string", "maxLength": 240},
+                    "new_lessons": {"type": "array", "maxItems": 8, "items": lesson_input_schema()},
+                    "lesson_revisions": {"type": "array", "maxItems": 8, "items": revision_schema()},
+                    "meta_lessons": {"type": "array", "maxItems": 8, "items": lesson_input_schema()},
+                    "usage_updates": {"type": "array", "maxItems": 12, "items": usage_update_schema()}
                 },
                 "additionalProperties": false
             }

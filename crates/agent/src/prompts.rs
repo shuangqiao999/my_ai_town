@@ -19,6 +19,8 @@ const POST_REVIEW_V2_RULES: &str = include_str!("../prompts/resident_post_review
 const CALIBRATION_RULES: &str = include_str!("../prompts/resident_calibration.txt");
 /// 二阶教训误用诊断规则。
 const META_LEARNING_RULES: &str = include_str!("../prompts/resident_meta_learning.txt");
+/// 二阶结构化整理规则。
+const CONSOLIDATION_V2_RULES: &str = include_str!("../prompts/resident_consolidation_v2.txt");
 
 /// 生活观察与交谈状态共用的「只发变化」说明。发出前没有值的小项不写（context::clean），
 /// 所以要说清：省略只说的是整个状态字段，出现了的字段里没写的项就是没有。
@@ -67,6 +69,10 @@ pub fn calibration_system() -> String {
 /// 二阶教训误用诊断的 system。
 pub fn meta_learning_system() -> String {
     META_LEARNING_RULES.into()
+}
+/// 二阶结构化整理的 system。
+pub fn consolidation_v2_system() -> String {
+    CONSOLIDATION_V2_RULES.into()
 }
 /// 交谈轮次的调用出错，让模型改一次；再错就交出发言权。
 pub const CHAT_TOOLS_ONLY: &str =

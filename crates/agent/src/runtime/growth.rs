@@ -131,6 +131,37 @@ impl ResidentRuntime {
         );
     }
 
+    pub(super) fn begin_consolidation_v2(&mut self, world: &World, s: &mut Session) {
+        if !world.features().growth_consolidation_v2
+            || !s.action_reflection
+            || s.in_flight.is_some()
+        {
+            return;
+        }
+        let body = json!({
+            "task": "结构化教训整理：输出 JSON，不执行动作。",
+            "time": world.clock(),
+            "character": s.instructions,
+            "latest_consolidation": s.consolidation_records.last(),
+            "pending_lessons": s.pending_lessons,
+            "pending_revisions": s.pending_revisions,
+            "pending_meta_lessons": s.pending_meta_lessons,
+            "structured_lessons": s.active_lessons(20),
+            "memory_candidates": s.memory_candidates,
+            "recent_outcomes": s.outcome_records.iter().rev().take(8).collect::<Vec<_>>(),
+            "self_model": s.self_model,
+            "personality": s.personality
+        });
+        self.queue_growth_request(
+            world,
+            s,
+            RequestKind::ConsolidationV2,
+            prompts::consolidation_v2_system(),
+            body,
+            vec![growth::consolidation_v2_tool()],
+        );
+    }
+
     /// 周期整理成功后发起一次人格校准；额度不足或没有成长能力时跳过。
     pub(super) fn begin_calibration(&mut self, world: &World, s: &mut Session) {
         if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
