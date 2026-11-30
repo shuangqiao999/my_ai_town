@@ -181,6 +181,18 @@ impl ResidentRuntime {
         } else {
             Vec::new()
         };
+        let recent_calibration = if world.features().growth_calibration_feedback {
+            s.calibration_records.last().map(|record| {
+                json!({
+                    "summary": record.summary,
+                    "adjustments": record.adjustments,
+                    "applied_since": record.clock,
+                    "rounds_since": s.calibration_rounds
+                })
+            })
+        } else {
+            None
+        };
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -207,6 +219,7 @@ impl ResidentRuntime {
                 "intent_without_goal": intents.clone(),
                 "pending_lessons": pending_lessons.clone(),
                 "people_last_seen": last_seen.clone(),
+                "recent_calibration": recent_calibration.clone(),
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
@@ -233,6 +246,7 @@ impl ResidentRuntime {
                 "intent_without_goal": intents.clone(),
                 "pending_lessons": pending_lessons.clone(),
                 "people_last_seen": last_seen.clone(),
+                "recent_calibration": recent_calibration.clone(),
                 "last_reflection": s.last_action_reflection,
                 "personality": s.personality,
                 "self_model": s.self_model,
@@ -267,6 +281,10 @@ impl ResidentRuntime {
         if world.features().growth_last_seen {
             system.push_str("\n\n");
             system.push_str(prompts::LAST_SEEN_RULE);
+        }
+        if world.features().growth_calibration_feedback {
+            system.push_str("\n\n");
+            system.push_str(prompts::CALIBRATION_RULE);
         }
         let messages = vec![
             Message::text(Role::System, system),

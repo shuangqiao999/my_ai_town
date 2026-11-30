@@ -101,6 +101,9 @@ pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有�
 /// 断点 3：当前在场和最后已知位置不是一回事。
 pub const LAST_SEEN_RULE: &str = "people_here 是当前在场的人；people_last_seen 是你最后看见某人的时间和地点，可能已经过时。不要假设某人还在最后已知位置。计划“去找某人”时先看 staleness_minutes；超过阈值就先询问、查看、检索或换目标，并在反思里给出 target_presence_confidence（0 到 1）。";
 
+/// 断点 4：校准要进入当前判断，不能只改抽象数值。
+pub const CALIBRATION_RULE: &str = "recent_calibration 是最近一次人格校准的摘要、具体调整和已经过去的轮数。当前情境与某条调整相关时，评估草案是否符合校准方向；不符合时 correction_needed 倾向 true，并在 reason 或 evidence_used 中引用校准摘要。不要只在心里说“要改”，要在本轮动作里体现。";
+
 /// 断点 5：权限问题不是风险问题，不能交给内核拒绝后再解释。
 pub const PERMISSION_RULE: &str = "权限规则：reply_invitation 和 agree_orally 只能由被邀请者执行；interact 的 accept/decline 只能由被提议者执行；set_goal/run_actions/offer_invitation 由本人执行。若 decision.calls 包含当前角色无权限的动作，correction_needed 必须为 true，改成等待对方、重新提议或做自己有权做的事；不要用 risk 高低代替权限判断。口头同意不等于正式接受。";
 

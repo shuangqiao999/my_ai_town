@@ -517,10 +517,21 @@ pub struct RelationshipUpdateView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalibrationAdjustmentView {
+    pub dimension: String,
+    pub delta: f64,
+    pub reason: String,
+    #[serde(default)]
+    pub evidence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CalibrationRecordView {
     pub sim_minutes: f64,
     pub clock: String,
     pub summary: String,
+    #[serde(default)]
+    pub adjustments: Vec<CalibrationAdjustmentView>,
     pub personality_note: String,
 }
 

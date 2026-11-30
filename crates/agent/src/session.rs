@@ -481,6 +481,9 @@ pub struct Session {
     pub consolidation_records: Vec<protocol::ConsolidationRecordView>,
     #[serde(default)]
     pub calibration_records: Vec<protocol::CalibrationRecordView>,
+    /// 最近一次校准后经过的生活请求轮数；校准结算时清零。
+    #[serde(default)]
+    pub calibration_rounds: u32,
     #[serde(default)]
     pub pending_goal_adjustment: Option<protocol::PendingGoalAdjustmentView>,
     /// 整理确认后待写回世界的关系判断；下一次 poll 由运行器落到关系数值。
@@ -546,6 +549,7 @@ impl Session {
             outcome_records: Vec::new(),
             consolidation_records: Vec::new(),
             calibration_records: Vec::new(),
+            calibration_rounds: 0,
             pending_goal_adjustment: None,
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
@@ -613,6 +617,7 @@ impl Session {
             outcome_records: self.outcome_records.clone(),
             consolidation_records: self.consolidation_records.clone(),
             calibration_records: self.calibration_records.clone(),
+            calibration_rounds: self.calibration_rounds,
             pending_goal_adjustment: self.pending_goal_adjustment.clone(),
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),

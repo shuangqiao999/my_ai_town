@@ -140,6 +140,14 @@ function consolidationRow(c: Consolidation): HTMLElement {
 function calibrationRow(c: Calibration): HTMLElement {
   const row = text('article', '', 'agent-calibration')
   row.append(text('strong', c.clock), text('p', `「${playerText(c.summary)}」`))
+  for (const adjustment of c.adjustments ?? [])
+    row.append(
+      text(
+        'p',
+        `${adjustment.dimension} ${adjustment.delta > 0 ? '+' : ''}${adjustment.delta.toFixed(2)} · ${playerText(adjustment.reason)}${adjustment.evidence ? ` · ${playerText(adjustment.evidence)}` : ''}`,
+        'dim'
+      )
+    )
   if (c.personality_note) row.append(text('p', playerText(c.personality_note), 'dim'))
   return row
 }

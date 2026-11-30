@@ -516,6 +516,15 @@ impl ResidentRuntime {
         };
         apply_calibration(&mut s.personality, &parsed.calibration_record.adjustments);
         s.push_calibration(parsed.view(world.minutes()));
+        s.calibration_rounds = 0;
+        if world.features().growth_pending_lessons {
+            let source = format!("calibration:{}", kernel::clock_string(world.minutes()));
+            for adjustment in &parsed.calibration_record.adjustments {
+                if !adjustment.reason.trim().is_empty() {
+                    s.add_pending_lesson(&adjustment.reason, &source, world.minutes());
+                }
+            }
+        }
         self.ledger_close(round.id, RequestStatus::Adopted, "人格校准已应用");
         self.record(
             world,

@@ -101,6 +101,18 @@ pub(crate) enum CalibrationDimension {
     ReflectionConfidence,
 }
 
+impl CalibrationDimension {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Caution => "caution",
+            Self::TrustBaseline => "trust_baseline",
+            Self::Exploration => "exploration",
+            Self::SocialInitiative => "social_initiative",
+            Self::ReflectionConfidence => "reflection_confidence",
+        }
+    }
+}
+
 fn cut(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
@@ -157,6 +169,17 @@ impl CalibrationReply {
             sim_minutes: at,
             clock: kernel::clock_string(at),
             summary: cut(&self.calibration_record.summary, 160),
+            adjustments: self
+                .calibration_record
+                .adjustments
+                .iter()
+                .map(|adjustment| protocol::CalibrationAdjustmentView {
+                    dimension: adjustment.dimension.as_str().into(),
+                    delta: adjustment.delta,
+                    reason: cut(&adjustment.reason, 120),
+                    evidence: cut(&adjustment.evidence, 120),
+                })
+                .collect(),
             personality_note: cut(&self.calibration_record.personality_note, 120),
         }
     }

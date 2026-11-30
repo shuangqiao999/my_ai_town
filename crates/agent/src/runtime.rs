@@ -650,6 +650,9 @@ impl ResidentRuntime {
             s.count_wake_call();
             mark_shown(s, &body);
             s.cursors.delivered = s.cursors.delivered.max(draft.seen);
+            if world.features().growth_calibration_feedback {
+                s.calibration_rounds = s.calibration_rounds.saturating_add(1);
+            }
             s.messages.push(user);
             s.streaks.nudge = None;
         }

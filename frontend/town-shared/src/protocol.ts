@@ -466,10 +466,18 @@ export interface ConsolidationRecordView {
   goal_adjustment?: PendingGoalAdjustmentView
 }
 
+export interface CalibrationAdjustmentView {
+  dimension: string
+  delta: number
+  reason: string
+  evidence?: string
+}
+
 export interface CalibrationRecordView {
   sim_minutes: number
   clock: string
   summary: string
+  adjustments?: CalibrationAdjustmentView[]
   personality_note: string
 }
 

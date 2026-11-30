@@ -277,6 +277,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::LAST_SEEN_RULE);
         }
+        if world.features().growth_calibration_feedback {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::CALIBRATION_RULE);
+        }
         Ok(Message::text(Role::System, prompt))
     }
 
@@ -361,6 +365,24 @@ impl ResidentRuntime {
                 .collect();
             if !pending.is_empty() {
                 body.insert("pending_lessons".into(), json!(pending));
+            }
+        }
+        if world.features().growth_calibration_feedback {
+            if let Some(record) = s.calibration_records.last() {
+                body.insert(
+                    "recent_calibration".into(),
+                    json!({
+                        "summary": record.summary,
+                        "adjustments": record.adjustments,
+                        "applied_since": record.clock,
+                        "rounds_since": s.calibration_rounds,
+                        "hint": if s.calibration_rounds > 3 {
+                            "校准后已经过多轮，但对应行为还没有明显体现；相关时优先执行校准方向"
+                        } else {
+                            "这是最近一次校准的方向，当前情境相关时参考"
+                        }
+                    }),
+                );
             }
         }
         if world.features().growth_last_seen {
