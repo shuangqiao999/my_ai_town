@@ -692,6 +692,22 @@ impl Session {
             CALIBRATION_RECORDS_MAX,
         );
     }
+    pub fn push_meta_learning(&mut self, record: protocol::MetaLearningRecordView) {
+        push_bounded(&mut self.meta_learning_records, record, META_RECORDS_MAX);
+    }
+
+    pub fn push_lifecycle(&mut self, record: protocol::LessonLifecycleRecordView) {
+        push_bounded(&mut self.lifecycle_records, record, LIFECYCLE_RECORDS_MAX);
+    }
+
+    pub fn queue_lesson_revision(&mut self, revision: protocol::LessonRevisionView) {
+        push_bounded(&mut self.pending_revisions, revision, 8);
+    }
+
+    pub fn queue_meta_lesson(&mut self, lesson: protocol::LessonView) {
+        push_bounded(&mut self.pending_meta_lessons, lesson, 8);
+    }
+
     pub fn push_memory_candidate(&mut self, candidate: MemoryCandidate) {
         push_bounded(
             &mut self.memory_candidates,

@@ -91,6 +91,46 @@ impl ResidentRuntime {
         );
     }
 
+    pub(super) fn begin_meta_learning(
+        &mut self,
+        world: &World,
+        s: &mut Session,
+        lesson_id: &str,
+        signal: &protocol::MisapplicationSignalView,
+        outcome_id: &str,
+    ) {
+        if !world.features().growth_meta_learning
+            || !world.features().growth_post_review_v2
+            || !s.action_reflection
+            || s.in_flight.is_some()
+        {
+            return;
+        }
+        let Some(lesson) = s.lessons.get(lesson_id) else {
+            return;
+        };
+        let body = json!({
+            "task": "教训误用诊断：输出 JSON 修正，不执行动作。",
+            "time": world.clock(),
+            "character": s.instructions,
+            "original_lesson": lesson,
+            "misapplication_signal": signal,
+            "outcome_id": outcome_id,
+            "recent_outcomes": s.outcome_records.iter().rev().take(6).collect::<Vec<_>>(),
+            "structured_lessons": s.active_lessons(12),
+            "self_model": s.self_model,
+            "personality": s.personality
+        });
+        self.queue_growth_request(
+            world,
+            s,
+            RequestKind::MetaLearningReview,
+            prompts::meta_learning_system(),
+            body,
+            vec![growth::meta_learning_tool()],
+        );
+    }
+
     /// 周期整理成功后发起一次人格校准；额度不足或没有成长能力时跳过。
     pub(super) fn begin_calibration(&mut self, world: &World, s: &mut Session) {
         if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {

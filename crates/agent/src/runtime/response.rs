@@ -135,6 +135,10 @@ impl ResidentRuntime {
             self.settle_post_review_v2(world, s, &round, env.reply);
             return true;
         }
+        if round.kind == RequestKind::MetaLearningReview {
+            self.settle_meta_learning(world, s, &round, env.reply);
+            return true;
+        }
         if round.kind == RequestKind::Calibration {
             self.settle_calibration(world, s, &round, env.reply);
             return true;
@@ -549,12 +553,29 @@ impl ResidentRuntime {
         for effect in &parsed.outcome_record.lesson_effectiveness {
             s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
         }
+        let mut meta_trigger = None;
         if let Some(signal) = &parsed.outcome_record.misapplication_signal {
             if signal.is_misapplication {
                 if let Some(id) = signal.misapplied_lesson_id.as_deref() {
                     s.mark_lesson_misapplied(id, &outcome_id, at);
+                    meta_trigger = Some(id.to_string());
                 }
             }
+        }
+        if meta_trigger.is_none()
+            && parsed
+                .outcome_record
+                .failure_attribution
+                .as_ref()
+                .is_some_and(|failure| {
+                    failure.kind == protocol::FailureAttributionKind::LessonMisapplication
+                })
+        {
+            meta_trigger = parsed
+                .outcome_record
+                .failure_attribution
+                .as_ref()
+                .and_then(|failure| failure.lesson_id.clone());
         }
         if world.features().growth_pending_lessons
             && !parsed.outcome_record.lesson.trim().is_empty()
@@ -578,6 +599,18 @@ impl ResidentRuntime {
                 tags: parsed.memory_candidate.tags.clone(),
             });
         }
+        if let Some(lesson_id) = meta_trigger {
+            let signal =
+                view.misapplication_signal
+                    .clone()
+                    .unwrap_or(protocol::MisapplicationSignalView {
+                        is_misapplication: true,
+                        misapplied_lesson_id: Some(lesson_id.clone()),
+                        why_misapplied: None,
+                        detail: String::new(),
+                    });
+            self.begin_meta_learning(world, s, &lesson_id, &signal, &outcome_id);
+        }
         self.ledger_close(round.id, RequestStatus::Adopted, "行动后归因已记录");
         self.record(
             world,
@@ -589,6 +622,65 @@ impl ResidentRuntime {
                     "attribution": view.failure_attribution,
                     "effects": view.lesson_effectiveness,
                     "misapplication": view.misapplication_signal
+                }),
+            )
+            .request(round.id),
+        );
+    }
+
+    fn settle_meta_learning(
+        &mut self,
+        world: &mut World,
+        s: &mut Session,
+        round: &RepliedRound,
+        reply: Result<ModelReply, ModelError>,
+    ) {
+        let reply = reply.and_then(|reply| {
+            reply.validate()?;
+            Ok(reply)
+        });
+        let arguments = single_growth_call(&reply, crate::growth::META_LEARNING_TOOL);
+        let parsed = arguments
+            .as_ref()
+            .and_then(|v| serde_json::to_string(v).ok())
+            .and_then(|text| crate::growth::MetaLearningReply::parse(&text).ok())
+            .filter(|p| p.validate().is_ok());
+        let Some(parsed) = parsed else {
+            self.ledger_close(round.id, RequestStatus::Failed, "元学习结果无效");
+            return;
+        };
+        let at = world.minutes();
+        let lesson_id = parsed.meta_learning_record.original_lesson_id.clone();
+        if !s.lessons.contains_key(&lesson_id) {
+            self.ledger_close(round.id, RequestStatus::Failed, "元学习指向的教训不存在");
+            return;
+        }
+        let record = parsed.view(at);
+        if record.revision.action != protocol::LessonRevisionAction::NoChange {
+            s.queue_lesson_revision(record.revision.clone());
+        }
+        if let Some(meta_lesson) = record.meta_lesson.clone() {
+            s.queue_meta_lesson(meta_lesson);
+        }
+        if record.meta_unstable {
+            s.meta_unstable_flags.insert(lesson_id.clone());
+            if let Some(lesson) = s.lessons.get_mut(&lesson_id) {
+                lesson.status = protocol::LessonStatus::Unstable;
+                lesson.updated_at = at;
+            }
+        }
+        s.push_meta_learning(record.clone());
+        self.ledger_close(round.id, RequestStatus::Adopted, "元学习修正已登记");
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "meta_learning",
+                json!({
+                    "lesson_id": lesson_id,
+                    "diagnosis": record.diagnosis,
+                    "action": record.revision.action,
+                    "meta_unstable": record.meta_unstable
                 }),
             )
             .request(round.id),

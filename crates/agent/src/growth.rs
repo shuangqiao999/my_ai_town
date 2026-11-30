@@ -130,6 +130,45 @@ pub(crate) struct MisapplicationSignalInput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct MetaLearningReply {
+    pub meta_learning_record: MetaLearningRecord,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MetaLearningRecord {
+    pub original_lesson_id: String,
+    pub diagnosis: String,
+    pub detail: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+    pub revision: protocol::LessonRevisionView,
+    #[serde(default)]
+    pub meta_lesson: Option<LessonInput>,
+    #[serde(default)]
+    pub perception_note: String,
+    #[serde(default)]
+    pub meta_unstable: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LessonInput {
+    pub lesson_id: String,
+    pub text: String,
+    #[serde(default)]
+    pub applicable_when: Vec<protocol::LessonConditionView>,
+    #[serde(default)]
+    pub not_applicable_when: Vec<protocol::LessonConditionView>,
+    pub confidence: f64,
+    #[serde(default)]
+    pub parent_lesson_id: Option<String>,
+    #[serde(default)]
+    pub generation: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct MemoryCandidate {
     pub text: String,
     pub importance: f64,
@@ -307,6 +346,104 @@ impl PostActionReviewV2Reply {
     }
 }
 
+impl MetaLearningReply {
+    pub(crate) fn parse(content: &str) -> Result<Self, String> {
+        parse_json(content)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let record = &self.meta_learning_record;
+        if record.original_lesson_id.trim().is_empty()
+            || record.diagnosis.trim().is_empty()
+            || record.revision.lesson_id != record.original_lesson_id
+        {
+            return Err("元学习记录缺少原教训或诊断".into());
+        }
+        if record.evidence.len() > 8
+            || record.revision.evidence.len() > 8
+            || record.revision.split_into.len() > 6
+            || record.revision.merge_with.len() > 6
+        {
+            return Err("元学习证据或拆分条数超过上限".into());
+        }
+        if record
+            .revision
+            .new_confidence
+            .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+        {
+            return Err("修正后的把握须在 0 到 1".into());
+        }
+        check_conditions(&record.revision.new_applicable_when)?;
+        check_conditions(&record.revision.new_not_applicable_when)?;
+        if let Some(lesson) = &record.meta_lesson {
+            lesson.validate()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn view(&self, at: f64) -> protocol::MetaLearningRecordView {
+        let record = &self.meta_learning_record;
+        protocol::MetaLearningRecordView {
+            sim_minutes: at,
+            clock: kernel::clock_string(at),
+            original_lesson_id: record.original_lesson_id.clone(),
+            diagnosis: cut(&record.diagnosis, 120),
+            detail: cut(&record.detail, 240),
+            evidence: record.evidence.iter().map(|item| cut(item, 100)).collect(),
+            revision: record.revision.clone(),
+            meta_lesson: record.meta_lesson.as_ref().map(|lesson| lesson.view(at)),
+            perception_note: cut(&record.perception_note, 160),
+            meta_unstable: record.meta_unstable,
+        }
+    }
+}
+
+impl LessonInput {
+    fn validate(&self) -> Result<(), String> {
+        if self.lesson_id.trim().is_empty()
+            || self.text.trim().is_empty()
+            || self.text.chars().count() > 160
+            || !self.confidence.is_finite()
+            || !(0.0..=1.0).contains(&self.confidence)
+        {
+            return Err("元教训内容无效".into());
+        }
+        check_conditions(&self.applicable_when)?;
+        check_conditions(&self.not_applicable_when)?;
+        Ok(())
+    }
+
+    pub(crate) fn view(&self, at: f64) -> protocol::LessonView {
+        protocol::LessonView {
+            lesson_id: self.lesson_id.clone(),
+            text: cut(&self.text, 160),
+            applicable_when: self.applicable_when.clone(),
+            not_applicable_when: self.not_applicable_when.clone(),
+            confidence: self.confidence,
+            evidence_for: Vec::new(),
+            evidence_against: Vec::new(),
+            usage_stats: Default::default(),
+            status: protocol::LessonStatus::Candidate,
+            created_at: at,
+            updated_at: at,
+            parent_lesson_id: self.parent_lesson_id.clone(),
+            generation: self.generation,
+            speculative: false,
+        }
+    }
+}
+
+fn check_conditions(conditions: &[protocol::LessonConditionView]) -> Result<(), String> {
+    if conditions.len() > 8
+        || conditions
+            .iter()
+            .any(|condition| condition.field.trim().is_empty())
+    {
+        return Err("教训适用条件无效".into());
+    }
+    Ok(())
+}
+
 impl CalibrationReply {
     pub(crate) fn parse(content: &str) -> Result<Self, String> {
         parse_json(content)
@@ -391,11 +528,23 @@ pub(crate) fn calibration_tool() -> Value {
     })
 }
 
+pub(crate) fn meta_learning_tool() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": META_LEARNING_TOOL,
+            "description": "提交教训误用诊断与修正的 JSON。只生成待整理修正，不执行世界动作。",
+            "parameters": meta_learning_schema()
+        }
+    })
+}
+
 pub(crate) fn request_schema(kind: RequestKind) -> Value {
     match kind {
         RequestKind::PostActionReview => post_schema(),
         RequestKind::PostActionReviewV2 => post_v2_schema(),
         RequestKind::Calibration => calibration_schema(),
+        RequestKind::MetaLearningReview => meta_learning_schema(),
         _ => json!(false),
     }
 }
@@ -494,6 +643,83 @@ fn post_v2_schema() -> Value {
                     "text": {"type": "string", "maxLength": 160},
                     "importance": {"type": "number", "minimum": 0, "maximum": 1},
                     "tags": {"type": "array", "items": {"enum": ["survival", "social", "goal", "risk", "identity", "skill"]}}
+                },
+                "additionalProperties": false
+            }
+        },
+        "additionalProperties": false
+    })
+}
+
+fn lesson_condition_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["kind", "field", "operator", "value"],
+        "properties": {
+            "kind": {"enum": ["situation", "target_state", "self_state", "environment", "relationship"]},
+            "field": {"type": "string", "maxLength": 60},
+            "operator": {"enum": ["==", "!=", ">", "<", "in", "not_in"]},
+            "value": {},
+            "description": {"type": "string", "maxLength": 120}
+        },
+        "additionalProperties": false
+    })
+}
+
+fn lesson_input_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["lesson_id", "text", "applicable_when", "not_applicable_when", "confidence", "generation"],
+        "properties": {
+            "lesson_id": {"type": "string", "maxLength": 80},
+            "text": {"type": "string", "maxLength": 160},
+            "applicable_when": {"type": "array", "maxItems": 8, "items": lesson_condition_schema()},
+            "not_applicable_when": {"type": "array", "maxItems": 8, "items": lesson_condition_schema()},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "parent_lesson_id": {"type": ["string", "null"], "maxLength": 80},
+            "generation": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+    })
+}
+
+fn revision_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["lesson_id", "action", "new_applicable_when", "new_not_applicable_when", "split_into", "merge_with", "rationale", "evidence"],
+        "properties": {
+            "lesson_id": {"type": "string", "maxLength": 80},
+            "action": {"enum": ["refine", "split", "merge", "weaken", "retire", "no_change"]},
+            "new_applicable_when": {"type": "array", "maxItems": 8, "items": lesson_condition_schema()},
+            "new_not_applicable_when": {"type": "array", "maxItems": 8, "items": lesson_condition_schema()},
+            "new_text": {"type": ["string", "null"], "maxLength": 160},
+            "split_into": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 160}},
+            "merge_with": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 80}},
+            "new_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+            "rationale": {"type": "string", "maxLength": 160},
+            "evidence": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 100}}
+        },
+        "additionalProperties": false
+    })
+}
+
+fn meta_learning_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["meta_learning_record"],
+        "properties": {
+            "meta_learning_record": {
+                "type": "object",
+                "required": ["original_lesson_id", "diagnosis", "detail", "evidence", "revision", "perception_note", "meta_unstable"],
+                "properties": {
+                    "original_lesson_id": {"type": "string", "maxLength": 80},
+                    "diagnosis": {"type": "string", "maxLength": 120},
+                    "detail": {"type": "string", "maxLength": 240},
+                    "evidence": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 100}},
+                    "revision": revision_schema(),
+                    "meta_lesson": lesson_input_schema(),
+                    "perception_note": {"type": "string", "maxLength": 160},
+                    "meta_unstable": {"type": "boolean"}
                 },
                 "additionalProperties": false
             }
