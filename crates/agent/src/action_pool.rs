@@ -8,27 +8,39 @@ const BASE: &[&str] = &["goto", "stay", "look", "search"];
 const INVENTORY: &[&str] = &["pick_up", "drop", "store", "retrieve", "take"];
 const MAX_ACTIONS: usize = 15;
 
-/// 按当前场景挑 8–15 个动作。基础动作和背包操作常驻，道具与在场人物只补最相关的。
+/// 按当前场景挑 8–15 个动作。基础动作和背包操作常驻，道具、人物与状态只补最相关的。
 pub fn available_actions(observation: &Value) -> Vec<Value> {
     let mut actions = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
-    for id in BASE.iter().chain(INVENTORY) {
+    for id in BASE.iter().chain(["pick_up", "drop"].iter()) {
         if let Some(def) = ActionDef::by_id(id) {
             push_def(&mut actions, &mut seen, def, None, None);
         }
     }
 
-    if let Some(people) = observation["people_here"].as_array() {
-        let mut added = 0;
-        if let Some(person) = people.first() {
-            let id = person["id"].as_str().unwrap_or_default();
+    let people = observation["people_here"].as_array();
+    if let Some(person) = people.and_then(|list| list.first()) {
+        let id = person["id"].as_str().unwrap_or_default();
+        if !id.is_empty() {
             for action_id in ["snatch", "strike", "deceive"] {
-                if added >= 3 || id.is_empty() || actions.len() >= MAX_ACTIONS {
+                if actions.len() >= MAX_ACTIONS {
                     break;
                 }
                 if let Some(def) = ActionDef::by_id(action_id) {
                     push_def(&mut actions, &mut seen, def, Some(id), None);
-                    added += 1;
+                }
+            }
+            for action_id in ["negotiate", "ally"] {
+                if actions.len() >= MAX_ACTIONS {
+                    break;
+                }
+                if let Some(def) = ActionDef::by_id(action_id) {
+                    push_def(&mut actions, &mut seen, def, Some(id), None);
+                }
+            }
+            if actions.len() < MAX_ACTIONS {
+                if let Some(def) = ActionDef::by_id("probe") {
+                    push_def(&mut actions, &mut seen, def, Some(id), None);
                 }
             }
         }
@@ -76,34 +88,44 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
         }
     }
 
-    if let Some(people) = observation["people_here"].as_array() {
-        let mut added = 0;
-        for person in people {
-            if added >= 1 || actions.len() >= MAX_ACTIONS {
+    if observation["body"]["conditions"]
+        .as_array()
+        .is_some_and(|conditions| !conditions.is_empty())
+        && actions.len() < MAX_ACTIONS
+    {
+        for action_id in ["bandage", "take_medicine", "play_dead"] {
+            if actions.len() >= MAX_ACTIONS {
                 break;
             }
-            let Some(id) = person["id"].as_str() else {
-                continue;
-            };
-            let Some(verbs) = person["force_verbs"].as_array() else {
-                continue;
-            };
-            for verb in verbs {
-                if added >= 1 || actions.len() >= MAX_ACTIONS {
-                    break;
-                }
+            if let Some(def) = ActionDef::by_id(action_id) {
+                push_def(&mut actions, &mut seen, def, None, None);
+            }
+        }
+    }
+
+    if let Some(person) = people.and_then(|list| list.first()) {
+        if actions.len() < MAX_ACTIONS {
+            let id = person["id"].as_str().unwrap_or_default();
+            for verb in person["force_verbs"].as_array().into_iter().flatten() {
                 let Some(label) = verb.as_str() else {
                     continue;
                 };
                 let Some(def) = ActionDef::by_verb(label) else {
                     continue;
                 };
-                let key = format!("force:{}:{id}", def.action_id);
-                if !seen.insert(key) {
-                    continue;
-                }
                 push_def(&mut actions, &mut seen, def, Some(id), None);
-                added += 1;
+                break;
+            }
+        }
+    }
+
+    if actions.len() < 8 {
+        for action_id in ["sprint", "hide", "call_for_help"] {
+            if actions.len() >= 8 {
+                break;
+            }
+            if let Some(def) = ActionDef::by_id(action_id) {
+                push_def(&mut actions, &mut seen, def, None, None);
             }
         }
     }
