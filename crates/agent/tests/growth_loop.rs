@@ -199,3 +199,39 @@ fn a_chat_speech_gets_reflection_and_post_review() {
     assert_eq!(s.outcome_records.len(), 1);
     assert!(w.active_chat("r1").is_some());
 }
+#[test]
+fn consolidation_updates_bounded_mental_models() {
+    use agent::notebook::{apply_reflection, ReflectionBatch, ReflectionUpdate};
+    use agent::session::Session;
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    let mut s = Session::new(1, "r1", "先观察再判断");
+    s.notebook.request = Some(ReflectionBatch {
+        from: 0,
+        through: 1,
+        day: 0,
+        event_ids: vec![1],
+        reason: "测试心智模型".into(),
+    });
+    let update: ReflectionUpdate = serde_json::from_value(json!({
+        "through_event": 1,
+        "summary": "小禾像是在找水",
+        "notes": [],
+        "mental_model_updates": [{
+            "target": "r2",
+            "goal_guess": "在找水源",
+            "goal_confidence": 0.7,
+            "knowledge_guess": ["知道东边有井"],
+            "trust": 0.2,
+            "hostility": 0.1,
+            "deception_risk": 0.2,
+            "evidence": ["她反复看向水桶"]
+        }]
+    }))
+    .unwrap();
+    apply_reflection(&w, &mut s, update).unwrap();
+    let model = &s.mental_models["r2"];
+    assert_eq!(model.goal_guess, "在找水源");
+    assert_eq!(model.goal_confidence, 0.7);
+    assert!(s.needs_calibration);
+}

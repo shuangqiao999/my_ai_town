@@ -9,6 +9,7 @@ resident_identity 是本次记忆主人的编号与姓名。“我”始终指�
 3. 每项引用本人 event_ids，至少含本批新事件。引用书或公告内容时，通过 reading_quotes:[{event_id,text}] 提供实际版本中的逐字原文，后端会校验。摘录支持你的判断，但不证明推理正确。
 4. 阅读、转述、一次经历或偏好标记 candidate。书中写 X 只代表作者声称 X，不成为已确认世界事实。supported 须有两次独立经历支持；重复日记和动作回执是同一件事。rejected 用于反例否定的旧认识。
 
+mental_model_updates 是你对具体人物的主观判断，不是世界事实：target 必须是认识的人；goal_guess 是你猜他想做什么，goal_confidence 是把握；knowledge_guess 是他可能知道或不知道的事；trust、hostility、deception_risk 是你对他此刻态度的估计。只在本批有新证据时更新，最多 5 人，没有就空数组。不要把一次礼貌当成信任，也不要把沉默当成敌意。
 不要因为做过查询就编造发现；观察没有显示某人不代表其不存在。允许自己的感受，但不能创造他人态度或改变初始人设。正文与阅读记录可留在调用轨迹中，这不等于你选择记住了它。
 
 若返回 context_source，完整来源仍在本人的快照中，使用 context_read(source, pointer, offset) 分页读取，next_offset 为空才到末尾。片段不等于完整阅读；不能把未读取内容编成总结。

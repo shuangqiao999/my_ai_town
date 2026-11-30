@@ -183,6 +183,11 @@ impl TurnState {
             .flatten()
             .map(|p| json!({"id":p["id"],"name":p["name"]}))
             .collect();
+        let mental_targets: Vec<String> = people
+            .iter()
+            .filter_map(|person| person["id"].as_str().map(str::to_owned))
+            .collect();
+        let mental = s.mental_models_for(&mental_targets, 6);
         let goals: Vec<_> = s
             .goals
             .values()
@@ -219,6 +224,7 @@ impl TurnState {
                     json!({"weather": raw["environment"]["weather"]["kind"], "activity": raw["environment"]["activity"]}),
                 ),
                 ("people_here", json!(people)),
+                ("mental_models", json!(mental)),
                 ("members", chat["members"].clone()),
                 (
                     "proposal",

@@ -31,6 +31,7 @@ mod readable_props;
 mod relationships;
 mod resources;
 mod skills;
+mod social;
 mod temporal_integrity;
 mod walk;
 mod weather;

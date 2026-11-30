@@ -142,6 +142,7 @@ impl ResidentRuntime {
         } else {
             Vec::new()
         };
+        let mental = s.mental_models_for(&[], 8);
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -164,6 +165,7 @@ impl ResidentRuntime {
                 "pending_turn": s.chat.pending,
                 "goals": goals,
                 "recent_memories": memories,
+                "mental_models": mental.clone(),
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
@@ -186,6 +188,7 @@ impl ResidentRuntime {
                 "observation": observation,
                 "goals": goals,
                 "recent_memories": memories,
+                "mental_models": mental.clone(),
                 "last_reflection": s.last_action_reflection,
                 "personality": s.personality,
                 "self_model": s.self_model,

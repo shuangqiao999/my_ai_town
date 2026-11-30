@@ -1,7 +1,13 @@
 //! reflect 工具的提交：先全部校验，再一次写入；一次失败不留下半份摘要或推进游标。
 use super::{day_path, valid_path, NoteStatus, Page, ReflectionBatch};
 use crate::worldview::{GuardOutcome, WorldviewGuard};
-use crate::{event, memory::MemoryKind, prompts, resident, session::Session, tools::limits};
+use crate::{
+    event,
+    memory::MemoryKind,
+    prompts, resident,
+    session::{MentalModel, Session},
+    tools::limits,
+};
 use kernel::World;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -18,6 +24,8 @@ pub struct ReflectionUpdate {
     pub lessons: Vec<LessonUpdate>,
     #[serde(default)]
     pub relationship_updates: Vec<RelationshipUpdate>,
+    #[serde(default)]
+    pub mental_model_updates: Vec<MentalModelUpdate>,
     #[serde(default)]
     pub self_model_update: Option<SelfModelUpdate>,
     #[serde(default)]
@@ -49,6 +57,26 @@ pub struct RelationshipUpdate {
     pub target: String,
     pub judgment: String,
     pub trust_delta: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MentalModelUpdate {
+    pub target: String,
+    #[serde(default)]
+    pub goal_guess: String,
+    #[serde(default)]
+    pub goal_confidence: f64,
+    #[serde(default)]
+    pub knowledge_guess: Vec<String>,
+    #[serde(default)]
+    pub trust: f64,
+    #[serde(default)]
+    pub hostility: f64,
+    #[serde(default)]
+    pub deception_risk: f64,
+    #[serde(default)]
+    pub evidence: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -169,6 +197,7 @@ fn check_update(
     if update.memory_writes.len() > 8
         || update.lessons.len() > 5
         || update.relationship_updates.len() > 5
+        || update.mental_model_updates.len() > 5
     {
         return Err("整理提炼条数超过上限".into());
     }
@@ -192,6 +221,22 @@ fn check_update(
     for relation in &update.relationship_updates {
         if relation.target.trim().is_empty() || !(-1.0..=1.0).contains(&relation.trust_delta) {
             return Err("关系更新无效".into());
+        }
+    }
+    for model in &update.mental_model_updates {
+        if model.target.trim().is_empty()
+            || model.target == session.actor_id
+            || world.actor(&model.target).is_none()
+            || !model.goal_confidence.is_finite()
+            || !(0.0..=1.0).contains(&model.goal_confidence)
+            || !model.trust.is_finite()
+            || !(-1.0..=1.0).contains(&model.trust)
+            || !model.hostility.is_finite()
+            || !(0.0..=1.0).contains(&model.hostility)
+            || !model.deception_risk.is_finite()
+            || !(0.0..=1.0).contains(&model.deception_risk)
+        {
+            return Err("心智模型更新无效".into());
         }
     }
     let mut paths = BTreeSet::new();
@@ -269,6 +314,7 @@ pub fn apply_reflection(
     let growth = !update.memory_writes.is_empty()
         || !update.lessons.is_empty()
         || !update.relationship_updates.is_empty()
+        || !update.mental_model_updates.is_empty()
         || update.self_model_update.is_some()
         || update.goal_adjustment.is_some();
     for write in &update.memory_writes {
@@ -324,6 +370,19 @@ pub fn apply_reflection(
             trust_delta: relation.trust_delta,
         })
         .collect();
+    for model in &update.mental_model_updates {
+        session.update_mental_model(MentalModel {
+            target: model.target.clone(),
+            goal_guess: model.goal_guess.clone(),
+            goal_confidence: model.goal_confidence,
+            knowledge_guess: model.knowledge_guess.clone(),
+            trust: model.trust,
+            hostility: model.hostility,
+            deception_risk: model.deception_risk,
+            evidence: model.evidence.clone(),
+            updated_at: now,
+        });
+    }
     session.pending_relationship_updates = relationship_updates.clone();
     let record = protocol::ConsolidationRecordView {
         sim_minutes: now,

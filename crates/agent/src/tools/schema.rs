@@ -355,6 +355,19 @@ pub(super) fn reflect() -> Value {
         }),
         &["target", "judgment", "trust_delta"],
     );
+    let mental_model = object(
+        json!({
+            "target": string(80),
+            "goal_guess": string(NOTE_TEXT_CHARS),
+            "goal_confidence": {"type":"number","minimum":0,"maximum":1},
+            "knowledge_guess": {"type":"array","items":string(80)},
+            "trust": {"type":"number","minimum":-1,"maximum":1},
+            "hostility": {"type":"number","minimum":0,"maximum":1},
+            "deception_risk": {"type":"number","minimum":0,"maximum":1},
+            "evidence": {"type":"array","items":string(80)}
+        }),
+        &["target"],
+    );
     let self_model = object(
         json!({
             "strengths": {"type":"array","items":string(60)},
@@ -382,6 +395,7 @@ pub(super) fn reflect() -> Value {
             "memory_writes": {"type":"array","maxItems":8,"items":memory_write},
             "lessons": {"type":"array","maxItems":5,"items":lesson},
             "relationship_updates": {"type":"array","maxItems":5,"items":relationship},
+            "mental_model_updates": {"type":"array","maxItems":5,"items":mental_model},
             "self_model_update": self_model,
             "goal_adjustment": goal_adjustment
         }),

@@ -47,6 +47,8 @@ pub(crate) fn is_semantic(id: &str) -> bool {
             | "promise"
             | "ally"
             | "betray"
+            | "accept_social"
+            | "reject_social"
     )
 }
 
@@ -178,6 +180,27 @@ pub(crate) fn check(w: &World, actor_id: &str, draft: &ActionDraft) -> Result<In
             target_here(w, actor_id, target)?;
             if param(draft, "demand").is_none_or(|v| v.trim().is_empty()) {
                 return Err(KernelError::action("威胁缺少 demand"));
+            }
+        }
+        "accept_social" | "reject_social" => {
+            let id = param(draft, "offer_id")
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| KernelError::action("回应约定缺少 offer_id"))?;
+            let offer = w
+                .social_offer(id)
+                .ok_or_else(|| KernelError::action("没有这项约定，可能已过期"))?;
+            if offer.to != actor_id {
+                return Err(KernelError::action("这项约定不是发给你的"));
+            }
+            if offer.expires_at <= w.minutes() {
+                return Err(KernelError::action("这项约定已经过期"));
+            }
+        }
+        "betray" => {
+            let target = target(draft).ok_or(KernelError::action("背叛缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if w.alliance_with(actor_id, target).is_none() {
+                return Err(KernelError::action("你们没有联盟，无法背叛"));
             }
         }
         _ => {
@@ -551,6 +574,94 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
                 format!("{me}替{}包扎伤口", actor_ref(w, &target)?.name),
             );
             Ok(vec![format!("给{}包扎了伤口", actor_ref(w, &target)?.name)])
+        }
+        "ally" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("结盟缺少 target"))?
+                .to_owned();
+            w.offer_alliance(actor_id, &target, param(draft, "terms").unwrap_or_default())?;
+            Ok(vec![format!(
+                "向{}提出结盟，等对方回应",
+                actor_ref(w, &target)?.name
+            )])
+        }
+        "negotiate" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("谈判缺少 target"))?
+                .to_owned();
+            let terms = match (
+                param(draft, "offer").filter(|v| !v.trim().is_empty()),
+                param(draft, "request").filter(|v| !v.trim().is_empty()),
+            ) {
+                (Some(offer), Some(request)) => format!("我出{offer}，要{request}"),
+                (Some(offer), None) => format!("我出{offer}"),
+                (None, Some(request)) => format!("我要{request}"),
+                (None, None) => String::new(),
+            };
+            w.offer_negotiation(actor_id, &target, &terms)?;
+            Ok(vec![format!(
+                "向{}提出谈判，等对方回应",
+                actor_ref(w, &target)?.name
+            )])
+        }
+        "bribe" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("贿赂缺少 target"))?
+                .to_owned();
+            let item = draft
+                .prop_id
+                .as_deref()
+                .or_else(|| param(draft, "item"))
+                .ok_or(KernelError::action("贿赂缺少 item"))?;
+            if !w.inventory.carried_by(item, actor_id) {
+                return Err(KernelError::action("贿赂的物品不在自己身上"));
+            }
+            let name = w
+                .topo
+                .prop(item)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| item.into());
+            w.inventory.seize(&mut w.topo, &mut w.props, &target, item);
+            w.refresh_inventory();
+            w.adjust_relationship(&target, actor_id, 4.0, 6.0, 0.0);
+            w.notify(&target, format!("{me}把{name}给了你，想换你的配合"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}送给{}一件{name}", actor_ref(w, &target)?.name),
+            );
+            Ok(vec![format!(
+                "把{name}送给{}，换取配合",
+                actor_ref(w, &target)?.name
+            )])
+        }
+        "promise" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("承诺缺少 target"))?
+                .to_owned();
+            let content = param(draft, "content")
+                .filter(|v| !v.trim().is_empty())
+                .ok_or(KernelError::action("承诺缺少 content"))?;
+            w.make_promise(
+                actor_id,
+                &target,
+                content,
+                param(draft, "due_clock").filter(|v| !v.trim().is_empty()),
+            )
+        }
+        "betray" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("背叛缺少 target"))?
+                .to_owned();
+            let method = param(draft, "method").unwrap_or("毁约");
+            w.betray_alliance(actor_id, &target, method)
+        }
+        "accept_social" => {
+            let id = param(draft, "offer_id").unwrap_or_default();
+            w.accept_social_offer(actor_id, id)
+        }
+        "reject_social" => {
+            let id = param(draft, "offer_id").unwrap_or_default();
+            w.reject_social_offer(actor_id, id)
         }
         _ => {
             let def = ActionDef::by_id(id)

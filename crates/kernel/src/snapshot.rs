@@ -90,6 +90,12 @@ pub struct WorldSnapshot {
     game_mode: Option<crate::game_mode::GameMode>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     concealed: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    alliances: BTreeMap<String, crate::social_contract::Alliance>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    promises: BTreeMap<String, crate::social_contract::Promise>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    social_offers: BTreeMap<String, crate::social_contract::SocialOffer>,
     /// 旧存档没有这一项：没有待发生的事，随机流从固定起点开始。
     #[serde(default)]
     happenings: crate::happenings::Happenings,
@@ -144,6 +150,9 @@ impl World {
             strangers: self.strangers,
             game_mode: self.game_mode.clone(),
             concealed: self.concealed.clone(),
+            alliances: self.alliances.clone(),
+            promises: self.promises.clone(),
+            social_offers: self.social_offers.clone(),
             happenings: self.happenings.clone(),
         }
     }
@@ -182,6 +191,9 @@ impl World {
         candidate.strangers = snapshot.strangers;
         candidate.game_mode = snapshot.game_mode.clone();
         candidate.concealed = snapshot.concealed.clone();
+        candidate.alliances = snapshot.alliances.clone();
+        candidate.promises = snapshot.promises.clone();
+        candidate.social_offers = snapshot.social_offers.clone();
         if let Some(map) = candidate.walk_map.as_deref() {
             for a in snapshot.actors.values_mut() {
                 settle_free(map, &mut a.locus);
@@ -441,6 +453,12 @@ impl WorldSnapshot {
             &self.actors,
             world,
             self.minutes,
+        )?;
+        crate::social_contract::validate(
+            world,
+            &self.alliances,
+            &self.promises,
+            &self.social_offers,
         )
     }
 

@@ -69,6 +69,7 @@ mod simulation;
 mod skills;
 mod snapshot;
 mod social;
+mod social_contract;
 pub mod state;
 pub mod topology;
 pub mod weather;

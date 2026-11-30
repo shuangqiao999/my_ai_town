@@ -336,6 +336,16 @@ impl ResidentRuntime {
                 }),
             );
         }
+        let social_targets: Vec<String> = observation["people_here"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|person| person["id"].as_str().map(str::to_owned))
+            .collect();
+        let mental = s.mental_models_for(&social_targets, 6);
+        if !mental.is_empty() {
+            body.insert("mental_models".into(), json!(mental));
+        }
         let focus = relevance::Focus::of_observation(s, observation);
         let memories = self.context_memories(s, &focus)?;
         if !memories.is_empty() {
@@ -390,6 +400,11 @@ fn situation_digest(observation: &Value) -> u64 {
         "visible_props",
         "inventory",
         "people_here",
+        "perception",
+        "nearby_sounds",
+        "social_offers",
+        "alliances",
+        "promises",
         "survival_hints",
         "treatment_hints",
         "event_cursor",

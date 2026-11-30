@@ -87,6 +87,7 @@ pub(super) fn messages(
         "memory_index": docs.get("INDEX.md"),
         "self": docs.get("self.md"),
         "relevant_notes": related_notes(world, s, &focus, false),
+        "mental_models": s.mental_models_for(&[], 12),
         "memory_candidates": s.memory_candidates.clone(),
         "goals_known_in_this_period": goals
     });

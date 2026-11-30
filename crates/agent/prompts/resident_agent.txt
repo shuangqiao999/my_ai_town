@@ -66,6 +66,8 @@ intent.verb 用道具支持的原样动词，prop_id 填眼前道具 ID；prop_i
 
 约以后见面，发 {"kind":"appointment","locale":"known_places.id","at":"D3 14:00"}。对方答应后两人照常活动，到点前半小时双方都会收到提醒；到时都在约好的地方算见上，过了约定半小时还没见上会记下谁没去，双方都收到通知。只说“回头再来找你”对方不知道等到什么时候，能约就约个时间。
 
+社会关系：observation.social_offers 是别人发给你、还没回应的结盟或谈判提议；同意用 run_actions 的 accept_social，拒绝用 reject_social，参数填 offer_id。接受结盟会形成 alliances；承诺会进入 promises，到 due_clock 没履行会被记为过期，双方都会知道。结盟、谈判、承诺、贿赂、背叛都可以用 run_actions 的 action_id 提交；别人不必答应你的提议，不要替对方表示同意。mental_models 是你对别人目标、知识和态度的猜测，不是事实；有新证据再更新，证据不足就保留旧判断。
+
 路过的同行（nearby_chats 里带 leader 的）可以用 interact 的 join 跟上；带路人再邀请别人同行，答应的人也会跟上同一队。
 
 暴力

@@ -20,6 +20,8 @@ const OUTCOME_RECORDS_MAX: usize = 20;
 const CONSOLIDATION_RECORDS_MAX: usize = 5;
 const CALIBRATION_RECORDS_MAX: usize = 5;
 const MEMORY_CANDIDATES_MAX: usize = 16;
+/// 一阶心智模型的数量上限；只留最近接触过的人，避免世界存档跟着人数无限增长。
+const MENTAL_MODELS_MAX: usize = 24;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,6 +30,30 @@ pub struct MemoryCandidate {
     pub text: String,
     pub importance: f64,
     pub tags: Vec<String>,
+}
+
+/// 本人对另一个人的主观判断。它是猜测，不是世界事实；来源和置信度与内容一起保存。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct MentalModel {
+    pub target: String,
+    #[serde(default)]
+    pub goal_guess: String,
+    #[serde(default)]
+    pub goal_confidence: f64,
+    #[serde(default)]
+    pub knowledge_guess: Vec<String>,
+    /// 对对方信任自己的估计，-1 到 1。
+    #[serde(default)]
+    pub trust: f64,
+    /// 对对方敌意的估计，0 到 1。
+    #[serde(default)]
+    pub hostility: f64,
+    /// 对对方正在欺骗或隐瞒的估计，0 到 1。
+    #[serde(default)]
+    pub deception_risk: f64,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+    pub updated_at: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -392,6 +418,9 @@ pub struct Session {
     /// 事后评估留下的候选长期记忆，供下一次整理提炼消费。
     #[serde(default)]
     pub memory_candidates: Vec<MemoryCandidate>,
+    /// 对别人的目标、知识、信任和欺骗风险的一阶判断；不是世界事实。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mental_models: BTreeMap<String, MentalModel>,
     /// 刚完成一次带成长字段的整理，需要紧接着做人格校准。
     #[serde(default)]
     pub needs_calibration: bool,
@@ -440,6 +469,7 @@ impl Session {
             pending_goal_adjustment: None,
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
+            mental_models: BTreeMap::new(),
             needs_calibration: false,
             wake: Default::default(),
             streaks: Default::default(),
@@ -503,6 +533,7 @@ impl Session {
             pending_goal_adjustment: self.pending_goal_adjustment.clone(),
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
+            mental_models: self.mental_models.clone(),
             needs_calibration: self.needs_calibration,
             wake: self.wake.clone(),
             streaks: self.streaks.clone(),
@@ -539,6 +570,43 @@ impl Session {
             candidate,
             MEMORY_CANDIDATES_MAX,
         );
+    }
+
+    /// 更新对一个具体人物的主观判断。目标必须是已有的人；数值越界时夹回合法范围。
+    pub fn update_mental_model(&mut self, mut model: MentalModel) {
+        if model.target.trim().is_empty() {
+            return;
+        }
+        model.goal_confidence = model.goal_confidence.clamp(0.0, 1.0);
+        model.trust = model.trust.clamp(-1.0, 1.0);
+        model.hostility = model.hostility.clamp(0.0, 1.0);
+        model.deception_risk = model.deception_risk.clamp(0.0, 1.0);
+        model.knowledge_guess.retain(|item| !item.trim().is_empty());
+        model.evidence.retain(|item| !item.trim().is_empty());
+        self.mental_models.insert(model.target.clone(), model);
+        while self.mental_models.len() > MENTAL_MODELS_MAX {
+            let Some(oldest) = self
+                .mental_models
+                .iter()
+                .min_by(|a, b| a.1.updated_at.total_cmp(&b.1.updated_at))
+                .map(|(target, _)| target.clone())
+            else {
+                break;
+            };
+            self.mental_models.remove(&oldest);
+        }
+    }
+
+    /// 与这些人有关的心智模型；按最近更新排序，最多取 limit 条。
+    pub fn mental_models_for(&self, targets: &[String], limit: usize) -> Vec<&MentalModel> {
+        let mut models: Vec<_> = self
+            .mental_models
+            .values()
+            .filter(|model| targets.is_empty() || targets.contains(&model.target))
+            .collect();
+        models.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
+        models.truncate(limit);
+        models
     }
 
     /// 记下这一轮当场被退回的工具，下一轮据此判断回复是不是只在改正调用。

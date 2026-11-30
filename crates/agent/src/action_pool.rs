@@ -18,11 +18,27 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
         }
     }
 
+    if let Some(offers) = observation["social_offers"].as_array() {
+        for offer in offers {
+            let Some(offer_id) = offer["id"].as_str() else {
+                continue;
+            };
+            for action_id in ["accept_social", "reject_social"] {
+                if actions.len() >= MAX_ACTIONS {
+                    break;
+                }
+                if let Some(def) = ActionDef::by_id(action_id) {
+                    push_offer_action(&mut actions, &mut seen, def, offer_id);
+                }
+            }
+        }
+    }
+
     let people = observation["people_here"].as_array();
     if let Some(person) = people.and_then(|list| list.first()) {
         let id = person["id"].as_str().unwrap_or_default();
         if !id.is_empty() {
-            for action_id in ["snatch", "strike", "deceive"] {
+            for action_id in ["snatch", "strike", "deceive", "push"] {
                 if actions.len() >= MAX_ACTIONS {
                     break;
                 }
@@ -30,7 +46,7 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
                     push_def(&mut actions, &mut seen, def, Some(id), None);
                 }
             }
-            for action_id in ["negotiate", "ally"] {
+            for action_id in ["negotiate", "ally", "promise"] {
                 if actions.len() >= MAX_ACTIONS {
                     break;
                 }
@@ -169,6 +185,28 @@ fn push_def(
     if seen.insert(key) {
         actions.push(item);
     }
+}
+
+fn push_offer_action(
+    actions: &mut Vec<Value>,
+    seen: &mut std::collections::BTreeSet<String>,
+    def: &ActionDef,
+    offer_id: &str,
+) {
+    let key = format!("{}:{offer_id}", def.action_id);
+    if !seen.insert(key) {
+        return;
+    }
+    actions.push(json!({
+        "action_id": def.action_id,
+        "verb": def.verb,
+        "category": def.category.as_str(),
+        "description": def.description,
+        "params": ["offer_id"],
+        "offer_id": offer_id,
+        "source": "catalog",
+        "visibility": def.visibility.as_str(),
+    }));
 }
 
 fn category_of(verb: &str) -> kernel::action_pool::ActionCategory {

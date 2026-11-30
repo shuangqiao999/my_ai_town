@@ -70,6 +70,11 @@ pub struct World {
     pub(crate) strangers: bool,
     /// 藏着的东西（道具编号）：找到过的人才看得见（exploration.rs），随快照保存。
     pub(crate) concealed: std::collections::BTreeSet<String>,
+    /// 结盟、谈判、承诺等社会契约（social_contract.rs），随快照保存。
+    pub(crate) alliances: std::collections::BTreeMap<String, crate::social_contract::Alliance>,
+    pub(crate) promises: std::collections::BTreeMap<String, crate::social_contract::Promise>,
+    pub(crate) social_offers:
+        std::collections::BTreeMap<String, crate::social_contract::SocialOffer>,
     /// 空间放置器：由 host 注入，内核放置道具时向它要位置与通路。
     pub(crate) placer: Option<Box<dyn Placer>>,
     /// 道具动作引发的后续：定时事件、随机流（happenings.rs），随快照保存。
@@ -111,6 +116,9 @@ impl World {
             miracles: false,
             strangers: false,
             concealed: Default::default(),
+            alliances: Default::default(),
+            promises: Default::default(),
+            social_offers: Default::default(),
             placer: None,
             happenings: Default::default(),
             walk_trails: Default::default(),

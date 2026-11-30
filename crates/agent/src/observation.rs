@@ -866,6 +866,46 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
             "hint": "附近有看不清或躲着的人，只能听到动静"
         });
     }
+    let offers = world.social_offers_for(actor);
+    if !offers.is_empty() {
+        value["social_offers"] = json!(offers
+            .iter()
+            .map(|offer| json!({
+                "id": offer.id,
+                "from": offer.from,
+                "from_name": world.actor(&offer.from).map(|a| &a.name),
+                "kind": offer.kind.as_str(),
+                "label": offer.kind.label(),
+                "terms": offer.terms,
+                "expires_minutes": (offer.expires_at - world.minutes()).max(0.0)
+            }))
+            .collect::<Vec<_>>());
+    }
+    let alliances = world.alliances_for(actor);
+    if !alliances.is_empty() {
+        value["alliances"] = json!(alliances
+            .iter()
+            .map(|alliance| json!({
+                "id": alliance.id,
+                "members": alliance.members.iter().filter_map(|id| world.actor(id).map(|a| json!({"id":a.id,"name":a.name}))).collect::<Vec<_>>(),
+                "terms": alliance.terms
+            }))
+            .collect::<Vec<_>>());
+    }
+    let promises = world.promises_for(actor);
+    if !promises.is_empty() {
+        value["promises"] = json!(promises
+            .iter()
+            .map(|promise| json!({
+                "id": promise.id,
+                "from": promise.from,
+                "to": promise.to,
+                "content": promise.content,
+                "due_clock": promise.due_clock,
+                "status": promise.status.as_str()
+            }))
+            .collect::<Vec<_>>());
+    }
     if !a.states.is_empty() {
         value["states"] = json!(a
             .states
