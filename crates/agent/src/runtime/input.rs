@@ -269,6 +269,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::PENDING_LESSON_RULE);
         }
+        if world.features().growth_permission_guard {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::PERMISSION_RULE);
+        }
         Ok(Message::text(Role::System, prompt))
     }
 

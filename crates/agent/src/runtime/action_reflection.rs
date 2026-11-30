@@ -240,6 +240,10 @@ impl ResidentRuntime {
             system.push_str("\n\n");
             system.push_str(prompts::PENDING_LESSON_RULE);
         }
+        if world.features().growth_permission_guard {
+            system.push_str("\n\n");
+            system.push_str(prompts::PERMISSION_RULE);
+        }
         let messages = vec![
             Message::text(Role::System, system),
             Message::text(Role::User, body.to_string()),
@@ -318,6 +322,8 @@ impl ResidentRuntime {
 
     pub(super) fn resolve_action_reflection(
         &self,
+        world: &World,
+        actor: &str,
         pending: &PendingActionReflection,
         reply: Result<ModelReply, ModelError>,
         at: f64,
@@ -366,6 +372,14 @@ impl ResidentRuntime {
         }
         if parsed.decision.calls.iter().any(|call| {
             tools::validate_reflection_arguments(&call.action_id, &call.action_params).is_err()
+                || (world.features().growth_permission_guard
+                    && tools::reflection_permission_error(
+                        world,
+                        actor,
+                        &call.action_id,
+                        &call.action_params,
+                    )
+                    .is_some())
         }) {
             return fallback(Some(view));
         }

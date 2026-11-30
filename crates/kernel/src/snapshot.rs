@@ -101,6 +101,8 @@ pub struct WorldSnapshot {
         skip_serializing_if = "crate::environment::EnvironmentState::is_empty"
     )]
     environment: crate::environment::EnvironmentState,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    oral_agreements: BTreeMap<String, crate::interactions::OralAgreement>,
     /// 旧存档没有这一项：没有待发生的事，随机流从固定起点开始。
     #[serde(default)]
     happenings: crate::happenings::Happenings,
@@ -159,6 +161,7 @@ impl World {
             promises: self.promises.clone(),
             social_offers: self.social_offers.clone(),
             environment: self.environment.clone(),
+            oral_agreements: self.oral_agreements.clone(),
             happenings: self.happenings.clone(),
         }
     }
@@ -201,6 +204,7 @@ impl World {
         candidate.promises = snapshot.promises.clone();
         candidate.social_offers = snapshot.social_offers.clone();
         candidate.environment = snapshot.environment.clone();
+        candidate.oral_agreements = snapshot.oral_agreements.clone();
         if let Some(map) = candidate.walk_map.as_deref() {
             for a in snapshot.actors.values_mut() {
                 settle_free(map, &mut a.locus);
@@ -467,7 +471,20 @@ impl WorldSnapshot {
             &self.promises,
             &self.social_offers,
         )?;
-        crate::environment::validate(world, &self.actors, &self.environment)
+        crate::environment::validate(world, &self.actors, &self.environment)?;
+        for (id, agreement) in &self.oral_agreements {
+            ensure!(
+                self.interactions.get(id).is_some_and(|item| {
+                    item.partner == agreement.by
+                        && item.status == protocol::InteractionStatus::Offered
+                        && item.accepted.is_none()
+                        && agreement.at.is_finite()
+                        && agreement.at <= self.minutes
+                }),
+                KernelError::snapshot("口头同意引用了无效邀请")
+            );
+        }
+        Ok(())
     }
 
     /// 补给余量必须对应一个带有限补给的动作，且不超过初始量。

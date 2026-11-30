@@ -18,6 +18,55 @@ impl World {
             && self.check_weather_chat(actor).is_ok()
     }
 
+    /// 被邀请者在聊天里明确表示同意，但还没有正式接受邀请。
+    pub fn orally_agree(&mut self, actor: &str, id: &str, message: &str) -> Result<()> {
+        check_message(message)?;
+        let item = self
+            .interactions
+            .of(actor, id)
+            .cloned()
+            .ok_or_else(|| KernelError::interaction("没有收到这项邀请"))?;
+        ensure!(
+            item.partner == actor,
+            KernelError::interaction("只有被邀请者可以表示口头同意")
+        );
+        ensure!(
+            item.status == Status::Offered && self.minutes < item.expires_at,
+            KernelError::interaction("这项邀请已经结束或过期")
+        );
+        ensure!(
+            item.accepted.is_none(),
+            KernelError::interaction("这项邀请已经正式回应，口头同意不再需要")
+        );
+        let now = self.minutes;
+        let by = self.actors[actor].name.clone();
+        let to = self.actors[&item.initiator].name.clone();
+        self.oral_agreements.insert(
+            id.into(),
+            crate::interactions::OralAgreement {
+                by: actor.into(),
+                message: message.into(),
+                at: now,
+            },
+        );
+        self.actor_mut(actor).journal.record(
+            now,
+            format!("你口头答应了{to}的{}，但还没有正式接受", item.kind.label()),
+        );
+        self.notify(
+            &item.initiator,
+            format!(
+                "{by}在对话里口头答应了你的{}，但还没有正式接受",
+                item.kind.label()
+            ),
+        );
+        Ok(())
+    }
+
+    pub fn oral_agreement(&self, id: &str) -> Option<&crate::interactions::OralAgreement> {
+        self.oral_agreements.get(id)
+    }
+
     /// 同行路上不另起互动：带路人和玩家操控的同行者虽然不占活动，也算在一场互动里。
     /// 只有带路人再邀人同行（多人同行）例外，同行规则在 check_walk 里另查。
     fn check_not_walking(&self, ids: [&str; 2], kind: &InteractionKind) -> Result<()> {

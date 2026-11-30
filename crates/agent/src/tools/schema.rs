@@ -644,3 +644,12 @@ pub(super) fn reply_invitation() -> Value {
     let (fields, required) = reply_fields();
     object(fields, &required)
 }
+pub(super) fn agree_orally() -> Value {
+    object(
+        json!({
+            "interaction_id": {"type":"string"},
+            "message": string(MESSAGE_CHARS)
+        }),
+        &["interaction_id", "message"],
+    )
+}

@@ -234,3 +234,31 @@ fn a_reflection_discards_the_draft_when_the_world_changes() {
     assert_eq!(w.actor("r1").unwrap().locus.locale, "loc_a");
     assert!(r.session("r1").unwrap().last_action_reflection.is_none());
 }
+
+#[test]
+fn reflection_permission_guard_only_lets_the_invitee_reply() {
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    w.enable_agent("r1").unwrap();
+    w.enable_agent("r2").unwrap();
+    let revision = w.actor("r1").unwrap().actions.revision;
+    w.interact(
+        "r1",
+        "offer",
+        revision,
+        &protocol::InteractionCommand::Offer {
+            partner_id: "r2".into(),
+            interaction: protocol::InteractionKind::Talk,
+            message: "聊聊".into(),
+        },
+    )
+    .unwrap();
+    let id = w.interactions().of("r2", "offer").unwrap().id.clone();
+    let args = json!({"interaction_id": id});
+    assert!(
+        agent::tools::reflection_permission_error(&w, "r1", "reply_invitation", &args).is_some()
+    );
+    assert!(
+        agent::tools::reflection_permission_error(&w, "r2", "reply_invitation", &args).is_none()
+    );
+}

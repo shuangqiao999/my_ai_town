@@ -857,6 +857,47 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         "interactions": interactions,
         "nearby_chats": world.nearby_chats(actor),
     });
+    if world.features().growth_permission_guard {
+        let invitations: Vec<_> = world
+            .interactions()
+            .for_actor(actor)
+            .into_iter()
+            .filter_map(|item| {
+                let status = match item.status {
+                    protocol::InteractionStatus::Offered
+                        if world.oral_agreement(&item.id).is_some() =>
+                    {
+                        "oral_agreement"
+                    }
+                    protocol::InteractionStatus::Offered => "pending",
+                    protocol::InteractionStatus::Running
+                    | protocol::InteractionStatus::Succeeded => "accepted",
+                    protocol::InteractionStatus::Declined => "declined",
+                    protocol::InteractionStatus::Expired => "expired",
+                    _ => return None,
+                };
+                Some(json!({
+                    "invitation_id": item.id,
+                    "type": item.kind.label(),
+                    "from": item.initiator,
+                    "from_name": world.actor(&item.initiator).map(|a| &a.name),
+                    "to": item.partner,
+                    "to_name": world.actor(&item.partner).map(|a| &a.name),
+                    "status": status,
+                    "note": if status == "oral_agreement" {
+                        "对方在对话中表示同意，但还不是系统接受；需要被邀请者调用 reply_invitation"
+                    } else if status == "pending" {
+                        "邀请还没有被正式回应"
+                    } else {
+                        ""
+                    }
+                }))
+            })
+            .collect();
+        if !invitations.is_empty() {
+            value["pending_invitations"] = json!(invitations);
+        }
+    }
     if unseen > 0 {
         value["nearby_sounds"] = json!({
             "unseen": unseen,

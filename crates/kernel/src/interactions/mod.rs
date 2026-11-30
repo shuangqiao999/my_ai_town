@@ -69,6 +69,15 @@ pub(crate) fn touch_scene(gesture: protocol::Gesture, a: &str, b: &str, accepted
     }
 }
 
+/// 被邀请者在聊天中明确表示同意，但还没有正式接受邀请。它不是 accepted；只是让双方后续
+/// 知道“口头答应了，但还需要 reply_invitation 才生效”。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OralAgreement {
+    pub by: String,
+    pub message: String,
+    pub at: f64,
+}
+
 /// 全部互动，按编号索引。规则在这里与 chat.rs，改动的入口在 commands.rs（World）。
 #[derive(Debug, Clone, Default)]
 pub struct Interactions {

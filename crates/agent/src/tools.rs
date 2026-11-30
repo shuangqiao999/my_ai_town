@@ -44,9 +44,30 @@ pub enum ToolName {
     Interact,
     OfferInvitation,
     ReplyInvitation,
+    AgreeOrally,
     WaitFor,
     /// 玩法里交选择（投票、发言、夜里的身份行动……）：只在开着的玩法给这个人开了时才发给模型
     ModeAction,
+}
+
+/// 工具权限：谁能执行。权限问题不是风险问题，不能只用 risk 表达。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolPermission {
+    SelfOnly,
+    Target,
+    Both,
+    Any,
+}
+
+impl ToolPermission {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SelfOnly => "self",
+            Self::Target => "target",
+            Self::Both => "both",
+            Self::Any => "any",
+        }
+    }
 }
 
 /// 整理轮次只开放的工具。
@@ -77,11 +98,23 @@ impl ToolName {
             Self::Interact => "interact",
             Self::OfferInvitation => "offer_invitation",
             Self::ReplyInvitation => "reply_invitation",
+            Self::AgreeOrally => "agree_orally",
             Self::WaitFor => "wait_for",
             Self::ModeAction => "mode_action",
         }
     }
     /// 各类轮次开放的工具：生活决策除 reflect 外全部，整理轮次只有整理工具，交谈轮次只有 interact。
+    pub fn permission(self) -> ToolPermission {
+        match self {
+            Self::ReplyInvitation | Self::AgreeOrally => ToolPermission::Target,
+            Self::Interact => ToolPermission::Both,
+            Self::SetGoal | Self::RunActions | Self::OfferInvitation | Self::WaitFor => {
+                ToolPermission::SelfOnly
+            }
+            _ => ToolPermission::Any,
+        }
+    }
+
     pub fn allowed_in(self, kind: RequestKind) -> bool {
         match kind {
             RequestKind::Life => self != Self::Reflect,
@@ -105,6 +138,7 @@ impl ToolName {
                 | Self::Interact
                 | Self::OfferInvitation
                 | Self::ReplyInvitation
+                | Self::AgreeOrally
                 | Self::ModeAction
         )
     }
@@ -237,7 +271,7 @@ impl ToolSpec {
     }
 }
 
-pub const TOOLS: [ToolSpec; 20] = [
+pub const TOOLS: [ToolSpec; 21] = [
     ToolSpec {
         name: ToolName::ContextRead,
         description: || {
@@ -375,6 +409,14 @@ pub const TOOLS: [ToolSpec; 20] = [
         exec: invitations::reply,
     },
     ToolSpec {
+        name: ToolName::AgreeOrally,
+        description: || {
+            "被邀请者在对话中明确表示同意，但还没有正式接受邀请；只记录口头同意，不改变 accepted 状态。参数是 interaction_id 和 message；之后仍需 reply_invitation。".into()
+        },
+        parameters: schema::agree_orally,
+        exec: agree_orally,
+    },
+    ToolSpec {
         name: ToolName::Interact,
         description: || {
             "聊天中的操作：say 发言（to 可指定对象）、listen 倾听、leave 告辞；propose 提议一起走（同行）或约定时间地点，accept/decline 回答对方的提议；join 加入 nearby_chats（带 leader 的是路过的同行，加入就是跟着走）；cancel 取消自己发出的邀请或不再同行。每次只调用一个。".into()
@@ -427,6 +469,7 @@ pub fn action_reflection_definitions(world: &World, actor: &str) -> Vec<Value> {
         ToolName::Interact,
         ToolName::OfferInvitation,
         ToolName::ReplyInvitation,
+        ToolName::AgreeOrally,
         ToolName::ModeAction,
         ToolName::SetGoal,
         ToolName::WaitFor,
@@ -442,7 +485,9 @@ pub fn action_reflection_definitions(world: &World, actor: &str) -> Vec<Value> {
                 ToolName::OfferInvitation => ("medium", "会把承诺或请求交到别人手上"),
                 ToolName::ReplyInvitation => ("medium", "会接受或拒绝别人的请求"),
                 ToolName::ModeAction => ("high", "会影响玩法局面，代价可能不可逆"),
-                ToolName::SetGoal | ToolName::WaitFor => ("low", "只记录计划或等待"),
+                ToolName::SetGoal | ToolName::WaitFor | ToolName::AgreeOrally => {
+                    ("low", "只记录计划、等待或口头同意")
+                }
                 _ => return None,
             };
             Some(json!({
@@ -450,7 +495,8 @@ pub fn action_reflection_definitions(world: &World, actor: &str) -> Vec<Value> {
                 "description": definition["function"]["description"],
                 "parameters": definition["function"]["parameters"],
                 "risk": risk,
-                "cost": cost
+                "cost": cost,
+                "permission": tool.permission().as_str()
             }))
         })
         .collect()
@@ -467,6 +513,9 @@ pub fn validate_reflection_arguments(name: &str, arguments: &Value) -> Result<()
         }
         "offer_invitation" => invitations::validate_offer(arguments)?,
         "reply_invitation" => invitations::validate_reply(arguments)?,
+        "agree_orally" => {
+            decode::<AgreeOrally>(arguments)?;
+        }
         "mode_action" => {
             decode::<protocol::GameModeAction>(arguments)?;
         }
@@ -487,6 +536,35 @@ pub fn validate_reflection_arguments(name: &str, arguments: &Value) -> Result<()
 }
 
 /// 交谈轮次行动前自省可用的动作：只有 interact，参数与交谈轮次一致。
+/// 反思阶段能提前看出的权限错误。真正的权限仍由内核执行时兜底。
+pub fn reflection_permission_error(
+    world: &World,
+    actor: &str,
+    name: &str,
+    arguments: &Value,
+) -> Option<String> {
+    match name {
+        "reply_invitation" | "agree_orally" => {
+            let id = arguments["interaction_id"].as_str()?;
+            let item = world.interactions().of(actor, id)?;
+            (item.partner != actor)
+                .then(|| "这是发给对方的邀请；只有被邀请者可以回应或口头同意，请等对方执行".into())
+        }
+        "interact" => {
+            if !matches!(arguments["operation"].as_str(), Some("accept" | "decline")) {
+                return None;
+            }
+            let proposal = world
+                .active_chat(actor)
+                .and_then(|item| item.chat.as_ref())
+                .and_then(|chat| chat.proposal.as_ref())?;
+            (proposal.to != actor)
+                .then(|| "这是对方收到的提议；只有被提议者可以接受或拒绝，请重新提议或等待".into())
+        }
+        _ => None,
+    }
+}
+
 pub fn chat_action_reflection_definitions() -> Vec<Value> {
     let mut definition = spec(ToolName::Interact).definition();
     definition["function"]["parameters"] = schema::chat_interact();
@@ -520,6 +598,9 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
         let mut definition = spec(ToolName::ModeAction).definition();
         definition["function"]["description"] = json!(description);
         list.push(definition);
+    }
+    if !world.features().growth_permission_guard {
+        list.retain(|d| d["function"]["name"] != "agree_orally");
     }
     list
 }
@@ -786,6 +867,25 @@ fn inspect(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolEr
         &args.id,
     )?)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgreeOrally {
+    interaction_id: String,
+    message: String,
+}
+
+fn agree_orally(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
+    let args = decode::<AgreeOrally>(&call.arguments)?;
+    ctx.world
+        .orally_agree(&ctx.session.actor_id, &args.interaction_id, &args.message)
+        .map_err(|error| ToolError::rejected(error.to_string()))?;
+    complete(json!({
+        "ok": true,
+        "interaction_id": args.interaction_id,
+        "status": "oral_agreement"
+    }))
+}
+
 fn set_goal(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolError> {
     let args = decode(&call.arguments)?;
     complete(goals::set_goal(ctx.world, ctx.session, args).map_err(ToolError::rejected)?)

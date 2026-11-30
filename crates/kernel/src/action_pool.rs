@@ -83,6 +83,15 @@ impl ActionDef {
     pub fn by_verb(verb: &str) -> Option<&'static Self> {
         ACTIONS.iter().find(|action| action.verb == verb)
     }
+
+    /// 谁能执行这个动作；只是给模型和界面看的元数据，真正校验仍在动作入口。
+    pub fn permission(&self) -> &'static str {
+        match self.action_id {
+            "accept_social" | "reject_social" => "target",
+            "rescue" | "cover" | "share" => "both",
+            _ => "self",
+        }
+    }
 }
 
 const fn cost(minutes: f64, energy: f64) -> ActionCost {

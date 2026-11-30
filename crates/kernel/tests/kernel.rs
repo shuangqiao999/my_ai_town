@@ -25,6 +25,7 @@ mod lease;
 mod lifecycle;
 mod ownership;
 mod perception;
+mod permission;
 mod physiology;
 mod precise_navigation;
 mod props;

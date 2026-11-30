@@ -175,6 +175,7 @@ fn push_def(
         "params": def.params,
         "source": "catalog",
         "visibility": def.visibility.as_str(),
+        "permission": def.permission(),
     });
     if let Some(id) = recipient {
         item["recipient"] = json!(id);
@@ -216,6 +217,7 @@ fn push_offer_action(
         "offer_id": offer_id,
         "source": "catalog",
         "visibility": def.visibility.as_str(),
+        "permission": def.permission(),
     }));
 }
 
@@ -260,6 +262,7 @@ pub fn catalog_view() -> Vec<Value> {
                 "state_effects": def.state_effects.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
                 "interactions": def.interactions,
                 "visibility": def.visibility.as_str(),
+                "permission": def.permission(),
                 "reflection_hint": def.reflection_hint,
             })
         })

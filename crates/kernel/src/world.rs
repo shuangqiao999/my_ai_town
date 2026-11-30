@@ -77,6 +77,9 @@ pub struct World {
         std::collections::BTreeMap<String, crate::social_contract::SocialOffer>,
     /// 陷阱、火、封堵、破坏和标记（environment.rs），随快照保存。
     pub(crate) environment: crate::environment::EnvironmentState,
+    /// 口头同意但尚未正式接受的邀请；只做记录，不改变互动状态。
+    pub(crate) oral_agreements:
+        std::collections::BTreeMap<String, crate::interactions::OralAgreement>,
     /// 空间放置器：由 host 注入，内核放置道具时向它要位置与通路。
     pub(crate) placer: Option<Box<dyn Placer>>,
     /// 道具动作引发的后续：定时事件、随机流（happenings.rs），随快照保存。
@@ -122,6 +125,7 @@ impl World {
             promises: Default::default(),
             social_offers: Default::default(),
             environment: Default::default(),
+            oral_agreements: Default::default(),
             placer: None,
             happenings: Default::default(),
             walk_trails: Default::default(),

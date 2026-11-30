@@ -98,6 +98,9 @@ pub const NO_ACTION_REMINDER: &str =
 /// 断点 1：持续行动先登记目标。只在 growth_intent_goal 开启时追加到生活请求。
 pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有持续性的行动（去某地、完成某事、帮助某人、看顾某处），先在同一回复里用 set_goal 登记，再执行 run_actions。调用顺序 set_goal 在前；不要只在想法里说“我要去做”。observation 的 intent_without_goal 是系统发现但还没登记目标的意图，看到它时优先补登记；不要为登记目标而登记没有实际动作的空目标。";
 
+/// 断点 5：权限问题不是风险问题，不能交给内核拒绝后再解释。
+pub const PERMISSION_RULE: &str = "权限规则：reply_invitation 和 agree_orally 只能由被邀请者执行；interact 的 accept/decline 只能由被提议者执行；set_goal/run_actions/offer_invitation 由本人执行。若 decision.calls 包含当前角色无权限的动作，correction_needed 必须为 true，改成等待对方、重新提议或做自己有权做的事；不要用 risk 高低代替权限判断。口头同意不等于正式接受。";
+
 /// 断点 2：把待执行教训变成行动，而不是重复写同一句话。
 pub const PENDING_LESSON_RULE: &str = "pending_lessons 是你已经学到、但还没在行为中体现的教训。当前情境相关时，不要再次只写“应该去做”；在 decision.calls 里提交具体动作，执行成功后才算做到。若一条教训已重复出现多次，说明之前的计划没有落地，本轮优先做一个最小可执行动作。";
 

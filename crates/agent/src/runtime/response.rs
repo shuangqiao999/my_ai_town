@@ -212,6 +212,8 @@ impl ResidentRuntime {
         });
         let reflection_confidence = s.personality.reflection_confidence;
         let resolution = self.resolve_action_reflection(
+            world,
+            &s.actor_id,
             &pending,
             reply,
             world.minutes(),
