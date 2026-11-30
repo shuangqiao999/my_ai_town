@@ -31,6 +31,41 @@ pub(crate) struct ActionReflectionReply {
     pub should_register_goal: bool,
     #[serde(default)]
     pub suggested_goal: String,
+    #[serde(default)]
+    pub referenced_lesson_ids: Vec<String>,
+    #[serde(default)]
+    pub lesson_applicability: Vec<ApplicabilityInput>,
+    #[serde(default)]
+    pub lesson_usage_plan: Vec<UsagePlanInput>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ApplicabilityInput {
+    pub lesson_id: String,
+    pub verdict: protocol::LessonApplicabilityVerdict,
+    #[serde(default)]
+    pub matched_conditions: Vec<MatchedConditionInput>,
+    #[serde(default)]
+    pub reason: String,
+    pub confidence: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MatchedConditionInput {
+    pub condition_field: String,
+    pub observed_value: String,
+    pub from: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UsagePlanInput {
+    pub lesson_id: String,
+    pub usage: protocol::LessonUsageKind,
+    #[serde(default)]
+    pub how: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -135,10 +170,99 @@ impl ActionReflectionReply {
         {
             return Err("自省动作须有 action_id 和对象参数".into());
         }
+        if self.referenced_lesson_ids.len() > 12
+            || self.lesson_applicability.len() > 12
+            || self.lesson_usage_plan.len() > 12
+        {
+            return Err("引用的教训条数超过上限".into());
+        }
+        if self.lesson_applicability.iter().any(|item| {
+            item.lesson_id.trim().is_empty()
+                || !item.confidence.is_finite()
+                || !(0.0..=1.0).contains(&item.confidence)
+                || item.matched_conditions.iter().any(|matched| {
+                    matched.condition_field.trim().is_empty()
+                        || matched.observed_value.trim().is_empty()
+                        || !matches!(
+                            matched.from.as_str(),
+                            "applicable_when" | "not_applicable_when"
+                        )
+                })
+        }) {
+            return Err("教训适用性评估无效".into());
+        }
+        if self
+            .lesson_usage_plan
+            .iter()
+            .any(|item| item.lesson_id.trim().is_empty())
+        {
+            return Err("教训使用计划缺少 lesson_id".into());
+        }
         Ok(())
     }
 
-    pub(crate) fn view(&self, at: f64) -> ActionReflectionView {
+    pub(crate) fn view(
+        &self,
+        at: f64,
+        lessons: &std::collections::BTreeMap<String, protocol::LessonView>,
+        second_order: bool,
+    ) -> ActionReflectionView {
+        let referenced_lessons = if second_order {
+            let mut ids = self.referenced_lesson_ids.clone();
+            ids.extend(
+                self.lesson_applicability
+                    .iter()
+                    .map(|item| item.lesson_id.clone()),
+            );
+            ids.extend(
+                self.lesson_usage_plan
+                    .iter()
+                    .map(|item| item.lesson_id.clone()),
+            );
+            ids.sort();
+            ids.dedup();
+            ids.into_iter()
+                .filter_map(|id| lessons.get(&id).cloned())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let lesson_applicability = if second_order {
+            self.lesson_applicability
+                .iter()
+                .filter(|item| lessons.contains_key(&item.lesson_id))
+                .map(|item| protocol::LessonApplicabilityView {
+                    lesson_id: item.lesson_id.clone(),
+                    verdict: item.verdict,
+                    matched_conditions: item
+                        .matched_conditions
+                        .iter()
+                        .map(|matched| protocol::MatchedConditionView {
+                            condition_field: cut(&matched.condition_field, 60),
+                            observed_value: cut(&matched.observed_value, 80),
+                            from: matched.from.clone(),
+                        })
+                        .collect(),
+                    reason: cut(&item.reason, 120),
+                    confidence: item.confidence,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let lesson_usage_plan = if second_order {
+            self.lesson_usage_plan
+                .iter()
+                .filter(|item| lessons.contains_key(&item.lesson_id))
+                .map(|item| protocol::LessonUsagePlanView {
+                    lesson_id: item.lesson_id.clone(),
+                    usage: item.usage,
+                    how: cut(&item.how, 120),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         ActionReflectionView {
             sim_minutes: at,
             clock: kernel::clock_string(at),
@@ -164,9 +288,9 @@ impl ActionReflectionReply {
             counterfactual: cut(&self.reflection.counterfactual, ALTERNATIVE_CHARS),
             second_best: cut(&self.reflection.second_best, ALTERNATIVE_CHARS),
             target_presence_confidence: self.reflection.target_presence_confidence,
-            referenced_lessons: Vec::new(),
-            lesson_applicability: Vec::new(),
-            lesson_usage_plan: Vec::new(),
+            referenced_lessons,
+            lesson_applicability,
+            lesson_usage_plan,
         }
     }
 }
@@ -238,7 +362,51 @@ pub(crate) fn result_schema() -> Value {
             "evidence_used": {"type": "array", "items": {"type": "string", "maxLength": 80}},
             "personality_influence": {"type": "string", "maxLength": 120},
             "should_register_goal": {"type": "boolean"},
-            "suggested_goal": {"type": "string", "maxLength": 80}
+            "suggested_goal": {"type": "string", "maxLength": 80},
+            "referenced_lesson_ids": {
+                "type": "array", "maxItems": 12,
+                "items": {"type": "string", "maxLength": 80}
+            },
+            "lesson_applicability": {
+                "type": "array", "maxItems": 12,
+                "items": {
+                    "type": "object",
+                    "required": ["lesson_id", "verdict", "confidence"],
+                    "properties": {
+                        "lesson_id": {"type": "string", "maxLength": 80},
+                        "verdict": {"enum": ["applicable", "not_applicable", "uncertain"]},
+                        "matched_conditions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["condition_field", "observed_value", "from"],
+                                "properties": {
+                                    "condition_field": {"type": "string", "maxLength": 60},
+                                    "observed_value": {"type": "string", "maxLength": 80},
+                                    "from": {"enum": ["applicable_when", "not_applicable_when"]}
+                                },
+                                "additionalProperties": false
+                            }
+                        },
+                        "reason": {"type": "string", "maxLength": 120},
+                        "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+                    },
+                    "additionalProperties": false
+                }
+            },
+            "lesson_usage_plan": {
+                "type": "array", "maxItems": 12,
+                "items": {
+                    "type": "object",
+                    "required": ["lesson_id", "usage"],
+                    "properties": {
+                        "lesson_id": {"type": "string", "maxLength": 80},
+                        "usage": {"enum": ["direct_guidance", "constraint", "risk_warning"]},
+                        "how": {"type": "string", "maxLength": 120}
+                    },
+                    "additionalProperties": false
+                }
+            }
         },
         "required": ["internal_thought", "reflection", "decision"],
         "additionalProperties": false

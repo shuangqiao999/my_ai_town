@@ -116,6 +116,9 @@ pub const PERMISSION_RULE: &str = "权限规则：reply_invitation 和 agree_ora
 /// 断点 2：把待执行教训变成行动，而不是重复写同一句话。
 pub const PENDING_LESSON_RULE: &str = "pending_lessons 是你已经学到、但还没在行为中体现的教训。当前情境相关时，不要再次只写“应该去做”；在 decision.calls 里提交具体动作，执行成功后才算做到。若一条教训已重复出现多次，说明之前的计划没有落地，本轮优先做一个最小可执行动作。";
 
+/// 二阶：先判断结构化教训在当前情境是否适用，再把它落成动作。
+pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。把真正用到的 lesson_id 填进 referenced_lesson_ids；在 lesson_applicability 里写 verdict、命中的条件和把握；在 lesson_usage_plan 里写它是直接指导、约束还是风险提醒。条件不成立或证据不足时 verdict 用 not_applicable 或 uncertain，不要强行使用。";
+
 /// 断点 1：行动前自省的补登记规则。
 pub const ACTION_REFLECTION_GOAL_RULE: &str = "如果 decision.calls 是执行类动作（非 wait_for、非观察），并且当前 active goal 没有覆盖该动作，correction_needed 必须为 true，并建议先 set_goal 登记目标。目标登记和动作执行可以放在同一回复的 calls 里，set_goal 在前，不要为登记目标单独用一次回复。suggested_goal 填一句目标标题；不要编造不存在的地点、动作或对象。";
 

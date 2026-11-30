@@ -193,6 +193,14 @@ impl ResidentRuntime {
         } else {
             None
         };
+        let structured_lessons = if world.features().growth_pre_reflection_v3 {
+            s.active_lessons(12)
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -223,6 +231,7 @@ impl ResidentRuntime {
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
+                "structured_lessons": structured_lessons.clone(),
                 "precheck": precheck,
                 "available_actions": available_actions.clone(),
                 "draft": {
@@ -251,6 +260,7 @@ impl ResidentRuntime {
                 "personality": s.personality,
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
+                "structured_lessons": structured_lessons,
                 "precheck": precheck,
                 "available_actions": available_actions,
                 "draft": {
@@ -285,6 +295,10 @@ impl ResidentRuntime {
         if world.features().growth_calibration_feedback {
             system.push_str("\n\n");
             system.push_str(prompts::CALIBRATION_RULE);
+        }
+        if world.features().growth_pre_reflection_v3 {
+            system.push_str("\n\n");
+            system.push_str(prompts::STRUCTURED_LESSON_RULE);
         }
         let messages = vec![
             Message::text(Role::System, system),
@@ -393,7 +407,14 @@ impl ResidentRuntime {
         let Some(parsed) = parsed else {
             return fallback(None);
         };
-        let view = parsed.view(at);
+        let empty = std::collections::BTreeMap::new();
+        let lessons = self
+            .state
+            .sessions
+            .get(actor)
+            .map(|session| &session.lessons)
+            .unwrap_or(&empty);
+        let view = parsed.view(at, lessons, world.features().growth_pre_reflection_v3);
         if !parsed.reflection.correction_needed {
             if draft_has_invalid_action(pending) {
                 return fallback(Some(view));

@@ -269,6 +269,14 @@ impl ResidentRuntime {
             return;
         }
         if let Some(view) = view.as_ref() {
+            if world.features().growth_pre_reflection_v3 {
+                let ids: Vec<String> = view
+                    .referenced_lessons
+                    .iter()
+                    .map(|lesson| lesson.lesson_id.clone())
+                    .collect();
+                s.note_lesson_reference(&ids, world.minutes());
+            }
             s.last_action_reflection = Some(view.clone());
             let note = view.memory_note.trim();
             if !note.is_empty()
