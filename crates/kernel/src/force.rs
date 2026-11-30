@@ -300,7 +300,7 @@ impl World {
         } else {
             format!("趁{them}倒在地上，从{them}身上")
         };
-        self.happened(actor, target, format!("{me}{how}拿走了{thing}"));
+        self.happened_if_seen(actor, target, format!("{me}{how}拿走了{thing}"));
         Ok(vec![if dead {
             format!("{how}拿走了{thing}")
         } else {
@@ -396,8 +396,16 @@ impl World {
     }
 
     /// 同一处所醒着、能行动的旁人（不含 skip 里的人）记下亲眼所见；stir 时还收到通知。
-    pub(crate) fn onlookers(&mut self, locale: &str, skip: &[&str], text: &str, stir: bool) {
+    /// 返回是否有旁人看见。
+    pub(crate) fn onlookers(
+        &mut self,
+        locale: &str,
+        skip: &[&str],
+        text: &str,
+        stir: bool,
+    ) -> bool {
         let now = self.minutes;
+        let mut seen = false;
         let objects: Vec<String> = skip
             .iter()
             .map(|s| s.to_string())
@@ -408,12 +416,25 @@ impl World {
             if skip.contains(&id.as_str()) || a.locus.locale != locale || !self.can_notice(a) {
                 continue;
             }
+            seen = true;
             let a = self.actor_mut(&id);
             a.journal
                 .record_seen(now, text.to_string(), objects.clone());
             if stir {
                 a.notify(now, text.to_string());
             }
+        }
+        seen
+    }
+
+    /// 私密动作只有被旁人看见时才写公共日志；目标自己的感受另行通知。
+    fn happened_if_seen(&mut self, actor: &str, target: &str, text: String) {
+        let locale = self.actors[actor].locus.locale.clone();
+        let seen = self.onlookers(&locale, &[actor, target], &format!("看见{text}"), true);
+        self.game_mode_clash(actor, target, &text);
+        if seen {
+            let info = self.actors[actor].event_info();
+            self.log(info, text);
         }
     }
 

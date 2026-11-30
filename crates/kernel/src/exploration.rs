@@ -389,9 +389,11 @@ impl World {
                 self.actor_mut(&other).found.insert(item.clone());
             }
         }
-        self.onlookers(&locale, &[id], &format!("看见{who}把{name}藏了起来"), false);
-        let info = self.actors[id].event_info();
-        self.log(info, format!("{who}把{name}藏在了{place}"));
+        let seen = self.onlookers(&locale, &[id], &format!("看见{who}把{name}藏了起来"), false);
+        if seen {
+            let info = self.actors[id].event_info();
+            self.log(info, format!("{who}把{name}藏在了{place}"));
+        }
         let text = format!("把{name}藏在了{place}，别人要搜寻才找得到");
         let now = self.minutes;
         self.actor_mut(id).journal.record(now, text.clone());
