@@ -519,6 +519,8 @@ pub struct Session {
     pub meta_learning_records: Vec<protocol::MetaLearningRecordView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lifecycle_records: Vec<protocol::LessonLifecycleRecordView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stagnation_reviews: Vec<protocol::StagnationReviewView>,
     /// 对别人的目标、知识、信任和欺骗风险的一阶判断；不是世界事实。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mental_models: BTreeMap<String, MentalModel>,
@@ -588,6 +590,7 @@ impl Session {
             meta_unstable_flags: BTreeSet::new(),
             meta_learning_records: Vec::new(),
             lifecycle_records: Vec::new(),
+            stagnation_reviews: Vec::new(),
             mental_models: BTreeMap::new(),
             replan_note: None,
             needs_calibration: false,
@@ -666,6 +669,7 @@ impl Session {
             meta_unstable_flags: self.meta_unstable_flags.clone(),
             meta_learning_records: self.meta_learning_records.clone(),
             lifecycle_records: self.lifecycle_records.clone(),
+            stagnation_reviews: self.stagnation_reviews.clone(),
             mental_models: self.mental_models.clone(),
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
@@ -706,6 +710,10 @@ impl Session {
 
     pub fn push_lifecycle(&mut self, record: protocol::LessonLifecycleRecordView) {
         push_bounded(&mut self.lifecycle_records, record, LIFECYCLE_RECORDS_MAX);
+    }
+
+    pub fn push_stagnation(&mut self, review: protocol::StagnationReviewView) {
+        push_bounded(&mut self.stagnation_reviews, review, 5);
     }
 
     pub fn queue_lesson_revision(&mut self, revision: protocol::LessonRevisionView) {

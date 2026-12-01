@@ -66,6 +66,8 @@ pub struct BehaviorGuard {
     pub goal_intent_rounds: u32,
     #[serde(default)]
     pub speech_guard_rounds: u32,
+    #[serde(default)]
+    pub successful_outcomes: u32,
 }
 
 impl BehaviorGuard {

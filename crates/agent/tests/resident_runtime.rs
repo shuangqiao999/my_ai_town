@@ -526,6 +526,26 @@ fn invalid_interact_say_with_quoted_dialogue_gets_a_speech_guard() {
 }
 
 #[test]
+fn three_empty_rounds_create_one_stagnation_review() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        action_enforcement: true,
+        growth_meta_guard: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    for _ in 0..3 {
+        let q = life_request(&mut r, &mut w);
+        assert!(reply_with(&mut r, &mut w, &q, "再想想", vec![]));
+    }
+    let s = r.session("r1").unwrap();
+    assert_eq!(s.stagnation_reviews.len(), 1);
+    assert_eq!(s.stagnation_reviews[0].rounds, 3);
+    assert!(!s.stagnation_reviews[0].questions.is_empty());
+}
+
+#[test]
 fn repeated_model_failures_pause_the_town_after_bounded_retries() {
     let mut w = world();
     let mut r = runtime(&mut w, Limits::default());

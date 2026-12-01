@@ -126,6 +126,11 @@ fn survival_neglect_does_not_start_meta_learning() {
 #[test]
 fn a_reviewed_action_gets_a_post_review_and_writes_an_outcome() {
     let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_meta_guard: true,
+        ..Default::default()
+    });
     let mut r = reviewing_runtime(&mut w);
     let q = life_request(&mut r, &mut w);
     assert!(reply_with(
@@ -160,6 +165,7 @@ fn a_reviewed_action_gets_a_post_review_and_writes_an_outcome() {
     w.step(3.0);
     assert_eq!(w.actor("r1").unwrap().locus.locale, "loc_b");
     assert!(r.poll(&mut w, true).is_empty(), "先结算动作并登记事后评估");
+    assert!(r.session("r1").unwrap().behavior.successful_outcomes >= 1);
     let post = request(&mut r, &mut w);
     assert_eq!(post.stamp.kind, protocol::RequestKind::PostActionReview);
     assert!(reply_with(&mut r, &mut w, &post, "", vec![post_call(0.6)]));

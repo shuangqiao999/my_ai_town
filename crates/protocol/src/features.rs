@@ -36,6 +36,8 @@ pub struct FeatureFlags {
     pub goal_registration_guard: bool,
     /// 台词出现但没有邀请工具时的拦截与重试。
     pub speech_invitation_guard: bool,
+    /// 停滞复盘与二阶学习最小成功样本保护。
+    pub growth_meta_guard: bool,
     /// 二阶学习各模块，默认全部启用。
     pub growth_post_review_v2: bool,
     pub growth_pre_reflection_v3: bool,

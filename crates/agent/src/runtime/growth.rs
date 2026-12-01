@@ -103,6 +103,8 @@ impl ResidentRuntime {
             || !world.features().growth_post_review_v2
             || !s.action_reflection
             || s.in_flight.is_some()
+            || (world.features().growth_meta_guard
+                && s.behavior.successful_outcomes < self.behavior_rules.meta_learning_min_outcomes)
         {
             return;
         }

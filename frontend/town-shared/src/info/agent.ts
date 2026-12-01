@@ -29,6 +29,7 @@ type Calibration = NonNullable<ResidentDetailView['calibration_records']>[number
 type Lesson = NonNullable<ResidentDetailView['lessons']>[number]
 type MetaLearning = NonNullable<ResidentDetailView['meta_learning_records']>[number]
 type Lifecycle = NonNullable<ResidentDetailView['lifecycle_records']>[number]
+type Stagnation = NonNullable<ResidentDetailView['stagnation_reviews']>[number]
 
 const resultStatusLabels = {
   succeeded: '完成',
@@ -271,6 +272,13 @@ function lifecycleRow(record: Lifecycle): HTMLElement {
         'dim'
       )
     )
+  return row
+}
+
+function stagnationRow(record: Stagnation): HTMLElement {
+  const row = text('article', '', 'agent-stagnation')
+  row.append(text('strong', record.clock), text('p', playerText(record.summary), 'dim'))
+  for (const question of record.questions) row.append(text('p', playerText(question), 'dim'))
   return row
 }
 
@@ -883,6 +891,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
       ),
       ...section('二阶学习', view.meta_learning_records ?? [], '还没有二阶学习记录', metaLearningRow),
       ...section('教训生命周期', view.lifecycle_records ?? [], '还没有生命周期审计', lifecycleRow),
+      ...section('停滞复盘', view.stagnation_reviews ?? [], '还没有停滞复盘', stagnationRow),
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),
       ...section('最近校准', view.calibration_records ?? [], '还没有人格校准', calibrationRow),

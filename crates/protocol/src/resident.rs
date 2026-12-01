@@ -314,6 +314,8 @@ pub struct ResidentDetailView {
     pub meta_learning_records: Vec<crate::MetaLearningRecordView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lifecycle_records: Vec<crate::LessonLifecycleRecordView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stagnation_reviews: Vec<crate::StagnationReviewView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

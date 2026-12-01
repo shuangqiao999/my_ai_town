@@ -119,6 +119,9 @@ impl ResidentRuntime {
         if success && world.features().growth_pending_lessons {
             s.mark_lessons_for_calls(std::slice::from_ref(call), world.minutes());
         }
+        if success && world.features().growth_meta_guard {
+            s.behavior.successful_outcomes = s.behavior.successful_outcomes.saturating_add(1);
+        }
         let value = json!({"ok":success,"interaction":item});
         if let Some(pending) = self.pending_post_review(&s.actor_id).cloned() {
             self.begin_post_review(world, s, &pending, value.clone());
@@ -167,6 +170,9 @@ impl ResidentRuntime {
             s.streaks.action_failures = 0;
             if world.features().growth_pending_lessons {
                 s.mark_lessons_for_calls(std::slice::from_ref(call), world.minutes());
+            }
+            if world.features().growth_meta_guard {
+                s.behavior.successful_outcomes = s.behavior.successful_outcomes.saturating_add(1);
             }
         }
         if group.status != GroupStatus::Running && s.advance_plan(&group, world.minutes()) {

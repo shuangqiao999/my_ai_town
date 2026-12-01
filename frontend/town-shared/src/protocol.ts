@@ -543,6 +543,14 @@ export interface LessonLifecycleRecordView {
   unstable_lessons: string[]
 }
 
+export interface StagnationReviewView {
+  sim_minutes: number
+  clock: string
+  rounds: number
+  summary: string
+  questions: string[]
+}
+
 export interface LessonUsageUpdateView {
   lesson_id: string
   helpful: number
@@ -617,6 +625,7 @@ export interface ResidentDetailView {
   pending_meta_lessons?: LessonView[]
   meta_learning_records?: MetaLearningRecordView[]
   lifecycle_records?: LessonLifecycleRecordView[]
+  stagnation_reviews?: StagnationReviewView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'

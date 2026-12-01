@@ -398,9 +398,22 @@ pub fn survival_emergency(
     a: &kernel::world::Actor,
     rules: &crate::behavior::BehaviorRules,
 ) -> Option<Value> {
-    let water = a.needs.water.value;
-    let fullness = a.needs.fullness.value;
-    let health = a.needs.health.value;
+    let switches = world.physiology();
+    let water = if switches.water {
+        a.needs.water.value
+    } else {
+        100.0
+    };
+    let fullness = if switches.fullness {
+        a.needs.fullness.value
+    } else {
+        100.0
+    };
+    let health = if switches.health {
+        a.needs.health.value
+    } else {
+        100.0
+    };
     let emergency = water <= rules.survival_emergency_threshold
         || fullness <= rules.survival_emergency_threshold
         || health <= 20.0;

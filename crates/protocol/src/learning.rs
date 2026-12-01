@@ -328,6 +328,16 @@ pub struct LessonLifecycleRecordView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StagnationReviewView {
+    pub sim_minutes: f64,
+    pub clock: String,
+    pub rounds: u32,
+    pub summary: String,
+    #[serde(default)]
+    pub questions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LessonUsageUpdateView {
     pub lesson_id: String,
     #[serde(default)]

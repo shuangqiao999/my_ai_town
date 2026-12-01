@@ -1290,6 +1290,21 @@ impl ResidentRuntime {
                     call_id: None,
                 });
                 let outcome = self.execute_calls(world, s, round, vec![call]);
+                if world.features().growth_meta_guard && forced_rounds >= 3 {
+                    s.push_stagnation(protocol::StagnationReviewView {
+                        sim_minutes: world.minutes(),
+                        clock: kernel::clock_string(world.minutes()),
+                        rounds: forced_rounds,
+                        summary: format!(
+                            "连续 {forced_rounds} 轮没有执行任何动作。这不是失败，是停滞。"
+                        ),
+                        questions: vec![
+                            "你在等什么？这个等待是必要的还是习惯性的？".into(),
+                            "如果你在等信息，信息什么时候会来？".into(),
+                            "如果你在等别人先动，别人不动你怎么办？".into(),
+                        ],
+                    });
+                }
                 s.behavior.note_forced_wait();
                 self.record(
                     world,
