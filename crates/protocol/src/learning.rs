@@ -210,6 +210,7 @@ pub struct MisapplicationSignalView {
 #[serde(rename_all = "snake_case")]
 pub enum LessonApplicabilityVerdict {
     Applicable,
+    LowConfidenceApplicable,
     NotApplicable,
     Uncertain,
 }
@@ -239,6 +240,7 @@ pub enum LessonUsageKind {
     DirectGuidance,
     Constraint,
     RiskWarning,
+    UseWithCaution,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

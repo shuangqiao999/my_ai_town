@@ -42,6 +42,8 @@ pub struct FeatureFlags {
     pub growth_stage1_enabled: bool,
     /// Candidate 的加速升级路径。
     pub growth_candidate_acceleration: bool,
+    /// Pre 对低置信 Candidate 的谨慎使用。
+    pub growth_low_confidence_lessons: bool,
     /// 二阶学习各模块，默认全部启用。
     pub growth_post_review_v2: bool,
     pub growth_pre_reflection_v3: bool,

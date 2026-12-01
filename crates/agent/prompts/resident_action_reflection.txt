@@ -43,3 +43,4 @@
 - correction_needed=true：从 legal_actions 选择更优动作，参数必须符合 schema。
 - 草案非法、参数缺失或动作不可达时，修正为合法保守动作；无法确定则用 wait_for。
 - 不要输出 legal_actions 之外的 action_id。
+- 结构化教训适用性：supported 且情境匹配用 applicable；Candidate 且 confidence<0.5、情境高度相关但证据不足用 low_confidence_applicable，并在 lesson_usage_plan 里写 use_with_caution；情境模糊用 uncertain；not_applicable_when 命中用 not_applicable。

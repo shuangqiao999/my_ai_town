@@ -147,7 +147,7 @@ pub const PENDING_LESSON_RULE: &str = "pending_lessons 是你已经学到、但�
 pub const SURVIVAL_SHORT_CIRCUIT_RULE: &str = "如果 observation 标记为 survival_emergency 的 emergency 或 critical，跳过 lesson_applicability 评估和 lesson_usage_plan，不要引用结构化教训，不要考虑社交或长期目标。直接输出生存动作：前往最近水源、饮水、进食、治疗或向在场的人求助。生存是唯一优先级；reflection 仍要写清你选择了哪个生存动作、预计多久到达。";
 
 /// 二阶：先判断结构化教训在当前情境是否适用，再把它落成动作。
-pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。把真正用到的 lesson_id 填进 referenced_lesson_ids；在 lesson_applicability 里写 verdict、命中的条件和把握；在 lesson_usage_plan 里写它是直接指导、约束还是风险提醒。条件不成立或证据不足时 verdict 用 not_applicable 或 uncertain，不要强行使用。";
+pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。优先级：supported 且情境匹配用 applicable；Candidate 且 confidence<0.5、情境高度相关但证据不足时用 low_confidence_applicable，并在 lesson_usage_plan 里写 use_with_caution；情境模糊用 uncertain；not_applicable_when 命中用 not_applicable。把真正用到的 lesson_id 填进 referenced_lesson_ids。低置信教训可以尝试，但必须承认不确定性；不要把它写成 applicable。";
 
 /// 断点 1：行动前自省的补登记规则。
 pub const ACTION_REFLECTION_GOAL_RULE: &str = "如果 decision.calls 是执行类动作（非 wait_for、非观察），并且当前 active goal 没有覆盖该动作，correction_needed 必须为 true，并建议先 set_goal 登记目标。目标登记和动作执行可以放在同一回复的 calls 里，set_goal 在前，不要为登记目标单独用一次回复。suggested_goal 填一句目标标题；不要编造不存在的地点、动作或对象。";

@@ -84,6 +84,7 @@ const misapplicationLabels: Record<string, string> = {
 }
 const applicabilityLabels: Record<string, string> = {
   applicable: '适用',
+  low_confidence_applicable: '低置信适用',
   not_applicable: '不适用',
   uncertain: '不确定',
 }
@@ -91,6 +92,7 @@ const usageLabels: Record<string, string> = {
   direct_guidance: '直接指导',
   constraint: '约束',
   risk_warning: '风险提醒',
+  use_with_caution: '谨慎使用',
 }
 const revisionLabels: Record<string, string> = {
   refine: '细化',

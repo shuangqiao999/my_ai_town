@@ -206,6 +206,7 @@ impl ActionReflectionReply {
         at: f64,
         lessons: &std::collections::BTreeMap<String, protocol::LessonView>,
         second_order: bool,
+        allow_low_confidence: bool,
     ) -> ActionReflectionView {
         let referenced_lessons = if second_order {
             let mut ids = self.referenced_lesson_ids.clone();
@@ -231,20 +232,42 @@ impl ActionReflectionReply {
             self.lesson_applicability
                 .iter()
                 .filter(|item| lessons.contains_key(&item.lesson_id))
-                .map(|item| protocol::LessonApplicabilityView {
-                    lesson_id: item.lesson_id.clone(),
-                    verdict: item.verdict,
-                    matched_conditions: item
-                        .matched_conditions
-                        .iter()
-                        .map(|matched| protocol::MatchedConditionView {
-                            condition_field: cut(&matched.condition_field, 60),
-                            observed_value: cut(&matched.observed_value, 80),
-                            from: matched.from.clone(),
+                .map(|item| {
+                    let low_allowed = allow_low_confidence
+                        && lessons.get(&item.lesson_id).is_some_and(|lesson| {
+                            matches!(
+                                lesson.status,
+                                protocol::LessonStatus::Candidate
+                                    | protocol::LessonStatus::Weakened
+                                    | protocol::LessonStatus::Unstable
+                            ) && lesson.confidence < 0.5
                         })
-                        .collect(),
-                    reason: cut(&item.reason, 120),
-                    confidence: item.confidence,
+                        && self.lesson_usage_plan.iter().any(|plan| {
+                            plan.lesson_id == item.lesson_id
+                                && plan.usage == protocol::LessonUsageKind::UseWithCaution
+                        });
+                    protocol::LessonApplicabilityView {
+                        lesson_id: item.lesson_id.clone(),
+                        verdict: if item.verdict
+                            == protocol::LessonApplicabilityVerdict::LowConfidenceApplicable
+                            && !low_allowed
+                        {
+                            protocol::LessonApplicabilityVerdict::Uncertain
+                        } else {
+                            item.verdict
+                        },
+                        matched_conditions: item
+                            .matched_conditions
+                            .iter()
+                            .map(|matched| protocol::MatchedConditionView {
+                                condition_field: cut(&matched.condition_field, 60),
+                                observed_value: cut(&matched.observed_value, 80),
+                                from: matched.from.clone(),
+                            })
+                            .collect(),
+                        reason: cut(&item.reason, 120),
+                        confidence: item.confidence,
+                    }
                 })
                 .collect()
         } else {
@@ -263,6 +286,15 @@ impl ActionReflectionReply {
         } else {
             Vec::new()
         };
+        let low_confidence_used = lesson_applicability.iter().any(|item| {
+            item.verdict == protocol::LessonApplicabilityVerdict::LowConfidenceApplicable
+                && referenced_lessons
+                    .iter()
+                    .any(|lesson| lesson.lesson_id == item.lesson_id)
+        });
+        let uncertainty = (self.reflection.uncertainty
+            + if low_confidence_used { 0.1 } else { 0.0 })
+        .clamp(0.0, 1.0);
         ActionReflectionView {
             sim_minutes: at,
             clock: kernel::clock_string(at),
@@ -284,7 +316,7 @@ impl ActionReflectionReply {
             should_register_goal: self.should_register_goal,
             suggested_goal: cut(&self.suggested_goal, 80),
             expected_cost: cut(&self.reflection.expected_cost, COST_CHARS),
-            uncertainty: self.reflection.uncertainty,
+            uncertainty,
             counterfactual: cut(&self.reflection.counterfactual, ALTERNATIVE_CHARS),
             second_best: cut(&self.reflection.second_best, ALTERNATIVE_CHARS),
             target_presence_confidence: self.reflection.target_presence_confidence,
@@ -374,7 +406,7 @@ pub(crate) fn result_schema() -> Value {
                     "required": ["lesson_id", "verdict", "confidence"],
                     "properties": {
                         "lesson_id": {"type": "string", "maxLength": 80},
-                        "verdict": {"enum": ["applicable", "not_applicable", "uncertain"]},
+                        "verdict": {"enum": ["applicable", "low_confidence_applicable", "not_applicable", "uncertain"]},
                         "matched_conditions": {
                             "type": "array",
                             "items": {
@@ -401,7 +433,7 @@ pub(crate) fn result_schema() -> Value {
                     "required": ["lesson_id", "usage"],
                     "properties": {
                         "lesson_id": {"type": "string", "maxLength": 80},
-                        "usage": {"enum": ["direct_guidance", "constraint", "risk_warning"]},
+                        "usage": {"enum": ["direct_guidance", "constraint", "risk_warning", "use_with_caution"]},
                         "how": {"type": "string", "maxLength": 120}
                     },
                     "additionalProperties": false
@@ -411,4 +443,94 @@ pub(crate) fn result_schema() -> Value {
         "required": ["internal_thought", "reflection", "decision"],
         "additionalProperties": false
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn lesson(status: protocol::LessonStatus, confidence: f64) -> protocol::LessonView {
+        protocol::LessonView {
+            lesson_id: "l1".into(),
+            text: "先确认再行动".into(),
+            applicable_when: Vec::new(),
+            not_applicable_when: Vec::new(),
+            confidence,
+            evidence_for: Vec::new(),
+            evidence_against: Vec::new(),
+            usage_stats: Default::default(),
+            status,
+            created_at: 0.0,
+            updated_at: 0.0,
+            parent_lesson_id: None,
+            generation: 0,
+            speculative: true,
+        }
+    }
+
+    fn reply() -> ActionReflectionReply {
+        ActionReflectionReply::parse(
+            &json!({
+                "internal_thought": "试试这条教训",
+                "reflection": {
+                    "self_question": "适用吗",
+                    "predicted_outcome": "更稳",
+                    "goal_alignment": "high",
+                    "risk": "low",
+                    "risk_note": "无",
+                    "alternative_considered": "无",
+                    "uncertainty": 0.2,
+                    "correction_needed": false
+                },
+                "decision": {"calls": [], "confidence": 0.8, "reason": "条件相关"},
+                "referenced_lesson_ids": ["l1"],
+                "lesson_applicability": [{
+                    "lesson_id": "l1",
+                    "verdict": "low_confidence_applicable",
+                    "matched_conditions": [],
+                    "reason": "情境相关",
+                    "confidence": 0.5
+                }],
+                "lesson_usage_plan": [{
+                    "lesson_id": "l1",
+                    "usage": "use_with_caution",
+                    "how": "先试一次"
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn candidate_can_be_used_with_low_confidence() {
+        let mut lessons = BTreeMap::new();
+        lessons.insert("l1".into(), lesson(protocol::LessonStatus::Candidate, 0.3));
+        let view = reply().view(10.0, &lessons, true, true);
+        assert_eq!(
+            view.lesson_applicability[0].verdict,
+            protocol::LessonApplicabilityVerdict::LowConfidenceApplicable
+        );
+        assert!((view.uncertainty - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn low_confidence_is_downgraded_when_feature_is_off_or_lesson_is_supported() {
+        let mut lessons = BTreeMap::new();
+        lessons.insert("l1".into(), lesson(protocol::LessonStatus::Candidate, 0.3));
+        let disabled = reply().view(10.0, &lessons, true, false);
+        assert_eq!(
+            disabled.lesson_applicability[0].verdict,
+            protocol::LessonApplicabilityVerdict::Uncertain
+        );
+        assert!((disabled.uncertainty - 0.2).abs() < 1e-9);
+
+        lessons.insert("l1".into(), lesson(protocol::LessonStatus::Supported, 0.8));
+        let supported = reply().view(10.0, &lessons, true, true);
+        assert_eq!(
+            supported.lesson_applicability[0].verdict,
+            protocol::LessonApplicabilityVerdict::Uncertain
+        );
+    }
 }

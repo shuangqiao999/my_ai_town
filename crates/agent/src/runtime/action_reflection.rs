@@ -449,7 +449,14 @@ impl ResidentRuntime {
             .get(actor)
             .map(|session| &session.lessons)
             .unwrap_or(&empty);
-        let mut view = parsed.view(at, lessons, world.features().growth_pre_reflection_v3);
+        let low_confidence = world.features().growth_stage1_enabled
+            && world.features().growth_low_confidence_lessons;
+        let mut view = parsed.view(
+            at,
+            lessons,
+            world.features().growth_pre_reflection_v3,
+            low_confidence,
+        );
         if world.features().survival_short_circuit
             && world.actor(actor).is_some_and(|a| {
                 crate::observation::survival_emergency(world, actor, a, &self.behavior_rules)

@@ -570,7 +570,13 @@ impl ResidentRuntime {
             .pre_view
             .lesson_applicability
             .iter()
-            .filter(|item| item.verdict == protocol::LessonApplicabilityVerdict::Applicable)
+            .filter(|item| {
+                matches!(
+                    item.verdict,
+                    protocol::LessonApplicabilityVerdict::Applicable
+                        | protocol::LessonApplicabilityVerdict::LowConfidenceApplicable
+                )
+            })
             .map(|item| item.lesson_id.clone())
             .collect();
         for effect in &parsed.outcome_record.lesson_effectiveness {

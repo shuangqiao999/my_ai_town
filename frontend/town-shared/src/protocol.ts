@@ -467,7 +467,11 @@ export interface MisapplicationSignalView {
   detail: string
 }
 
-export type LessonApplicabilityVerdict = 'applicable' | 'not_applicable' | 'uncertain'
+export type LessonApplicabilityVerdict =
+  | 'applicable'
+  | 'low_confidence_applicable'
+  | 'not_applicable'
+  | 'uncertain'
 
 export interface MatchedConditionView {
   condition_field: string
@@ -483,7 +487,11 @@ export interface LessonApplicabilityView {
   confidence: number
 }
 
-export type LessonUsageKind = 'direct_guidance' | 'constraint' | 'risk_warning'
+export type LessonUsageKind =
+  | 'direct_guidance'
+  | 'constraint'
+  | 'risk_warning'
+  | 'use_with_caution'
 
 export interface LessonUsagePlanView {
   lesson_id: string
