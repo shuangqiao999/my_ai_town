@@ -139,6 +139,8 @@ pub(crate) struct WorldSetup {
     pub features: protocol::FeatureFlags,
     /// 成长回路的独立数值配置。
     pub growth_rules: agent::growth::GrowthRules,
+    /// 行为保护的独立数值配置。
+    pub behavior_rules: agent::behavior::BehaviorRules,
     /// 当前地图的经济参数。
     pub economy_rules: protocol::EconomyRules,
 }

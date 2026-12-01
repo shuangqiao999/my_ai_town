@@ -1,0 +1,8 @@
+{
+  "max_empty_action_rounds": 2,
+  "max_repeated_thoughts": 3,
+  "force_goal_after_idle_rounds": 2,
+  "survival_emergency_threshold": 20,
+  "survival_critical_threshold": 10,
+  "meta_learning_min_outcomes": 3
+}

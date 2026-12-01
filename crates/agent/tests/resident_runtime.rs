@@ -336,6 +336,71 @@ fn a_thought_only_life_round_gets_a_bounded_reminder() {
 }
 
 #[test]
+fn action_enforcement_forces_a_wait_after_three_empty_rounds() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        action_enforcement: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(&mut r, &mut w, &q, "我想去潮池看看", vec![]));
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(&mut r, &mut w, &q, "我想去潮池看看", vec![]));
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(
+        body["action_enforcement"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("连续")),
+        "{body}"
+    );
+    assert!(reply_with(&mut r, &mut w, &q, "我想去潮池看看", vec![]));
+    assert!(r.poll(&mut w, true).is_empty(), "强制等待应占住下一次请求");
+    let s = r.session("r1").unwrap();
+    assert_eq!(s.behavior.forced_waits, 1);
+    assert_eq!(s.behavior.empty_action_rounds, 0);
+    assert!(s
+        .pending
+        .iter()
+        .any(|p| matches!(p, agent::session::PendingTool::Wait { .. })));
+    let trace = r.drain_trace();
+    assert!(trace.iter().any(|record| record.event == "forced_wait"));
+}
+
+#[test]
+fn repeated_thoughts_get_a_loop_reminder() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        action_enforcement: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    for _ in 0..3 {
+        let q = life_request(&mut r, &mut w);
+        assert!(reply_with(
+            &mut r,
+            &mut w,
+            &q,
+            "我想去潮池看看",
+            vec![tool_call("observe", "observe", json!({}))]
+        ));
+    }
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(
+        body["thought_loop"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("重复")),
+        "{body}"
+    );
+}
+
+#[test]
 fn repeated_model_failures_pause_the_town_after_bounded_retries() {
     let mut w = world();
     let mut r = runtime(&mut w, Limits::default());

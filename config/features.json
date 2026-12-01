@@ -16,6 +16,7 @@
   "growth_last_seen": true,
   "growth_calibration_feedback": true,
   "growth_permission_guard": true,
+  "action_enforcement": true,
   "growth_post_review_v2": true,
   "growth_pre_reflection_v3": true,
   "growth_meta_learning": true,

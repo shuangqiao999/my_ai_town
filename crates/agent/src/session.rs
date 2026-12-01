@@ -530,6 +530,8 @@ pub struct Session {
     pub needs_calibration: bool,
     #[serde(default)]
     pub needs_consolidation_v2: bool,
+    #[serde(default)]
+    pub behavior: crate::behavior::BehaviorGuard,
     #[serde(flatten)]
     wake: Wake,
     #[serde(flatten)]
@@ -590,6 +592,7 @@ impl Session {
             replan_note: None,
             needs_calibration: false,
             needs_consolidation_v2: false,
+            behavior: Default::default(),
             wake: Default::default(),
             streaks: Default::default(),
             folded: Default::default(),
@@ -667,6 +670,7 @@ impl Session {
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
             needs_consolidation_v2: self.needs_consolidation_v2,
+            behavior: self.behavior.clone(),
             wake: self.wake.clone(),
             streaks: self.streaks.clone(),
             folded: Folded {

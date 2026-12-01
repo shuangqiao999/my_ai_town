@@ -111,6 +111,7 @@ fn load_map(
         default_tuning: startup::survival_tuning(survival)?,
         features: load_features(&app.features_path),
         growth_rules: load_growth_rules(&app.growth_path)?,
+        behavior_rules: load_behavior_rules(&app.behavior_path)?,
         economy_rules: load_economy_rules(document)?,
     })
 }
@@ -150,6 +151,22 @@ fn load_growth_rules(path: &str) -> Result<agent::growth::GrowthRules, HostError
     rules
         .validate()
         .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
+    Ok(rules)
+}
+
+fn load_behavior_rules(path: &str) -> Result<agent::behavior::BehaviorRules, HostError> {
+    let source = match std::fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(agent::behavior::BehaviorRules::default())
+        }
+        Err(error) => return Err(HostError::Config(format!("读取行为配置失败：{error}"))),
+    };
+    let rules: agent::behavior::BehaviorRules = serde_json::from_str(&source)
+        .map_err(|e| HostError::Config(format!("行为配置无效：{e}")))?;
+    rules
+        .validate()
+        .map_err(|e| HostError::Config(format!("行为配置无效：{e}")))?;
     Ok(rules)
 }
 
@@ -247,6 +264,7 @@ fn build_runtime(
         args,
         &settings,
         &setup.growth_rules,
+        &setup.behavior_rules,
         saved.agent,
     )?;
     // 管理服务给了共用村民库就用它，顺便把旧版存在各小镇目录里的模板收进来；
@@ -304,6 +322,7 @@ fn build_runtime(
 }
 
 /// 按存档恢复村民会话；上次退出时玩家附身的村民交还给 AI。
+#[allow(clippy::too_many_arguments)]
 fn start_driver(
     world: &mut World,
     population: &Population,
@@ -311,6 +330,7 @@ fn start_driver(
     args: &Args,
     settings: &Settings,
     growth_rules: &agent::growth::GrowthRules,
+    behavior_rules: &agent::behavior::BehaviorRules,
     saved: Option<AgentSave>,
 ) -> Result<ResidentDriver, HostError> {
     let mut driver = ResidentDriver::build(
@@ -320,6 +340,7 @@ fn start_driver(
         &args.mode,
         settings,
         growth_rules,
+        behavior_rules,
         saved,
     )?;
     if let Some(id) = world.release_possession() {

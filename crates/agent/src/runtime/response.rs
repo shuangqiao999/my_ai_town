@@ -1173,7 +1173,7 @@ impl ResidentRuntime {
     /// 生活轮次收尾：计数过时或采纳；没有调用就是本次思考结束，搁置到有新情况。
     fn finish_life_round(
         &mut self,
-        world: &World,
+        world: &mut World,
         s: &mut Session,
         round: &RepliedRound,
         outdated: bool,
@@ -1184,16 +1184,90 @@ impl ResidentRuntime {
             s.tally.replies = s.tally.replies.saturating_add(1);
             s.streaks.stale_streak = 0;
         }
+        let last_assistant = s
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.role == Role::Assistant)
+            .cloned();
         let thinking_done = s
             .messages
             .last()
-            .is_some_and(|m| m.role == Role::Assistant && m.calls.is_empty());
+            .is_some_and(|message| message.role == Role::Assistant)
+            && last_assistant
+                .as_ref()
+                .is_some_and(|message| message.calls.is_empty());
+        let guard_idle = if !outdated && world.features().action_enforcement {
+            let thought = last_assistant
+                .as_ref()
+                .map_or("", |message| message.content.as_str());
+            let calls = last_assistant
+                .as_ref()
+                .map_or(&[][..], |message| message.calls.as_slice());
+            Some(s.behavior.note_life_reply(
+                thought,
+                calls,
+                self.behavior_rules.max_repeated_thoughts,
+            ))
+        } else {
+            None
+        };
         if !thinking_done {
             if !outdated {
                 s.streaks.no_action = 0;
                 s.streaks.nudge = None;
             }
             return;
+        }
+        if let Some(idle) = guard_idle {
+            if idle && s.behavior.force_wait(&self.behavior_rules) {
+                let forced_rounds = s.behavior.empty_action_rounds;
+                let call = ToolCall {
+                    id: format!("forced-wait-{}", round.id),
+                    name: "wait_for".into(),
+                    arguments: json!({
+                        "minutes": 1,
+                        "reason": "连续空动作，系统先等待一分钟，下一轮必须提交具体动作"
+                    }),
+                };
+                s.messages.push(Message {
+                    role: Role::Assistant,
+                    content: String::new(),
+                    calls: vec![call.clone()],
+                    call_id: None,
+                });
+                let outcome = self.execute_calls(world, s, round, vec![call]);
+                s.behavior.note_forced_wait();
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "forced_wait",
+                        json!({
+                            "rounds": forced_rounds,
+                            "forced_waits": s.behavior.forced_waits,
+                            "calls": outcome.names
+                        }),
+                    )
+                    .request(round.id),
+                );
+                return;
+            }
+            if idle {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "empty_action",
+                        json!({
+                            "rounds": s.behavior.empty_action_rounds,
+                            "repeated_thought_rounds": s.behavior.repeated_thought_rounds
+                        }),
+                    )
+                    .request(round.id),
+                );
+                return;
+            }
         }
         if !outdated
             && s.streaks.no_action < NO_ACTION_NUDGES

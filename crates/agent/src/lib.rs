@@ -3,6 +3,7 @@
 
 pub mod action_pool;
 mod action_reflection;
+pub mod behavior;
 pub mod budget;
 pub mod builtin;
 pub mod completion;

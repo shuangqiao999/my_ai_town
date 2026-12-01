@@ -16,6 +16,8 @@ pub const COMPATIBILITY_PATH: &str = "data/props/compatibility/physiology-v1.jso
 pub const FEATURES_PATH: &str = "config/features.json";
 /// 成长回路的独立数值配置，和 features.json 同目录。
 pub const GROWTH_PATH: &str = "config/growth.json";
+/// 行为保护的独立数值配置。
+pub const BEHAVIOR_PATH: &str = "config/behavior.json";
 
 #[derive(Debug, Deserialize)]
 pub struct Application {
@@ -45,6 +47,9 @@ pub struct Application {
     /// 成长回路的独立数值配置。
     #[serde(default = "growth_default")]
     pub growth_path: String,
+    /// 行为保护的独立数值配置。
+    #[serde(default = "behavior_default")]
+    pub behavior_path: String,
     /// 内置村民模板目录
     #[serde(default = "library_default")]
     pub resident_library_path: String,
@@ -81,6 +86,9 @@ fn features_default() -> String {
 }
 fn growth_default() -> String {
     GROWTH_PATH.into()
+}
+fn behavior_default() -> String {
+    BEHAVIOR_PATH.into()
 }
 fn prop_catalog_default() -> String {
     PROP_CATALOG_PATH.into()

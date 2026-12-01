@@ -36,6 +36,7 @@ pub(crate) struct ResidentDriver {
 }
 impl ResidentDriver {
     /// 同一世界共享运行器和工作池；每条请求在入队时解析模型目标。
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         world: &mut World,
         population: &Population,
@@ -43,6 +44,7 @@ impl ResidentDriver {
         mode: &Mode,
         settings: &Settings,
         growth_rules: &agent::growth::GrowthRules,
+        behavior_rules: &agent::behavior::BehaviorRules,
         saved: Option<AgentSave>,
     ) -> Result<Self, HostError> {
         let (target, mock) = match mode {
@@ -68,6 +70,7 @@ impl ResidentDriver {
             target,
             mock,
             growth_rules,
+            behavior_rules,
             saved,
             trace,
         )
@@ -81,6 +84,7 @@ impl ResidentDriver {
         target: LlmTarget,
         mock: Option<Duration>,
         growth_rules: &agent::growth::GrowthRules,
+        behavior_rules: &agent::behavior::BehaviorRules,
         saved: Option<AgentSave>,
         trace: TraceLog,
     ) -> Result<Self, HostError> {
@@ -90,6 +94,9 @@ impl ResidentDriver {
         };
         runtime
             .set_growth_rules(growth_rules.clone())
+            .map_err(HostError::Config)?;
+        runtime
+            .set_behavior_rules(behavior_rules.clone())
             .map_err(HostError::Config)?;
         for resident in population.residents.values() {
             runtime.register(

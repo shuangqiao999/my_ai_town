@@ -240,6 +240,7 @@ pub struct ResidentRuntime {
     /// 等待动作/互动终态后做事后评估的草案；只在内存里。
     pending_post_reviews: BTreeMap<String, growth::PendingPostReview>,
     growth_rules: crate::growth::GrowthRules,
+    behavior_rules: crate::behavior::BehaviorRules,
 }
 
 impl ResidentRuntime {
@@ -271,6 +272,7 @@ impl ResidentRuntime {
             queued_growth_requests: Vec::new(),
             pending_post_reviews: BTreeMap::new(),
             growth_rules: crate::growth::GrowthRules::default(),
+            behavior_rules: crate::behavior::BehaviorRules::default(),
         })
     }
     pub fn state(&self) -> &RuntimeState {
@@ -289,6 +291,19 @@ impl ResidentRuntime {
 
     pub fn growth_rules(&self) -> &crate::growth::GrowthRules {
         &self.growth_rules
+    }
+
+    pub fn set_behavior_rules(
+        &mut self,
+        rules: crate::behavior::BehaviorRules,
+    ) -> Result<(), String> {
+        rules.validate()?;
+        self.behavior_rules = rules;
+        Ok(())
+    }
+
+    pub fn behavior_rules(&self) -> &crate::behavior::BehaviorRules {
+        &self.behavior_rules
     }
     /// host 按居民当前模型设置是否允许行动前自省；内置模型和离线接线模式关闭。
     pub fn set_action_reflection(&mut self, actor: &str, enabled: bool) {

@@ -261,6 +261,10 @@ impl ResidentRuntime {
             &map.to_string(),
             self.state.limits.calls_per_wake,
         );
+        if world.features().action_enforcement {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::ACTION_ENFORCEMENT_RULE);
+        }
         if world.features().growth_intent_goal {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::INTENT_GOAL_RULE);
@@ -312,6 +316,14 @@ impl ResidentRuntime {
         }
         if let Some(replan) = &s.replan_note {
             body.insert("replan".into(), json!(replan));
+        }
+        if world.features().action_enforcement {
+            if let Some(message) = s.behavior.action_reminder(&self.behavior_rules) {
+                body.insert("action_enforcement".into(), json!({"message":message}));
+            }
+            if let Some(message) = s.behavior.repeated_reminder(&self.behavior_rules) {
+                body.insert("thought_loop".into(), json!({"message":message}));
+            }
         }
         if world.features().actions_core {
             body.insert(
