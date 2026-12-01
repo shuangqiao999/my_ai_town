@@ -154,6 +154,117 @@ fn post_call(importance: f64) -> agent::conversation::ToolCall {
 }
 
 #[test]
+fn accelerated_candidate_upgrades_with_a_second_helpful_result() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先确认");
+    let mut lesson = structured_lesson("l1", "先确认状态再行动");
+    lesson.evidence_for.push(protocol::EvidenceRefView {
+        event_id: "outcome:1".into(),
+        tick: 1.0,
+        outcome_id: "outcome:1".into(),
+        note: "条件待补充".into(),
+    });
+    s.lessons.insert("l1".into(), lesson);
+    assert!(s.record_lesson_effect_accelerated(
+        "l1",
+        protocol::LessonEffect::Helpful,
+        "outcome:2",
+        10.0
+    ));
+    let lesson = &s.lessons["l1"];
+    assert_eq!(lesson.status, protocol::LessonStatus::Supported);
+    assert!(lesson.confidence >= 0.5);
+    assert_eq!(lesson.evidence_for.len(), 2);
+}
+
+#[test]
+fn accelerated_candidate_matures_without_counterexamples() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察");
+    s.lessons
+        .insert("l1".into(), structured_lesson("l1", "先观察再行动"));
+    assert_eq!(s.promote_matured_candidates(300.0, 300.0), 0);
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Candidate);
+    assert_eq!(s.promote_matured_candidates(301.0, 300.0), 1);
+    let lesson = &s.lessons["l1"];
+    assert_eq!(lesson.status, protocol::LessonStatus::Supported);
+    assert!(lesson.confidence >= 0.5);
+}
+
+#[test]
+fn repeated_pending_candidate_upgrades_existing_lesson() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先确认");
+    let mut lesson = structured_lesson("l1", "先确认状态再行动");
+    lesson.evidence_for.push(protocol::EvidenceRefView {
+        event_id: "outcome:1".into(),
+        tick: 1.0,
+        outcome_id: "outcome:1".into(),
+        note: "条件待补充".into(),
+    });
+    s.lessons.insert("l1".into(), lesson);
+    s.pending_lessons.push(agent::session::PendingLesson {
+        text: "先确认状态够再行动".into(),
+        source_outcome_id: "outcome:2".into(),
+        created_at: 2.0,
+        applied: false,
+        applied_at: None,
+        repeated: 2,
+    });
+    let created = s.candidate_lessons_from_pending(5.0, true);
+    assert!(created.is_empty());
+    let lesson = &s.lessons["l1"];
+    assert_eq!(lesson.status, protocol::LessonStatus::Supported);
+    assert_eq!(lesson.evidence_for.len(), 2);
+}
+
+#[test]
+fn pre_lesson_usage_feedback_is_recorded() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先确认");
+    let lesson = structured_lesson("l1", "先确认状态再行动");
+    let view: protocol::ActionReflectionView = serde_json::from_value(json!({
+        "sim_minutes": 7.0,
+        "clock": "D1 07:07",
+        "internal_thought": "先用这条教训",
+        "self_question": "适用吗",
+        "predicted_outcome": "更稳",
+        "goal_alignment": "high",
+        "risk": "low",
+        "risk_note": "无",
+        "alternative_considered": "无",
+        "correction_needed": false,
+        "confidence": 0.8,
+        "reason": "条件匹配",
+        "memory_note": "",
+        "referenced_lessons": [lesson],
+        "lesson_applicability": [{
+            "lesson_id": "l1",
+            "verdict": "applicable",
+            "matched_conditions": [],
+            "reason": "情境匹配",
+            "confidence": 0.8
+        }],
+        "lesson_usage_plan": [{
+            "lesson_id": "l1",
+            "usage": "direct_guidance",
+            "how": "按它做"
+        }]
+    }))
+    .unwrap();
+    s.record_lesson_usage_feedback(&view, 7.0);
+    assert_eq!(s.lesson_usage_feedback.len(), 1);
+    assert_eq!(
+        s.lesson_usage_feedback[0].verdict,
+        protocol::LessonApplicabilityVerdict::Applicable
+    );
+    assert_eq!(
+        s.lesson_usage_feedback[0].usage,
+        Some(protocol::LessonUsageKind::DirectGuidance)
+    );
+}
+
+#[test]
 fn consolidation_marks_low_quality_when_unknown_revisions_exceed_half() {
     let (mut w, mut r, consolidation) = consolidation_after_post_lesson();
     r.drain_trace();
@@ -722,7 +833,7 @@ fn pending_lessons_trigger_consolidation_and_clear_after_it() {
     apply_reflection(&w, &mut s, update).unwrap();
     assert!(s.needs_consolidation_v2);
 
-    let candidates = s.candidate_lessons_from_pending(10.0);
+    let candidates = s.candidate_lessons_from_pending(10.0, false);
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].confidence, 0.3);
     assert!(candidates[0].speculative);
@@ -760,7 +871,7 @@ fn pending_candidates_skip_emotions_and_merge_similar_lessons() {
         applied_at: None,
         repeated: 1,
     });
-    let candidates = s.candidate_lessons_from_pending(5.0);
+    let candidates = s.candidate_lessons_from_pending(5.0, false);
     assert!(candidates.is_empty());
     assert_eq!(s.lessons["l1"].evidence_for.len(), 2);
     assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Supported);

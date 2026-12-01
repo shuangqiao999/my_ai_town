@@ -140,6 +140,19 @@ impl ResidentRuntime {
         {
             return false;
         }
+        if world.features().growth_candidate_acceleration {
+            let promoted = s.promote_matured_candidates(
+                world.minutes(),
+                self.growth_rules.candidate_acceleration_minutes,
+            );
+            if promoted > 0 {
+                self.record(
+                    world,
+                    s,
+                    Trace::new("candidate_matured", json!({"count": promoted})),
+                );
+            }
+        }
         let body = json!({
             "task": "结构化教训整理：输出 JSON，不执行动作。",
             "time": world.clock(),

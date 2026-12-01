@@ -55,6 +55,15 @@ fn one_u32() -> u32 {
     1
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonUsageFeedback {
+    pub lesson_id: String,
+    pub verdict: protocol::LessonApplicabilityVerdict,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<protocol::LessonUsageKind>,
+    pub at: f64,
+}
+
 /// 本人最后一次亲眼看见某人时，他在哪。只有看见才更新，不从旧记忆推断当前位置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LastSeen {
@@ -501,6 +510,9 @@ pub struct Session {
     /// 近期已学到但尚未执行的教训；有界，关闭功能时为空。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_lessons: Vec<PendingLesson>,
+    /// 最近几次 Pre 对结构化教训的使用反馈；供加速升级和后续审计消费。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lesson_usage_feedback: Vec<LessonUsageFeedback>,
     /// 本人最后一次看见某人的位置；有界，旧存档为空。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_seen: BTreeMap<String, LastSeen>,
@@ -587,6 +599,7 @@ impl Session {
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
             pending_lessons: Vec::new(),
+            lesson_usage_feedback: Vec::new(),
             last_seen: BTreeMap::new(),
             lessons: BTreeMap::new(),
             pending_revisions: Vec::new(),
@@ -667,6 +680,7 @@ impl Session {
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
             pending_lessons: self.pending_lessons.clone(),
+            lesson_usage_feedback: self.lesson_usage_feedback.clone(),
             last_seen: self.last_seen.clone(),
             lessons: self.lessons.clone(),
             pending_revisions: self.pending_revisions.clone(),
@@ -864,7 +878,11 @@ impl Session {
         record
     }
 
-    pub fn candidate_lessons_from_pending(&mut self, at: f64) -> Vec<protocol::LessonView> {
+    pub fn candidate_lessons_from_pending(
+        &mut self,
+        at: f64,
+        accelerate: bool,
+    ) -> Vec<protocol::LessonView> {
         let mut pending = self.pending_lessons.clone();
         pending.sort_by(|a, b| {
             b.repeated
@@ -882,7 +900,16 @@ impl Session {
                 .find(|(_, existing)| lesson_similar(&existing.text, &lesson.text))
                 .map(|(id, _)| id.clone())
             {
-                self.add_lesson_evidence(&id, &lesson.source_outcome_id, lesson.created_at, at);
+                if accelerate {
+                    self.add_lesson_evidence_accelerated(
+                        &id,
+                        &lesson.source_outcome_id,
+                        lesson.created_at,
+                        at,
+                    );
+                } else {
+                    self.add_lesson_evidence(&id, &lesson.source_outcome_id, lesson.created_at, at);
+                }
                 continue;
             }
             if created
@@ -929,6 +956,75 @@ impl Session {
         if lesson.status == protocol::LessonStatus::Candidate && lesson.evidence_for.len() >= 2 {
             lesson.status = protocol::LessonStatus::Supported;
             lesson.confidence = lesson.confidence.max(0.5);
+        }
+    }
+
+    pub fn add_lesson_evidence_accelerated(
+        &mut self,
+        lesson_id: &str,
+        outcome_id: &str,
+        tick: f64,
+        at: f64,
+    ) {
+        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+            return;
+        };
+        push_evidence(
+            &mut lesson.evidence_for,
+            evidence_ref(outcome_id, tick, "重复经验补充"),
+        );
+        lesson.updated_at = at;
+        if lesson.status == protocol::LessonStatus::Candidate
+            && lesson.evidence_for.len() >= 2
+            && lesson.usage_stats.harmful <= 1
+        {
+            lesson.status = protocol::LessonStatus::Supported;
+            lesson.confidence = lesson.confidence.max(0.5);
+        }
+    }
+
+    pub fn promote_matured_candidates(&mut self, now: f64, grace_minutes: f64) -> usize {
+        let mut promoted = 0;
+        for lesson in self.lessons.values_mut() {
+            if lesson.status == protocol::LessonStatus::Candidate
+                && now - lesson.created_at >= grace_minutes
+                && lesson.evidence_against.is_empty()
+                && lesson.usage_stats.harmful == 0
+            {
+                lesson.status = protocol::LessonStatus::Supported;
+                lesson.confidence = lesson.confidence.max(0.5);
+                lesson.updated_at = now;
+                promoted += 1;
+            }
+        }
+        promoted
+    }
+
+    pub fn record_lesson_usage_feedback(&mut self, view: &protocol::ActionReflectionView, at: f64) {
+        let usage = |lesson_id: &str| {
+            view.lesson_usage_plan
+                .iter()
+                .find(|plan| plan.lesson_id == lesson_id)
+                .map(|plan| plan.usage)
+        };
+        for lesson in &view.referenced_lessons {
+            let verdict = view
+                .lesson_applicability
+                .iter()
+                .find(|item| item.lesson_id == lesson.lesson_id)
+                .map_or(protocol::LessonApplicabilityVerdict::Uncertain, |item| {
+                    item.verdict
+                });
+            self.lesson_usage_feedback.push(LessonUsageFeedback {
+                lesson_id: lesson.lesson_id.clone(),
+                verdict,
+                usage: usage(&lesson.lesson_id),
+                at,
+            });
+        }
+        if self.lesson_usage_feedback.len() > 32 {
+            let keep = self.lesson_usage_feedback.len() - 32;
+            self.lesson_usage_feedback.drain(..keep);
         }
     }
 
@@ -1150,6 +1246,56 @@ impl Session {
                     &mut lesson.evidence_against,
                     evidence_ref(outcome_id, at, "行动结果不利"),
                 );
+            }
+            protocol::LessonEffect::Neutral => {
+                lesson.usage_stats.neutral = lesson.usage_stats.neutral.saturating_add(1);
+            }
+            protocol::LessonEffect::Unknown => {}
+        }
+        lesson.updated_at = at;
+        true
+    }
+
+    pub fn record_lesson_effect_accelerated(
+        &mut self,
+        lesson_id: &str,
+        effect: protocol::LessonEffect,
+        outcome_id: &str,
+        at: f64,
+    ) -> bool {
+        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+            return false;
+        };
+        match effect {
+            protocol::LessonEffect::Helpful => {
+                lesson.usage_stats.helpful = lesson.usage_stats.helpful.saturating_add(1);
+                lesson.confidence = (lesson.confidence + 0.05).clamp(0.0, 1.0);
+                push_evidence(
+                    &mut lesson.evidence_for,
+                    evidence_ref(outcome_id, at, "行动结果支持"),
+                );
+                if lesson.status == protocol::LessonStatus::Candidate
+                    && lesson.evidence_for.len() >= 2
+                    && lesson.usage_stats.harmful <= 1
+                {
+                    lesson.status = protocol::LessonStatus::Supported;
+                    lesson.confidence = lesson.confidence.max(0.5);
+                }
+            }
+            protocol::LessonEffect::Harmful => {
+                lesson.usage_stats.harmful = lesson.usage_stats.harmful.saturating_add(1);
+                lesson.confidence = (lesson.confidence - 0.1).clamp(0.0, 1.0);
+                push_evidence(
+                    &mut lesson.evidence_against,
+                    evidence_ref(outcome_id, at, "行动结果不利"),
+                );
+                if matches!(
+                    lesson.status,
+                    protocol::LessonStatus::Candidate | protocol::LessonStatus::Supported
+                ) && (lesson.usage_stats.harmful >= 2 || lesson.evidence_against.len() >= 2)
+                {
+                    lesson.status = protocol::LessonStatus::Weakened;
+                }
             }
             protocol::LessonEffect::Neutral => {
                 lesson.usage_stats.neutral = lesson.usage_stats.neutral.saturating_add(1);

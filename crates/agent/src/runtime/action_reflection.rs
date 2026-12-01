@@ -157,6 +157,19 @@ impl ResidentRuntime {
         } else {
             Vec::new()
         };
+        if world.features().growth_candidate_acceleration {
+            let promoted = s.promote_matured_candidates(
+                world.minutes(),
+                self.growth_rules.candidate_acceleration_minutes,
+            );
+            if promoted > 0 {
+                self.record(
+                    world,
+                    s,
+                    Trace::new("candidate_matured", json!({"count": promoted})),
+                );
+            }
+        }
         let mental = s.mental_models_for(&[], 8);
         let intents = if world.features().growth_intent_goal {
             super::input::intent_hints(world, s)

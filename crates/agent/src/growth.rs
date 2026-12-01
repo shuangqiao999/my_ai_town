@@ -22,6 +22,8 @@ pub struct GrowthRules {
     pub lesson_lifecycle_periods: u32,
     /// 同一整理周期最多触发多少次元学习复盘。
     pub meta_learning_max_per_period: u32,
+    /// Candidate 无第二证据、无反例时自动升级的等待分钟数。
+    pub candidate_acceleration_minutes: f64,
 }
 
 impl Default for GrowthRules {
@@ -30,6 +32,7 @@ impl Default for GrowthRules {
             last_seen_staleness_minutes: 60.0,
             lesson_lifecycle_periods: 3,
             meta_learning_max_per_period: 3,
+            candidate_acceleration_minutes: 300.0,
         }
     }
 }
@@ -44,6 +47,11 @@ impl GrowthRules {
             return Err(
                 "lesson_lifecycle_periods 和 meta_learning_max_per_period 必须大于 0".into(),
             );
+        }
+        if !self.candidate_acceleration_minutes.is_finite()
+            || self.candidate_acceleration_minutes <= 0.0
+        {
+            return Err("candidate_acceleration_minutes 必须是正数".into());
         }
         Ok(())
     }
