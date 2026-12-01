@@ -131,6 +131,7 @@ pub enum FailureAttributionKind {
     InformationGap,
     EnvironmentChange,
     ExecutionError,
+    SurvivalNeglect,
 }
 
 impl FailureAttributionKind {
@@ -142,6 +143,7 @@ impl FailureAttributionKind {
             Self::InformationGap => "information_gap",
             Self::EnvironmentChange => "environment_change",
             Self::ExecutionError => "execution_error",
+            Self::SurvivalNeglect => "survival_neglect",
         }
     }
 }

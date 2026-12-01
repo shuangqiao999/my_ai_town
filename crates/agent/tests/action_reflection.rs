@@ -236,6 +236,38 @@ fn a_reflection_discards_the_draft_when_the_world_changes() {
 }
 
 #[test]
+fn survival_emergency_short_circuits_pre_reflection_lessons() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        survival_short_circuit: true,
+        growth_pre_reflection_v3: true,
+        ..Default::default()
+    });
+    w.adjust_body(
+        "r1",
+        kernel::needs::NeedValues {
+            water: Some(15.0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut r = reviewing_runtime(&mut w);
+    let q = life_request(&mut r, &mut w);
+    let (draft, _) = move_draft();
+    assert!(reply_with(&mut r, &mut w, &q, "先去乙地", vec![draft]));
+    let review = request(&mut r, &mut w);
+    assert_eq!(review.stamp.kind, protocol::RequestKind::ActionReflection);
+    let body: Value = serde_json::from_str(&review.messages.last().unwrap().content).unwrap();
+    assert_eq!(
+        body["observation"]["survival_emergency"]["status"],
+        "emergency"
+    );
+    assert!(body["structured_lessons"].as_array().unwrap().is_empty());
+    assert!(review.messages[0].content.contains("生存是唯一优先级"));
+}
+
+#[test]
 fn reflection_permission_guard_only_lets_the_invitee_reply() {
     let mut w = world();
     w.spawn("r2", "小禾", "loc_a").unwrap();

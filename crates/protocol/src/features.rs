@@ -30,6 +30,8 @@ pub struct FeatureFlags {
     pub growth_permission_guard: bool,
     /// 连续空动作、重复想法与想法到动作的强制转换。
     pub action_enforcement: bool,
+    /// 生存紧急状态注入与 Pre 反思短路。
+    pub survival_short_circuit: bool,
     /// 二阶学习各模块，默认全部启用。
     pub growth_post_review_v2: bool,
     pub growth_pre_reflection_v3: bool,

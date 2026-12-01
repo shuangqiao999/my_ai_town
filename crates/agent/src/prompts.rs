@@ -137,6 +137,9 @@ pub const PERMISSION_RULE: &str = "权限规则：reply_invitation 和 agree_ora
 /// 断点 2：把待执行教训变成行动，而不是重复写同一句话。
 pub const PENDING_LESSON_RULE: &str = "pending_lessons 是你已经学到、但还没在行为中体现的教训。当前情境相关时，不要再次只写“应该去做”；在 decision.calls 里提交具体动作，执行成功后才算做到。若一条教训已重复出现多次，说明之前的计划没有落地，本轮优先做一个最小可执行动作。";
 
+/// 生存紧急短路：不评估教训、不社交、不权衡目标。
+pub const SURVIVAL_SHORT_CIRCUIT_RULE: &str = "如果 observation 标记为 survival_emergency 的 emergency 或 critical，跳过 lesson_applicability 评估和 lesson_usage_plan，不要引用结构化教训，不要考虑社交或长期目标。直接输出生存动作：前往最近水源、饮水、进食、治疗或向在场的人求助。生存是唯一优先级；reflection 仍要写清你选择了哪个生存动作、预计多久到达。";
+
 /// 二阶：先判断结构化教训在当前情境是否适用，再把它落成动作。
 pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。把真正用到的 lesson_id 填进 referenced_lesson_ids；在 lesson_applicability 里写 verdict、命中的条件和把握；在 lesson_usage_plan 里写它是直接指导、约束还是风险提醒。条件不成立或证据不足时 verdict 用 not_applicable 或 uncertain，不要强行使用。";
 

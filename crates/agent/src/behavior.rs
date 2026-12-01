@@ -60,6 +60,8 @@ pub struct BehaviorGuard {
     pub repeated_thought: Option<String>,
     #[serde(default)]
     pub forced_waits: u32,
+    #[serde(default)]
+    pub survival_priority_rounds: u32,
 }
 
 impl BehaviorGuard {

@@ -561,16 +561,29 @@ impl ResidentRuntime {
         for effect in &parsed.outcome_record.lesson_effectiveness {
             s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
         }
+        let survival_neglect = parsed
+            .outcome_record
+            .failure_attribution
+            .as_ref()
+            .is_some_and(|failure| {
+                failure.kind == protocol::FailureAttributionKind::SurvivalNeglect
+            });
+        if survival_neglect {
+            s.behavior.survival_priority_rounds = 8;
+        }
         let mut meta_trigger = None;
-        if let Some(signal) = &parsed.outcome_record.misapplication_signal {
-            if signal.is_misapplication {
-                if let Some(id) = signal.misapplied_lesson_id.as_deref() {
-                    s.mark_lesson_misapplied(id, &outcome_id, at);
-                    meta_trigger = Some(id.to_string());
+        if !survival_neglect {
+            if let Some(signal) = &parsed.outcome_record.misapplication_signal {
+                if signal.is_misapplication {
+                    if let Some(id) = signal.misapplied_lesson_id.as_deref() {
+                        s.mark_lesson_misapplied(id, &outcome_id, at);
+                        meta_trigger = Some(id.to_string());
+                    }
                 }
             }
         }
-        if meta_trigger.is_none()
+        if !survival_neglect
+            && meta_trigger.is_none()
             && parsed
                 .outcome_record
                 .failure_attribution

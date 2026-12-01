@@ -779,7 +779,7 @@ fn post_v2_schema() -> Value {
                     "failure_attribution": {
                         "type": ["object", "null"],
                         "properties": {
-                            "kind": {"enum": ["none", "action_choice", "lesson_misapplication", "information_gap", "environment_change", "execution_error"]},
+                            "kind": {"enum": ["none", "action_choice", "lesson_misapplication", "information_gap", "environment_change", "execution_error", "survival_neglect"]},
                             "lesson_id": {"type": ["string", "null"], "maxLength": 80},
                             "explanation": {"type": "string", "maxLength": 120}
                         },

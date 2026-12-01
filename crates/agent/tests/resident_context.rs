@@ -608,6 +608,32 @@ fn thirst() -> NeedValues<Option<f64>> {
 /// 渴到紧急档时，观察里要给出本人知道的补水地点：带地点 id、需求和动词，模型据此前往；
 /// 熟悉世界的静态地图另有一份不被 known_places 额度截掉的补给索引。
 #[test]
+fn survival_emergency_reports_eta_and_nearest_water() {
+    let mut w = world();
+    place_water(&mut w, "water_b", "loc_b");
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        survival_short_circuit: true,
+        ..Default::default()
+    });
+    w.adjust_body(
+        "r1",
+        NeedValues {
+            water: Some(15.0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut r = runtime(&mut w, spacious());
+    let q = life_request(&mut r, &mut w);
+    let emergency = &observed(&q)["survival_emergency"];
+    assert_eq!(emergency["status"], "emergency");
+    assert_eq!(emergency["water"], 15);
+    assert!(emergency["minutes_to_incapacitation"].as_f64().unwrap() > 0.0);
+    assert_eq!(emergency["nearest_water"]["place"], "loc_b");
+}
+
+#[test]
 fn urgent_thirst_lists_known_water_places_for_the_model() {
     let mut w = world();
     place_water(&mut w, "water_b", "loc_b");

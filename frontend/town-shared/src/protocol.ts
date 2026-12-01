@@ -437,6 +437,7 @@ export type FailureAttributionKind =
   | 'information_gap'
   | 'environment_change'
   | 'execution_error'
+  | 'survival_neglect'
 
 export interface FailureAttributionView {
   kind: FailureAttributionKind

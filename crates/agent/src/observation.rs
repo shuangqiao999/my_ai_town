@@ -392,6 +392,78 @@ fn survival_hints(world: &World, actor: &str, a: &kernel::world::Actor) -> Optio
     Some(json!(hints))
 }
 
+pub fn survival_emergency(
+    world: &World,
+    actor: &str,
+    a: &kernel::world::Actor,
+    rules: &crate::behavior::BehaviorRules,
+) -> Option<Value> {
+    let water = a.needs.water.value;
+    let fullness = a.needs.fullness.value;
+    let health = a.needs.health.value;
+    let emergency = water <= rules.survival_emergency_threshold
+        || fullness <= rules.survival_emergency_threshold
+        || health <= 20.0;
+    if !emergency {
+        return None;
+    }
+    let critical = water <= rules.survival_critical_threshold
+        || fullness <= rules.survival_critical_threshold
+        || health <= 10.0;
+    let water_minutes =
+        (a.needs.tuning.water_decay > 0.0).then(|| (water / a.needs.tuning.water_decay).max(0.0));
+    let food_minutes = (a.needs.tuning.fullness_decay > 0.0)
+        .then(|| (fullness / a.needs.tuning.fullness_decay).max(0.0));
+    let minutes_to_incapacitation = if health <= 10.0 {
+        Some(0.0)
+    } else {
+        [water_minutes, food_minutes]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+    };
+    let nearest_water = known_supplies(world, actor, a)
+        .into_iter()
+        .filter(|supply| supply.kind == SupplyKind::Water && supply.usable)
+        .min_by(|x, y| {
+            let travel = |supply: &Supply| {
+                world
+                    .travel_minutes(actor, &supply.locale)
+                    .unwrap_or(f64::INFINITY)
+            };
+            travel(x)
+                .total_cmp(&travel(y))
+                .then(y.here.cmp(&x.here))
+                .then(y.gain.cmp(&x.gain))
+        })
+        .map(|supply| {
+            json!({
+                "place": supply.locale,
+                "name": supply.name,
+                "travel_minutes": world
+                    .travel_minutes(actor, &supply.locale)
+                    .map_or(0.0, |minutes| minutes.round().max(0.0)),
+                "here": supply.here
+            })
+        });
+    let message = format!(
+        "当前水分 {water:.0}%，饱腹 {fullness:.0}%，健康 {health:.0}%。{}如果你继续当前行动，预计会来不及。",
+        minutes_to_incapacitation.map_or_else(
+            || "身体已接近无法行动。".into(),
+            |minutes| format!("按当前消耗速度，预计 {} 分钟后进入无法行动状态。", minutes.ceil() as u64)
+        )
+    );
+    Some(json!({
+        "status": if critical { "critical" } else { "emergency" },
+        "water": water,
+        "fullness": fullness,
+        "health": health,
+        "minutes_to_incapacitation": minutes_to_incapacitation.map(|minutes| minutes.ceil()),
+        "nearest_water": nearest_water,
+        "message": message
+    }))
+}
+
 /// 有伤病或健康危险时，列出本人知道的、能治对应状况或恢复健康的地点。
 fn treatment_hints(world: &World, actor: &str, a: &kernel::world::Actor) -> Option<Value> {
     let conditions: Vec<BodyConditionKind> = a

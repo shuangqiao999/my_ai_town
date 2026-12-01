@@ -301,10 +301,17 @@ impl ResidentRuntime {
             s.note_seen_people(world, observation, world.minutes());
         }
         let mut body = serde_json::Map::new();
-        body.insert(
-            "observation".into(),
-            omit_unchanged(s, &view::slim(observation)),
-        );
+        let mut observation = omit_unchanged(s, &view::slim(observation));
+        if world.features().survival_short_circuit {
+            if let Some(actor) = world.actor(&s.actor_id) {
+                if let Some(emergency) =
+                    observation::survival_emergency(world, &s.actor_id, actor, &self.behavior_rules)
+                {
+                    observation["survival_emergency"] = emergency;
+                }
+            }
+        }
+        body.insert("observation".into(), observation.clone());
         if world.features().growth_intent_goal {
             let hints = intent_hints(world, s);
             if !hints.is_empty() {
@@ -325,10 +332,19 @@ impl ResidentRuntime {
                 body.insert("thought_loop".into(), json!({"message":message}));
             }
         }
+        if world.features().survival_short_circuit && s.behavior.survival_priority_rounds > 0 {
+            body.insert(
+                "survival_priority".into(),
+                json!({
+                    "message": "上次因为犹豫或等待错过了生存窗口。接下来几轮先处理水分、饱腹和健康，再考虑目标、社交和教训。",
+                    "rounds_left": s.behavior.survival_priority_rounds
+                }),
+            );
+        }
         if world.features().actions_core {
             body.insert(
                 "available_actions".into(),
-                json!(crate::action_pool::available_actions(observation)),
+                json!(crate::action_pool::available_actions(&observation)),
             );
         }
         if let Some(source) = s.input.summary_source {
@@ -462,7 +478,7 @@ impl ResidentRuntime {
         if !mental.is_empty() {
             body.insert("mental_models".into(), json!(mental));
         }
-        let focus = relevance::Focus::of_observation(s, observation);
+        let focus = relevance::Focus::of_observation(s, &observation);
         let memories = self.context_memories(s, &focus)?;
         if !memories.is_empty() {
             body.insert("recent_memories".into(), json!(memories));

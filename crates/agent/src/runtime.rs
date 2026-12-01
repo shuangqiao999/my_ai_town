@@ -668,6 +668,8 @@ impl ResidentRuntime {
             if world.features().growth_calibration_feedback {
                 s.calibration_rounds = s.calibration_rounds.saturating_add(1);
             }
+            s.behavior.survival_priority_rounds =
+                s.behavior.survival_priority_rounds.saturating_sub(1);
             s.messages.push(user);
             s.streaks.nudge = None;
         }

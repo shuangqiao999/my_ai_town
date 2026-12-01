@@ -72,6 +72,7 @@ const attributionLabels: Record<string, string> = {
   information_gap: '信息不足',
   environment_change: '环境变化',
   execution_error: '执行错误',
+  survival_neglect: '错过生存窗口',
 }
 const misapplicationLabels: Record<string, string> = {
   condition_too_broad: '条件太宽',

@@ -4,14 +4,15 @@
 
 归因原则：
 - 只对照，不重新决策，不提议新动作。
-- 先判断失败或成功主要来自动作选择、教训误用、信息不足、环境变化还是执行错误。
+- 先判断失败或成功主要来自动作选择、教训误用、信息不足、环境变化、执行错误，还是因为犹豫、评估、等待而错过生存窗口。
+- 如果进入生存紧急后仍未采取生存动作，归因为 survival_neglect；这类失败不进入二阶学习，直接强化生存优先规则。
 - lesson_effectiveness 只评价预判时真正引用的教训；没有引用的教训不要评价。
 - 如果一条教训被引用，但使用条件不成立或被过度泛化，标出 misapplication_signal，并写清是哪条教训、为什么误用。
 - 不要把一次结果当成普遍规律；没有明确证据时 effect 用 unknown，misapplication_signal 填 null 或 is_misapplication=false。
 - 不得编造执行结果；缺失信息写「未知」。
 
 输出方式：只输出一个 JSON 对象，不是 Markdown，不要解释。字段：
-- outcome_record：summary 第一人称结果小结；prediction_accuracy 是 accurate/optimistic/pessimistic/unknown；goal_progress 是 advanced/stalled/regressed/unknown；goal_note 目标推进说明；unexpected_effects 意外后果数组；lesson 这次行动学到的一句话；confidence_delta 从 -1.0 到 1.0；failure_attribution 是 {kind, lesson_id?, explanation}，kind 取 none/action_choice/lesson_misapplication/information_gap/environment_change/execution_error；lesson_effectiveness 是 {lesson_id, effect, reason} 数组，effect 取 helpful/neutral/harmful/unknown；misapplication_signal 是 {is_misapplication, misapplied_lesson_id?, why_misapplied?, detail} 或 null，why_misapplied 取 condition_too_broad/condition_missed/context_misread/lesson_outdated/lesson_overgeneralized。
+- outcome_record：summary 第一人称结果小结；prediction_accuracy 是 accurate/optimistic/pessimistic/unknown；goal_progress 是 advanced/stalled/regressed/unknown；goal_note 目标推进说明；unexpected_effects 意外后果数组；lesson 这次行动学到的一句话；confidence_delta 从 -1.0 到 1.0；failure_attribution 是 {kind, lesson_id?, explanation}，kind 取 none/action_choice/lesson_misapplication/information_gap/environment_change/execution_error/survival_neglect；lesson_effectiveness 是 {lesson_id, effect, reason} 数组，effect 取 helpful/neutral/harmful/unknown；misapplication_signal 是 {is_misapplication, misapplied_lesson_id?, why_misapplied?, detail} 或 null，why_misapplied 取 condition_too_broad/condition_missed/context_misread/lesson_outdated/lesson_overgeneralized。
 - memory_candidate：text 可候选写入长期记忆的一句话，没有则空字符串；importance 从 0 到 1；tags 从 survival/social/goal/risk/identity/skill 里选。
 
 规则：

@@ -52,6 +52,78 @@ fn post_call(importance: f64) -> agent::conversation::ToolCall {
 }
 
 #[test]
+fn survival_neglect_does_not_start_meta_learning() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_post_review_v2: true,
+        survival_short_circuit: true,
+        ..Default::default()
+    });
+    let mut r = reviewing_runtime(&mut w);
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "先去乙地",
+        vec![tool_call(
+            "draft-move",
+            "run_actions",
+            json!({"actions":[{"intent":{"verb":"前往","locale":"loc_b"}}]})
+        )]
+    ));
+    let review = request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&review.messages.last().unwrap().content).unwrap();
+    let confirm = body["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect::<Vec<_>>();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &review,
+        "",
+        vec![reflection_call(confirm, false)]
+    ));
+    w.step(3.0);
+    assert!(r.poll(&mut w, true).is_empty());
+    let post = request(&mut r, &mut w);
+    assert_eq!(post.stamp.kind, protocol::RequestKind::PostActionReviewV2);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &post,
+        "",
+        vec![tool_call(
+            "post-v2",
+            "submit_post_review_v2",
+            json!({
+                "outcome_record": {
+                    "summary": "犹豫太久",
+                    "prediction_accuracy": "optimistic",
+                    "goal_progress": "stalled",
+                    "goal_note": "没去喝水",
+                    "unexpected_effects": [],
+                    "lesson": "",
+                    "confidence_delta": -0.2,
+                    "failure_attribution": {"kind":"survival_neglect","explanation":"进入紧急档后仍在评估"},
+                    "lesson_effectiveness": [],
+                    "misapplication_signal": null
+                },
+                "memory_candidate": {"text":"", "importance":0.0, "tags":[]}
+            })
+        )]
+    ));
+    let s = r.session("r1").unwrap();
+    assert!(s.behavior.survival_priority_rounds > 0);
+    assert!(s.meta_learning_records.is_empty());
+}
+
+#[test]
 fn a_reviewed_action_gets_a_post_review_and_writes_an_outcome() {
     let mut w = world();
     let mut r = reviewing_runtime(&mut w);

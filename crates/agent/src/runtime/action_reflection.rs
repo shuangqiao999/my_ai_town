@@ -88,7 +88,22 @@ impl ResidentRuntime {
                 return false;
             }
         };
-        let (observation, _) = context::view::observation(s, &raw, 32_000);
+        let (mut observation, _) = context::view::observation(s, &raw, 32_000);
+        let survival_emergency = if world.features().survival_short_circuit {
+            world.actor(&s.actor_id).and_then(|actor| {
+                crate::observation::survival_emergency(
+                    world,
+                    &s.actor_id,
+                    actor,
+                    &self.behavior_rules,
+                )
+            })
+        } else {
+            None
+        };
+        if let Some(emergency) = &survival_emergency {
+            observation["survival_emergency"] = emergency.clone();
+        }
         let goals = context::view::goals(s);
         let memories = reflection_memories(s);
         let draft_calls: Vec<Value> = reviewable
@@ -193,14 +208,15 @@ impl ResidentRuntime {
         } else {
             None
         };
-        let structured_lessons = if world.features().growth_pre_reflection_v3 {
-            s.active_lessons(12)
-                .into_iter()
-                .cloned()
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
+        let structured_lessons =
+            if world.features().growth_pre_reflection_v3 && survival_emergency.is_none() {
+                s.active_lessons(12)
+                    .into_iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -232,6 +248,7 @@ impl ResidentRuntime {
                 "self_model": s.self_model,
                 "relevant_lessons": consolidated_lessons(s),
                 "structured_lessons": structured_lessons.clone(),
+                "survival_emergency": survival_emergency.clone(),
                 "precheck": precheck,
                 "available_actions": available_actions.clone(),
                 "draft": {
@@ -296,9 +313,13 @@ impl ResidentRuntime {
             system.push_str("\n\n");
             system.push_str(prompts::CALIBRATION_RULE);
         }
-        if world.features().growth_pre_reflection_v3 {
+        if world.features().growth_pre_reflection_v3 && survival_emergency.is_none() {
             system.push_str("\n\n");
             system.push_str(prompts::STRUCTURED_LESSON_RULE);
+        }
+        if survival_emergency.is_some() {
+            system.push_str("\n\n");
+            system.push_str(prompts::SURVIVAL_SHORT_CIRCUIT_RULE);
         }
         let messages = vec![
             Message::text(Role::System, system),
@@ -414,7 +435,17 @@ impl ResidentRuntime {
             .get(actor)
             .map(|session| &session.lessons)
             .unwrap_or(&empty);
-        let view = parsed.view(at, lessons, world.features().growth_pre_reflection_v3);
+        let mut view = parsed.view(at, lessons, world.features().growth_pre_reflection_v3);
+        if world.features().survival_short_circuit
+            && world.actor(actor).is_some_and(|a| {
+                crate::observation::survival_emergency(world, actor, a, &self.behavior_rules)
+                    .is_some()
+            })
+        {
+            view.referenced_lessons.clear();
+            view.lesson_applicability.clear();
+            view.lesson_usage_plan.clear();
+        }
         if !parsed.reflection.correction_needed {
             if draft_has_invalid_action(pending) {
                 return fallback(Some(view));
