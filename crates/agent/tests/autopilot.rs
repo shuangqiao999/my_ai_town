@@ -197,3 +197,28 @@ fn disabled_autopilot_leaves_the_decision_to_the_model() {
     assert_eq!(q.stamp.kind, protocol::RequestKind::Life);
     assert!(!r.session("r1").unwrap().autopilot.active);
 }
+
+#[test]
+fn disabling_the_feature_clears_an_active_autopilot() {
+    let mut w = water_world("loc_a");
+    let mut r = runtime(&mut w, Limits::default());
+    w.adjust_body(
+        "r1",
+        NeedValues {
+            water: Some(12.0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(r.poll(&mut w, true).is_empty());
+    assert!(r.session("r1").unwrap().autopilot.active);
+
+    w.set_features(protocol::FeatureFlags::default());
+    let _ = r.poll(&mut w, true);
+    assert!(!r.session("r1").unwrap().autopilot.active);
+    assert!(r
+        .drain_trace()
+        .iter()
+        .any(|record| record.event == "autopilot_interrupted"
+            && record.data["reason"] == "自动吃喝开关已关闭"));
+}

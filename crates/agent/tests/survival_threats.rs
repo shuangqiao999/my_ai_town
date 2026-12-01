@@ -475,3 +475,13 @@ fn a_light_condition_with_health_still_high_is_mild() {
     assert_eq!(illness.severity, SurvivalThreatSeverity::Mild);
     assert!(!illness.approximate);
 }
+
+#[test]
+fn old_sessions_with_pre_reflection_off_are_migrated_on() {
+    let mut w = world();
+    let mut r = runtime(&mut w, agent::budget::Limits::default());
+    assert!(!r.session("r1").unwrap().action_reflection);
+    assert_eq!(r.migrate_action_reflection_enabled(), 1);
+    assert!(r.session("r1").unwrap().action_reflection);
+    assert_eq!(r.migrate_action_reflection_enabled(), 0);
+}

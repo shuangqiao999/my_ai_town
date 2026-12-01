@@ -11,8 +11,22 @@ use serde_json::json;
 
 impl ResidentRuntime {
     pub(super) fn autopilot_tick(&mut self, world: &mut World, s: &mut Session) -> bool {
-        if !world.features().survival_autopilot_eat_drink
-            || s.in_flight.is_some()
+        if !world.features().survival_autopilot_eat_drink {
+            if s.autopilot.active {
+                s.autopilot.active = false;
+                s.autopilot.cooldown_until = None;
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "autopilot_interrupted",
+                        json!({"reason": "自动吃喝开关已关闭"}),
+                    ),
+                );
+            }
+            return false;
+        }
+        if s.in_flight.is_some()
             || s.pending
                 .iter()
                 .any(crate::session::PendingTool::blocks_request)

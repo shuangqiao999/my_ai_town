@@ -88,6 +88,7 @@ impl ResidentDriver {
         saved: Option<AgentSave>,
         trace: TraceLog,
     ) -> Result<Self, HostError> {
+        let had_saved = saved.is_some();
         let mut runtime = match saved {
             Some(saved) => ResidentRuntime::restore(saved.runtime, world)?,
             None => ResidentRuntime::new(Limits::default())?,
@@ -98,6 +99,12 @@ impl ResidentDriver {
         runtime
             .set_behavior_rules(behavior_rules.clone())
             .map_err(HostError::Config)?;
+        if had_saved && mock.is_none() {
+            let migrated = runtime.migrate_action_reflection_enabled();
+            if migrated > 0 {
+                println!("[host] 旧存档行动前自省已迁移：{migrated} 位");
+            }
+        }
         for resident in population.residents.values() {
             runtime.register(
                 world,

@@ -315,6 +315,18 @@ impl ResidentRuntime {
             session.action_reflection = enabled;
         }
     }
+
+    /// 旧存档里关着行动前自省的会话，在支持的模型上默认迁移为开启。
+    pub fn migrate_action_reflection_enabled(&mut self) -> usize {
+        let mut changed = 0;
+        for session in self.state.sessions.values_mut() {
+            if !session.action_reflection {
+                session.action_reflection = true;
+                changed += 1;
+            }
+        }
+        changed
+    }
     /// 一位村民的会话，连同他「记着的事」的缓存（view.rs 拼角色卡细节时两样一起要）。
     pub(crate) fn session_with_memory_views(
         &mut self,

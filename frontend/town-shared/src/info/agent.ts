@@ -315,6 +315,16 @@ function survivalThreatSection(block: SurvivalThreats): HTMLElement[] {
   return nodes
 }
 
+function autopilotThoughtRow(thought: NonNullable<ResidentDetailView['autopilot_thoughts']>[number]): HTMLElement {
+  const row = text('article', '', 'agent-autopilot-thought')
+  row.append(
+    text('strong', thought.clock),
+    text('p', `「${playerText(thought.thought)}」`),
+    text('p', thought.action ? `动作：${playerText(thought.action)}` : '自动处理完成', 'dim')
+  )
+  return row
+}
+
 function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   const rows = [
     text('h4', `刚才的自问 · ${r.clock}`),
@@ -627,6 +637,15 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     const fragment = document.createDocumentFragment()
     if (view.survival_threats) fragment.append(...survivalThreatSection(view.survival_threats))
     if (view.reflection) fragment.append(...reflectionSection(view.reflection))
+    if (view.autopilot_thoughts?.length)
+      fragment.append(
+        ...section(
+          '自动吃喝心声',
+          view.autopilot_thoughts.slice(-5).reverse(),
+          '还没有自动吃喝记录',
+          autopilotThoughtRow
+        )
+      )
     if (view.personality) {
       const p = view.personality
       fragment.append(
