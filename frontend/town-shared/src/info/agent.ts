@@ -129,6 +129,142 @@ const misapplicationSourceLabels: Record<string, string> = {
   pre_contradiction: '判断矛盾',
   lifecycle_unstable: '生命周期',
 }
+const conditionFieldLabels: Record<string, string> = {
+  negotiation_type: '谈判类型',
+  future_critical_resource: '未来关键资源',
+  resource_state: '资源状态',
+  partner_influence: '伙伴影响',
+  rule_type: '规则类型',
+  relationship_history: '关系历史',
+  goal_type: '目标类型',
+  threat_level: '威胁程度',
+  phase: '阶段',
+  people_here: '在场的人',
+  person_count_visible: '可见人数',
+  location: '地点',
+  location_elevation: '地点高低',
+  location_type: '地点类型',
+  food_source: '食物来源',
+  remaining_coconuts: '剩余椰子',
+  threat_assessment_done: '是否完成威胁判断',
+  exploration_progress: '探索进度',
+  weapon_status: '武器状态',
+  weapon_count: '武器数量',
+  recent_outcomes: '最近行动结果',
+  goal: '目标',
+  info_gap_location: '信息缺口地点',
+  judgement_status: '判断状态',
+  resource_type: '资源类型',
+  resource_amount: '资源数量',
+  supply: '补给',
+  time_of_day: '时段',
+  health: '健康',
+  health_state: '健康状态',
+  water: '水分',
+  fullness: '饱腹',
+  energy: '精力',
+  inventory: '随身物品',
+  body: '身体',
+  relationship: '关系',
+  relationship_type: '关系类型',
+  trust: '信任',
+  hostility: '敌意',
+  distance: '距离',
+  danger: '危险',
+  cold: '寒冷',
+  illness: '疾病',
+  injury: '受伤',
+  poison: '中毒',
+  weather: '天气',
+  exposure: '室内外',
+  light: '光线',
+  current_need: '当前需求',
+  need: '需求',
+  role: '角色',
+  social: '社交',
+  survival: '生存',
+  condition: '状态',
+  state: '状态',
+  status: '状态',
+  type: '类型',
+  target: '目标',
+  value: '数值',
+}
+
+const calibrationDimensionLabels: Record<string, string> = {
+  caution: '谨慎',
+  trust_baseline: '信任基线',
+  exploration: '探索',
+  social_initiative: '社交主动',
+  reflection_confidence: '反思把握',
+}
+
+const uiTermLabels: [RegExp, string][] = [
+  [/\bmild\b/gi, '轻微'],
+  [/\bmoderate\b/gi, '中等'],
+  [/\bsevere\b/gi, '严重'],
+  [/\blow\b/gi, '低'],
+  [/\bmedium\b/gi, '中'],
+  [/\bhigh\b/gi, '高'],
+  [/\bnone\b/gi, '无'],
+  [/\bunknown\b/gi, '未知'],
+  [/\baccurate\b/gi, '准确'],
+  [/\boptimistic\b/gi, '乐观'],
+  [/\bpessimistic\b/gi, '悲观'],
+  [/\bbright\b/gi, '明亮'],
+  [/\bdim\b/gi, '昏暗'],
+  [/\bdark\b/gi, '黑暗'],
+  [/\bindoor\b/gi, '室内'],
+  [/\boutdoor\b/gi, '室外'],
+  [/\boffstage\b/gi, '不在场'],
+  [/\bdawn\b/gi, '黎明'],
+  [/\bdusk\b/gi, '黄昏'],
+  [/\bnight\b/gi, '夜晚'],
+]
+
+let activeLessonTitles = new Map<string, string>()
+
+function setLessonTitles(view: ResidentDetailView) {
+  activeLessonTitles = new Map(
+    [...(view.lessons ?? []), ...(view.pending_meta_lessons ?? [])].map((lesson) => [
+      lesson.lesson_id,
+      lesson.text,
+    ])
+  )
+}
+
+function lessonTitle(id: string): string {
+  return activeLessonTitles.get(id) ?? '一条教训'
+}
+
+function localizeLessonRefs(value: string): string {
+  let text = value
+  for (const [id, title] of activeLessonTitles) {
+    text = text.split(`${id}：`).join('')
+    text = text.split(`${id}:`).join('')
+    text = text.split(id).join(`《${title}》`)
+  }
+  text = text.replace(/[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+){1,}[：:]\s*/g, '')
+  text = text.replace(/\b[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+){1,}\b/g, '一条教训')
+  return text
+}
+
+function localizedText(value: string): string {
+  let text = localizeLessonRefs(value)
+  for (const [pattern, label] of uiTermLabels) text = text.replace(pattern, label)
+  return playerText(text)
+}
+
+function conditionLabel(condition: Lesson['applicable_when'][number]): string {
+  const fallback =
+    conditionFieldLabels[condition.field] ??
+    (/[A-Za-z]/.test(condition.field) ? '其他情境条件' : condition.field)
+  if (condition.description?.trim()) {
+    const description = localizedText(condition.description)
+    return /[A-Za-z]{3,}/.test(description) ? fallback : description
+  }
+  return fallback
+}
 const planStepStatusLabels = {
   pending: '待做',
   active: '进行中',
@@ -176,17 +312,17 @@ function outcomeRow(o: Outcome): HTMLElement {
   const row = text('article', '', 'agent-outcome')
   row.append(
     text('strong', `${o.clock} · ${accuracyLabels[o.prediction_accuracy]}`),
-    text('p', `「${playerText(o.summary)}」`),
-    text('p', `${progressLabels[o.goal_progress]} · ${playerText(o.goal_note)}`, 'dim')
+    text('p', `「${localizedText(o.summary)}」`),
+    text('p', `${progressLabels[o.goal_progress]} · ${localizedText(o.goal_note)}`, 'dim')
   )
   for (const effect of o.unexpected_effects)
-    row.append(text('p', `意外：${playerText(effect)}`, 'dim'))
-  if (o.lesson) row.append(text('p', `学到了：${playerText(o.lesson)}`, 'dim'))
+    row.append(text('p', `意外：${localizedText(effect)}`, 'dim'))
+  if (o.lesson) row.append(text('p', `学到了：${localizedText(o.lesson)}`, 'dim'))
   if (o.failure_attribution && o.failure_attribution.kind !== 'none')
     row.append(
       text(
         'p',
-        `归因：${attributionLabels[o.failure_attribution.kind] ?? o.failure_attribution.kind}${o.failure_attribution.explanation ? ` · ${playerText(o.failure_attribution.explanation)}` : ''}`,
+        `归因：${attributionLabels[o.failure_attribution.kind] ?? o.failure_attribution.kind}${o.failure_attribution.explanation ? ` · ${localizedText(o.failure_attribution.explanation)}` : ''}`,
         'dim'
       )
     )
@@ -194,7 +330,7 @@ function outcomeRow(o: Outcome): HTMLElement {
     row.append(
       text(
         'p',
-        `次要归因：${attributionLabels[o.failure_attribution.secondary_kind] ?? o.failure_attribution.secondary_kind}${o.failure_attribution.lesson_id ? ` · ${o.failure_attribution.lesson_id}` : ''}`,
+        `次要归因：${attributionLabels[o.failure_attribution.secondary_kind] ?? o.failure_attribution.secondary_kind}${o.failure_attribution.lesson_id ? ` · ${lessonTitle(o.failure_attribution.lesson_id)}` : ''}`,
         'dim'
       )
     )
@@ -202,7 +338,7 @@ function outcomeRow(o: Outcome): HTMLElement {
     row.append(
       text(
         'p',
-        `教训 ${effect.lesson_id}：${effectLabels[effect.effect] ?? effect.effect}${effect.reason ? ` · ${playerText(effect.reason)}` : ''}`,
+        `教训《${lessonTitle(effect.lesson_id)}》：${effectLabels[effect.effect] ?? effect.effect}${effect.reason ? ` · ${localizedText(effect.reason)}` : ''}`,
         'dim'
       )
     )
@@ -210,7 +346,7 @@ function outcomeRow(o: Outcome): HTMLElement {
     row.append(
       text(
         'p',
-        `误用 ${o.misapplication_signal.misapplied_lesson_id ?? ''}${o.misapplication_signal.why_misapplied ? ` · ${misapplicationLabels[o.misapplication_signal.why_misapplied] ?? o.misapplication_signal.why_misapplied}` : ''}${o.misapplication_signal.detail ? ` · ${playerText(o.misapplication_signal.detail)}` : ''}`,
+        `误用《${lessonTitle(o.misapplication_signal.misapplied_lesson_id ?? '')}》${o.misapplication_signal.why_misapplied ? ` · ${misapplicationLabels[o.misapplication_signal.why_misapplied] ?? o.misapplication_signal.why_misapplied}` : ''}${o.misapplication_signal.detail ? ` · ${localizedText(o.misapplication_signal.detail)}` : ''}`,
         'dim'
       )
     )
@@ -227,19 +363,19 @@ function outcomeRow(o: Outcome): HTMLElement {
 
 function consolidationRow(c: Consolidation): HTMLElement {
   const row = text('article', '', 'agent-consolidation')
-  row.append(text('strong', c.clock), text('p', `「${playerText(c.period_summary)}」`))
+  row.append(text('strong', c.clock), text('p', `「${localizedText(c.period_summary)}」`))
   for (const lesson of c.lessons) {
-    const bits = [`经验：${playerText(lesson.text)}`]
-    if (lesson.evidence) bits.push(`依据：${playerText(lesson.evidence)}`)
+    const bits = [`经验：${localizedText(lesson.text)}`]
+    if (lesson.evidence) bits.push(`依据：${localizedText(lesson.evidence)}`)
     if (Number.isFinite(lesson.confidence))
       bits.push(`把握 ${Math.round(lesson.confidence * 100)}%`)
     if (lesson.tags.length) bits.push(lesson.tags.join('、'))
     row.append(text('p', bits.join(' · '), 'dim'))
   }
   for (const rel of c.relationship_updates)
-    row.append(text('p', `${playerText(rel.target)}：${playerText(rel.judgment)}`, 'dim'))
+    row.append(text('p', `${localizedText(rel.target)}：${localizedText(rel.judgment)}`, 'dim'))
   if (c.self_model.identity_note)
-    row.append(text('p', `当次自我认识：${playerText(c.self_model.identity_note)}`, 'dim'))
+    row.append(text('p', `当次自我认识：${localizedText(c.self_model.identity_note)}`, 'dim'))
   if (c.self_model.strengths.length)
     row.append(text('p', `擅长：${c.self_model.strengths.map(playerText).join('、')}`, 'dim'))
   if (c.self_model.weaknesses.length)
@@ -248,7 +384,7 @@ function consolidationRow(c: Consolidation): HTMLElement {
     row.append(
       text(
         'p',
-        `目标调整：${playerText(c.goal_adjustment.reason) || '需要调整'}${c.goal_adjustment.suggested_long_term_goals.length ? ` · ${c.goal_adjustment.suggested_long_term_goals.map(playerText).join('、')}` : ''}`,
+        `目标调整：${localizedText(c.goal_adjustment.reason) || '需要调整'}${c.goal_adjustment.suggested_long_term_goals.length ? ` · ${c.goal_adjustment.suggested_long_term_goals.map(playerText).join('、')}` : ''}`,
         'dim'
       )
     )
@@ -257,31 +393,27 @@ function consolidationRow(c: Consolidation): HTMLElement {
 
 function calibrationRow(c: Calibration): HTMLElement {
   const row = text('article', '', 'agent-calibration')
-  row.append(text('strong', c.clock), text('p', `「${playerText(c.summary)}」`))
+  row.append(text('strong', c.clock), text('p', `「${localizedText(c.summary)}」`))
   for (const adjustment of c.adjustments ?? [])
     row.append(
       text(
         'p',
-        `${adjustment.dimension} ${adjustment.delta > 0 ? '+' : ''}${adjustment.delta.toFixed(2)} · ${playerText(adjustment.reason)}${adjustment.evidence ? ` · ${playerText(adjustment.evidence)}` : ''}`,
+        `${calibrationDimensionLabels[adjustment.dimension] ?? adjustment.dimension} ${adjustment.delta > 0 ? '+' : ''}${adjustment.delta.toFixed(2)} · ${localizedText(adjustment.reason)}${adjustment.evidence ? ` · ${localizedText(adjustment.evidence)}` : ''}`,
         'dim'
       )
     )
-  if (c.personality_note) row.append(text('p', playerText(c.personality_note), 'dim'))
+  if (c.personality_note) row.append(text('p', localizedText(c.personality_note), 'dim'))
   return row
 }
 
 function lessonRow(lesson: Lesson): HTMLElement {
   const row = text('article', '', 'agent-lesson')
-  const conditions = lesson.applicable_when.map(
-    (condition) => condition.description || condition.field
-  )
-  const counter = lesson.not_applicable_when.map(
-    (condition) => condition.description || condition.field
-  )
+  const conditions = lesson.applicable_when.map(conditionLabel)
+  const counter = lesson.not_applicable_when.map(conditionLabel)
   row.append(
     text(
       'strong',
-      `${playerText(lesson.text)} · ${lessonStatusLabels[lesson.status] ?? lesson.status}`
+      `${localizedText(lesson.text)} · ${lessonStatusLabels[lesson.status] ?? lesson.status}`
     ),
     text(
       'p',
@@ -303,20 +435,20 @@ function revisionRecordRow(record: RevisionRecord): HTMLElement {
   row.append(
     text(
       'strong',
-      `${record.clock} · ${record.lesson_id} · ${revisionLabels[record.action] ?? record.action} · ${revisionStatusLabels[record.status] ?? record.status}`
+      `${record.clock} · 《${lessonTitle(record.lesson_id)}》 · ${revisionLabels[record.action] ?? record.action} · ${revisionStatusLabels[record.status] ?? record.status}`
     ),
     text(
       'p',
-      `${revisionSourceLabels[record.source] ?? record.source}${record.survival_context ? ' · 生存情境降权' : ''}${record.rationale ? ` · ${playerText(record.rationale)}` : ''}`,
+      `${revisionSourceLabels[record.source] ?? record.source}${record.survival_context ? ' · 生存情境降权' : ''}${record.rationale ? ` · ${localizedText(record.rationale)}` : ''}`,
       'dim'
     )
   )
   if (record.before || record.after) {
     const before = record.before
-      ? `${playerText(record.before.text)}（${Math.round(record.before.confidence * 100)}%）`
+      ? `${localizedText(record.before.text)}（${Math.round(record.before.confidence * 100)}%）`
       : '无'
     const after = record.after
-      ? `${playerText(record.after.text)}（${Math.round(record.after.confidence * 100)}%）`
+      ? `${localizedText(record.after.text)}（${Math.round(record.after.confidence * 100)}%）`
       : '无'
     row.append(text('p', `前：${before} → 后：${after}`, 'dim'))
   }
@@ -327,12 +459,12 @@ function usageRecordRow(record: UsageRecord): HTMLElement {
   const bits = [
     record.clock ?? '',
     usageSourceLabels[record.source] ?? record.source,
-    record.lesson_id,
+    lessonTitle(record.lesson_id),
   ].filter(Boolean)
   if (record.verdict) bits.push(applicabilityLabels[record.verdict] ?? record.verdict)
   if (record.usage) bits.push(usageLabels[record.usage] ?? record.usage)
   if (record.effect) bits.push(effectLabels[record.effect] ?? record.effect)
-  if (record.note) bits.push(playerText(record.note))
+  if (record.note) bits.push(localizedText(record.note))
   return text('p', bits.join(' · '), 'dim')
 }
 
@@ -343,19 +475,19 @@ function metaLearningRow(record: MetaLearning): HTMLElement {
       'strong',
       `${record.clock} · ${revisionLabels[record.revision.action] ?? record.revision.action}`
     ),
-    text('p', `「${playerText(record.diagnosis)}」`, 'dim'),
-    text('p', playerText(record.detail), 'dim')
+    text('p', `「${localizedText(record.diagnosis)}」`, 'dim'),
+    text('p', localizedText(record.detail), 'dim')
   )
   if (record.revision.rationale)
-    row.append(text('p', `理由：${playerText(record.revision.rationale)}`, 'dim'))
+    row.append(text('p', `理由：${localizedText(record.revision.rationale)}`, 'dim'))
   if (record.perception_note)
-    row.append(text('p', `观察：${playerText(record.perception_note)}`, 'dim'))
+    row.append(text('p', `观察：${localizedText(record.perception_note)}`, 'dim'))
   if (record.meta_unstable) row.append(text('p', '这次判断还不稳定', 'dim'))
   if (record.meta_lesson)
     row.append(
       text(
         'p',
-        `元教训：${playerText(record.meta_lesson.text)}（${Math.round(record.meta_lesson.confidence * 100)}%）`,
+        `元教训：${localizedText(record.meta_lesson.text)}（${Math.round(record.meta_lesson.confidence * 100)}%）`,
         'dim'
       )
     )
@@ -366,13 +498,13 @@ function lifecycleRow(record: Lifecycle): HTMLElement {
   const row = text('article', '', 'agent-lifecycle')
   row.append(
     text('strong', record.clock),
-    text('p', `「${playerText(record.period_summary)}」`, 'dim')
+    text('p', `「${localizedText(record.period_summary)}」`, 'dim')
   )
   for (const transition of record.transitions)
     row.append(
       text(
         'p',
-        `${transition.lesson_id}：${lessonStatusLabels[transition.from_status] ?? transition.from_status} → ${lessonStatusLabels[transition.to_status] ?? transition.to_status}${transition.reason ? ` · ${playerText(transition.reason)}` : ''}`,
+        `《${lessonTitle(transition.lesson_id)}》：${lessonStatusLabels[transition.from_status] ?? transition.from_status} → ${lessonStatusLabels[transition.to_status] ?? transition.to_status}${transition.reason ? ` · ${localizedText(transition.reason)}` : ''}`,
         'dim'
       )
     )
@@ -381,8 +513,8 @@ function lifecycleRow(record: Lifecycle): HTMLElement {
 
 function stagnationRow(record: Stagnation): HTMLElement {
   const row = text('article', '', 'agent-stagnation')
-  row.append(text('strong', record.clock), text('p', playerText(record.summary), 'dim'))
-  for (const question of record.questions) row.append(text('p', playerText(question), 'dim'))
+  row.append(text('strong', record.clock), text('p', localizedText(record.summary), 'dim'))
+  for (const question of record.questions) row.append(text('p', localizedText(question), 'dim'))
   return row
 }
 
@@ -392,7 +524,7 @@ function survivalThreatSection(block: SurvivalThreats): HTMLElement[] {
     const bits = [
       survivalThreatKindLabels[threat.kind] ?? threat.kind,
       survivalThreatSeverityLabels[threat.severity] ?? threat.severity,
-      playerText(threat.detail),
+      localizedText(threat.detail),
     ]
     if (threat.approximate) bits.push('近似')
     if (threat.eta_minutes !== undefined) bits.push(`${Math.round(threat.eta_minutes)} 分钟后恶化`)
@@ -410,8 +542,8 @@ function autopilotThoughtRow(
   const row = text('article', '', 'agent-autopilot-thought')
   row.append(
     text('strong', thought.clock),
-    text('p', `「${playerText(thought.thought)}」`),
-    text('p', thought.action ? `动作：${playerText(thought.action)}` : '自动处理完成', 'dim')
+    text('p', `「${localizedText(thought.thought)}」`),
+    text('p', thought.action ? `动作：${localizedText(thought.action)}` : '自动处理完成', 'dim')
   )
   return row
 }
@@ -419,9 +551,9 @@ function autopilotThoughtRow(
 function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   const rows = [
     text('h4', `刚才的自问 · ${r.clock}`),
-    text('p', `「${playerText(r.internal_thought)}」`),
-    text('p', `自问：${playerText(r.self_question)}`, 'dim'),
-    text('p', `预测：${playerText(r.predicted_outcome)}`, 'dim'),
+    text('p', `「${localizedText(r.internal_thought)}」`),
+    text('p', `自问：${localizedText(r.self_question)}`, 'dim'),
+    text('p', `预测：${localizedText(r.predicted_outcome)}`, 'dim'),
     text(
       'p',
       `目标对齐：${alignmentLabels[r.goal_alignment]} · 风险：${riskLabels[r.risk]}`,
@@ -438,31 +570,32 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
         'dim'
       )
     )
-  if (r.risk_note) rows.push(text('p', playerText(r.risk_note), 'dim'))
+  if (r.risk_note) rows.push(text('p', localizedText(r.risk_note), 'dim'))
   if (r.alternative_considered && r.alternative_considered !== '无')
-    rows.push(text('p', `考虑过：${playerText(r.alternative_considered)}`, 'dim'))
-  if (r.expected_cost) rows.push(text('p', `预计代价：${playerText(r.expected_cost)}`, 'dim'))
+    rows.push(text('p', `考虑过：${localizedText(r.alternative_considered)}`, 'dim'))
+  if (r.expected_cost) rows.push(text('p', `预计代价：${localizedText(r.expected_cost)}`, 'dim'))
   if (typeof r.uncertainty === 'number')
     rows.push(text('p', `不确定性：${Math.round(r.uncertainty * 100)}%`, 'dim'))
-  if (r.counterfactual) rows.push(text('p', `失败后的路：${playerText(r.counterfactual)}`, 'dim'))
-  if (r.second_best) rows.push(text('p', `第二方案：${playerText(r.second_best)}`, 'dim'))
+  if (r.counterfactual)
+    rows.push(text('p', `失败后的路：${localizedText(r.counterfactual)}`, 'dim'))
+  if (r.second_best) rows.push(text('p', `第二方案：${localizedText(r.second_best)}`, 'dim'))
   if (typeof r.target_presence_confidence === 'number')
     rows.push(
       text('p', `目标仍在预期地点的把握：${Math.round(r.target_presence_confidence * 100)}%`, 'dim')
     )
-  rows.push(text('p', `决定：${playerText(r.reason)}`, 'dim'))
-  if (r.memory_note) rows.push(text('p', `记下的：${playerText(r.memory_note)}`, 'dim'))
+  rows.push(text('p', `决定：${localizedText(r.reason)}`, 'dim'))
+  if (r.memory_note) rows.push(text('p', `记下的：${localizedText(r.memory_note)}`, 'dim'))
   if (r.evidence_used?.length)
     rows.push(text('p', `依据：${r.evidence_used.map(playerText).join('；')}`, 'dim'))
   if (r.personality_influence)
-    rows.push(text('p', `人格影响：${playerText(r.personality_influence)}`, 'dim'))
+    rows.push(text('p', `人格影响：${localizedText(r.personality_influence)}`, 'dim'))
   for (const lesson of r.referenced_lessons ?? [])
-    rows.push(text('p', `用到教训：${playerText(lesson.text)}`, 'dim'))
+    rows.push(text('p', `用到教训：${localizedText(lesson.text)}`, 'dim'))
   for (const applicability of r.lesson_applicability ?? [])
     rows.push(
       text(
         'p',
-        `适用性 ${applicability.lesson_id}：${applicabilityLabels[applicability.verdict] ?? applicability.verdict} · ${Math.round(applicability.confidence * 100)}%${applicability.reason ? ` · ${playerText(applicability.reason)}` : ''}`,
+        `适用性《${lessonTitle(applicability.lesson_id)}》：${applicabilityLabels[applicability.verdict] ?? applicability.verdict} · ${Math.round(applicability.confidence * 100)}%${applicability.reason ? ` · ${localizedText(applicability.reason)}` : ''}`,
         'dim'
       )
     )
@@ -470,20 +603,24 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
     rows.push(
       text(
         'p',
-        `使用 ${plan.lesson_id}：${usageLabels[plan.usage] ?? plan.usage}${plan.how ? ` · ${playerText(plan.how)}` : ''}`,
+        `使用《${lessonTitle(plan.lesson_id)}》：${usageLabels[plan.usage] ?? plan.usage}${plan.how ? ` · ${localizedText(plan.how)}` : ''}`,
         'dim'
       )
     )
   if (r.should_register_goal)
     rows.push(
-      text('p', `建议登记目标${r.suggested_goal ? `：${playerText(r.suggested_goal)}` : ''}`, 'dim')
+      text(
+        'p',
+        `建议登记目标${r.suggested_goal ? `：${localizedText(r.suggested_goal)}` : ''}`,
+        'dim'
+      )
     )
   const assessment = r.survival_threat_assessment
   if (assessment) {
     rows.push(
       text(
         'p',
-        `生存判断：${survivalDecisionLabels[assessment.overall_decision] ?? assessment.overall_decision}${assessment.justification ? ` · ${playerText(assessment.justification)}` : ''}`,
+        `生存判断：${survivalDecisionLabels[assessment.overall_decision] ?? assessment.overall_decision}${assessment.justification ? ` · ${localizedText(assessment.justification)}` : ''}`,
         'dim'
       )
     )
@@ -491,7 +628,7 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
       rows.push(
         text(
           'p',
-          `${survivalThreatKindLabels[threat.kind] ?? threat.kind} · ${survivalThreatSeverityLabels[threat.severity] ?? threat.severity} · ${threat.handled ? '已处理' : '未处理'}${threat.reason ? ` · ${playerText(threat.reason)}` : ''}`,
+          `${survivalThreatKindLabels[threat.kind] ?? threat.kind} · ${survivalThreatSeverityLabels[threat.severity] ?? threat.severity} · ${threat.handled ? '已处理' : '未处理'}${threat.reason ? ` · ${localizedText(threat.reason)}` : ''}`,
           'dim'
         )
       )
@@ -503,7 +640,7 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
 function header(view: ResidentAgentView): HTMLElement[] {
   return [
     text('strong', agentStateLabels[view.state]),
-    text('p', playerText(view.reason), 'dim'),
+    text('p', localizedText(view.reason), 'dim'),
     text('p', 'AI 用了多少、花了多少，在「消耗」里看', 'agent-meter'),
   ]
 }
@@ -618,22 +755,24 @@ function goalRow(goal: Goal) {
   row.append(text('strong', `${goal.title} · ${goalStatusLabels[goal.status]}`))
   const ongoing = goal.status === 'active' || goal.status === 'paused'
   if (goal.commitment)
-    row.append(text('p', `${ongoing ? '记着的事' : '当时的约定'}：${playerText(goal.commitment)}`))
-  if (goal.reason) row.append(text('p', playerText(goal.reason), 'dim'))
+    row.append(
+      text('p', `${ongoing ? '记着的事' : '当时的约定'}：${localizedText(goal.commitment)}`)
+    )
+  if (goal.reason) row.append(text('p', localizedText(goal.reason), 'dim'))
   if (ongoing && goal.next_steps.length)
-    row.append(text('p', `接下来：${playerText(goal.next_steps.join('、'))}`))
+    row.append(text('p', `接下来：${localizedText(goal.next_steps.join('、'))}`))
   if (goal.plan_steps?.length) {
     const list = text('div', '', 'agent-plan-steps')
     for (const [index, step] of goal.plan_steps.entries()) {
       const bits = [
-        `步骤 ${index + 1}：${playerText(step.title)}`,
+        `步骤 ${index + 1}：${localizedText(step.title)}`,
         planStepStatusLabels[step.status] ?? step.status,
       ]
       if (step.depends_on !== undefined) bits.push(`依赖第 ${step.depends_on + 1} 步`)
       if (step.locale) bits.push(step.locale)
       if (step.minutes !== undefined) bits.push(`${Math.round(step.minutes)} 分钟`)
       list.append(text('p', bits.join(' · '), step.status === 'failed' ? 'agent-warn' : 'dim'))
-      if (step.fallback) list.append(text('p', `失败后：${playerText(step.fallback)}`, 'dim'))
+      if (step.fallback) list.append(text('p', `失败后：${localizedText(step.fallback)}`, 'dim'))
     }
     row.append(list)
   }
@@ -646,11 +785,11 @@ function resultRow(result: Result) {
     text('strong', `${result.verb} · ${resultStatusLabels[result.status]}`),
     text(
       'p',
-      `${clock(result.ended_at)} · ${playerText(result.changes.join('；')) || '没有新的世界变化'}`,
+      `${clock(result.ended_at)} · ${localizedText(result.changes.join('；')) || '没有新的世界变化'}`,
       'dim'
     )
   )
-  if (result.reason) row.append(text('p', playerText(result.reason)))
+  if (result.reason) row.append(text('p', localizedText(result.reason)))
   return row
 }
 
@@ -660,7 +799,7 @@ function interactionRow(interaction: Interaction) {
   row.append(
     text('strong', `${interaction.title} · ${interactionStatusLabels[interaction.status]}`),
     text('p', interaction.participants.join('、')),
-    text('p', playerText(interaction.result), 'dim')
+    text('p', localizedText(interaction.result), 'dim')
   )
   return row
 }
@@ -681,7 +820,7 @@ function memoryRow(memory: Memory, opened: Set<string | undefined>) {
         .join(' · '),
       'agent-memory-meta'
     ),
-    text('p', playerText(memory.text))
+    text('p', localizedText(memory.text))
   )
   const details = document.createElement('details')
   details.dataset.memoryId = String(memory.memory_id)
@@ -690,7 +829,7 @@ function memoryRow(memory: Memory, opened: Set<string | undefined>) {
   if (memory.replaces.length)
     details.append(text('p', `修正了之前的 ${memory.replaces.length} 条记忆`))
   for (const event of memory.events)
-    details.append(text('p', `${clock(event.at)}\n${playerText(event.text)}`, 'agent-source'))
+    details.append(text('p', `${clock(event.at)}\n${localizedText(event.text)}`, 'agent-source'))
   row.append(details)
   return row
 }
@@ -729,6 +868,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
   /** 选中这位的细节到了；null 是世界说他没有（没有 Agent 会话） */
   function detail(view: ResidentDetailView | null) {
     if (!view) return lists.replaceChildren()
+    setLessonTitles(view)
     const opened = new Set(
       Array.from(lists.querySelectorAll<HTMLDetailsElement>('details[open]')).map(
         (d) => d.dataset.memoryId
@@ -760,7 +900,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     if (view.self_model) {
       const model = view.self_model
       if (model.identity_note)
-        fragment.append(text('h4', '自我认识'), text('p', playerText(model.identity_note)))
+        fragment.append(text('h4', '自我认识'), text('p', localizedText(model.identity_note)))
       if (model.strengths.length)
         fragment.append(text('p', `擅长：${model.strengths.map(playerText).join('、')}`, 'dim'))
       if (model.weaknesses.length)
@@ -770,7 +910,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
       const adjustment = view.pending_goal_adjustment
       fragment.append(
         text('h4', '待调整的目标'),
-        text('p', playerText(adjustment.reason) || '整理后认为需要调整长期目标', 'dim')
+        text('p', localizedText(adjustment.reason) || '整理后认为需要调整长期目标', 'dim')
       )
       if (adjustment.suggested_long_term_goals.length)
         fragment.append(
@@ -808,7 +948,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         text('h4', '对别人的判断'),
         ...view.mental_models.map((model) => {
           const bits = [
-            `${model.name}：${playerText(model.goal_guess) || '还看不清目标'}`,
+            `${model.name}：${localizedText(model.goal_guess) || '还看不清目标'}`,
             `把握 ${Math.round(model.goal_confidence * 100)}%`,
             `信任 ${model.trust.toFixed(2)}`,
             `敌意 ${Math.round(model.hostility * 100)}%`,
@@ -826,7 +966,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         ...view.social_offers.map((offer) =>
           text(
             'p',
-            `${offer.from_name} 提出${socialKindLabels[offer.kind] ?? offer.kind}：${playerText(offer.terms) || '没有写条件'} · ${Math.round(offer.expires_minutes)} 分钟后失效`,
+            `${offer.from_name} 提出${socialKindLabels[offer.kind] ?? offer.kind}：${localizedText(offer.terms) || '没有写条件'} · ${Math.round(offer.expires_minutes)} 分钟后失效`,
             'dim'
           )
         )
@@ -837,7 +977,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         ...view.alliances.map((alliance) =>
           text(
             'p',
-            `${alliance.members.map((member) => member.name).join('、')}${alliance.terms ? ` · ${playerText(alliance.terms)}` : ''}`,
+            `${alliance.members.map((member) => member.name).join('、')}${alliance.terms ? ` · ${localizedText(alliance.terms)}` : ''}`,
             'dim'
           )
         )
@@ -848,7 +988,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         ...view.promises.map((promise) =>
           text(
             'p',
-            `${promise.from_name} → ${promise.to_name}：${playerText(promise.content)} · ${promiseStatusLabels[promise.status] ?? promise.status}${promise.due_clock ? ` · 到期 ${promise.due_clock}` : ''}`,
+            `${promise.from_name} → ${promise.to_name}：${localizedText(promise.content)} · ${promiseStatusLabels[promise.status] ?? promise.status}${promise.due_clock ? ` · 到期 ${promise.due_clock}` : ''}`,
             'dim'
           )
         )
@@ -861,7 +1001,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
           ...environment.traps.map((trap) =>
             text(
               'p',
-              `${trap.locale} · ${playerText(trap.kind)} · ${trap.owner_name}布置 · ${Math.round(trap.expires_minutes)} 分钟后失效`,
+              `${trap.locale} · ${localizedText(trap.kind)} · ${trap.owner_name}布置 · ${Math.round(trap.expires_minutes)} 分钟后失效`,
               'dim'
             )
           )
@@ -897,7 +1037,11 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         fragment.append(
           text('h4', '记号'),
           ...environment.marks.map((mark) =>
-            text('p', `${mark.locale} · ${playerText(mark.symbol)} · ${mark.owner_name}留下`, 'dim')
+            text(
+              'p',
+              `${mark.locale} · ${localizedText(mark.symbol)} · ${mark.owner_name}留下`,
+              'dim'
+            )
           )
         )
     }
@@ -993,7 +1137,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
       )
       if (e.reason)
         fragment.append(
-          text('p', `最近：${playerText(e.reason)}${e.at ? ` · ${clock(e.at)}` : ''}`, 'dim')
+          text('p', `最近：${localizedText(e.reason)}${e.at ? ` · ${clock(e.at)}` : ''}`, 'dim')
         )
     }
     if (view.conflicts?.length)
@@ -1051,7 +1195,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
       ...section('待审核修正', view.pending_revisions ?? [], '没有待审核的教训修正', (revision) =>
         text(
           'p',
-          `${revision.lesson_id} · ${revisionLabels[revision.action] ?? revision.action}${revision.survival_context ? ' · 生存情境降权' : ''} · ${playerText(revision.rationale)}`,
+          `《${lessonTitle(revision.lesson_id)}》 · ${revisionLabels[revision.action] ?? revision.action}${revision.survival_context ? ' · 生存情境降权' : ''} · ${localizedText(revision.rationale)}`,
           'dim'
         )
       ),
