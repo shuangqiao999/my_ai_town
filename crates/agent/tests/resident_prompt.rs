@@ -206,6 +206,16 @@ impl Scene {
 
     /// 不在剧本里的请求：整理交一份空整理，交谈轮到了就倾听，生活决策就等人来找。
     fn idle(&mut self, q: &AgentRequest) {
+        if q.stamp.kind == RequestKind::AutopilotThought {
+            assert!(reply_with(
+                &mut self.r,
+                &mut self.w,
+                q,
+                "总算处理完吃喝。",
+                vec![]
+            ));
+            return;
+        }
         let call = match q.stamp.kind {
             RequestKind::Reflection => {
                 let through = q
@@ -236,6 +246,7 @@ impl Scene {
             RequestKind::MetaLearningReview => ("submit_meta_learning", json!({})),
             RequestKind::ConsolidationV2 => ("submit_consolidation_v2", json!({})),
             RequestKind::LessonLifecycle => ("submit_lesson_lifecycle", json!({})),
+            RequestKind::AutopilotThought => unreachable!("已在上面处理"),
         };
         self.answer(q, vec![call]);
     }

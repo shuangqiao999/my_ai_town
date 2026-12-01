@@ -124,6 +124,8 @@ pub enum RequestKind {
     ConsolidationV2,
     /// 二阶学习：教训生命周期审计。
     LessonLifecycle,
+    /// 吃喝自动处理完成后只生成一句内心想法。
+    AutopilotThought,
 }
 
 /// 请求结果。存档里旧的中文值可反序列化。
@@ -241,6 +243,15 @@ pub struct CharacterStateView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutopilotThoughtView {
+    pub sim_minutes: f64,
+    pub clock: String,
+    pub thought: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub action: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResidentDetailView {
     pub goals: Vec<ResidentGoalView>,
     pub results: Vec<ActionResultView>,
@@ -316,6 +327,8 @@ pub struct ResidentDetailView {
     pub lifecycle_records: Vec<crate::LessonLifecycleRecordView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stagnation_reviews: Vec<crate::StagnationReviewView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub autopilot_thoughts: Vec<AutopilotThoughtView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

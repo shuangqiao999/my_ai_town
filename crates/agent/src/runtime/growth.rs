@@ -233,7 +233,7 @@ impl ResidentRuntime {
         );
     }
 
-    fn queue_growth_request(
+    pub(super) fn queue_growth_request(
         &mut self,
         world: &World,
         s: &mut Session,

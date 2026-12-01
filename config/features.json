@@ -18,6 +18,7 @@
   "growth_permission_guard": true,
   "action_enforcement": true,
   "survival_short_circuit": true,
+  "survival_autopilot_eat_drink": true,
   "goal_registration_guard": true,
   "speech_invitation_guard": true,
   "growth_meta_guard": true,

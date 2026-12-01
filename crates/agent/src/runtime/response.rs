@@ -123,6 +123,10 @@ impl ResidentRuntime {
             usage: env.reply.as_ref().ok().and_then(|r| r.usage),
         };
         self.settle_usage(world, s, &round, &env);
+        if round.kind == RequestKind::AutopilotThought {
+            self.settle_autopilot_thought(world, s, &round, env.reply);
+            return true;
+        }
         if round.kind == RequestKind::ActionReflection {
             self.settle_action_reflection(world, s, &round, env.reply);
             return true;
@@ -1112,7 +1116,8 @@ impl ResidentRuntime {
             | RequestKind::PreActionReflectionV3
             | RequestKind::MetaLearningReview
             | RequestKind::ConsolidationV2
-            | RequestKind::LessonLifecycle => false,
+            | RequestKind::LessonLifecycle
+            | RequestKind::AutopilotThought => false,
         };
         if round.kind == RequestKind::Life
             && world.features().speech_invitation_guard
@@ -1169,7 +1174,8 @@ impl ResidentRuntime {
             | RequestKind::PreActionReflectionV3
             | RequestKind::MetaLearningReview
             | RequestKind::ConsolidationV2
-            | RequestKind::LessonLifecycle => {}
+            | RequestKind::LessonLifecycle
+            | RequestKind::AutopilotThought => {}
         }
         if !format_retry {
             note_thought(world, &s.actor_id, round.kind, &reply);
@@ -1202,7 +1208,8 @@ impl ResidentRuntime {
             | RequestKind::PreActionReflectionV3
             | RequestKind::MetaLearningReview
             | RequestKind::ConsolidationV2
-            | RequestKind::LessonLifecycle => {}
+            | RequestKind::LessonLifecycle
+            | RequestKind::AutopilotThought => {}
         }
     }
 
@@ -1679,7 +1686,8 @@ fn screen(kind: RequestKind, name: Option<ToolName>, important_new: bool) -> Opt
             | RequestKind::PreActionReflectionV3
             | RequestKind::MetaLearningReview
             | RequestKind::ConsolidationV2
-            | RequestKind::LessonLifecycle => prompts::LIFE_TOOLS_ONLY,
+            | RequestKind::LessonLifecycle
+            | RequestKind::AutopilotThought => prompts::LIFE_TOOLS_ONLY,
         };
         return Some(ToolError::new(ToolErrorKind::NotAllowed, rule));
     }

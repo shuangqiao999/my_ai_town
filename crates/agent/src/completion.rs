@@ -171,6 +171,36 @@ pub fn parse_tool_reply(response: &Value) -> Result<ModelReply, ModelError> {
     ModelReply::from_chat_completion(response)
 }
 
+/// 自动吃喝完成后的心声请求：只带角色状态和刚完成的动作，不带工具。
+pub fn thought_request_body(request: &AgentRequest, model: &str) -> Value {
+    json!({
+        "model": model,
+        "max_tokens": request.max_output_tokens.min(128),
+        "messages": request.messages.iter().map(|m| m.wire()).collect::<Vec<_>>(),
+    })
+}
+
+/// 心声只取第一句非空文字，最多 40 字；它不产生工具调用。
+pub fn parse_thought_reply(response: &Value) -> Result<ModelReply, ModelError> {
+    let text = reply_text(response)?;
+    let thought = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .chars()
+        .take(40)
+        .collect::<String>();
+    if thought.is_empty() {
+        return Err(ModelError::Reply("自动吃喝心声为空".into()));
+    }
+    Ok(ModelReply {
+        thought,
+        calls: Vec::new(),
+        usage: crate::conversation::Usage::from_chat_completion(response),
+    })
+}
+
 /// 只有一条 user 消息的补全请求：连接测试、生成人物、规划地图。
 pub fn prompt_body(model: &str, prompt: &str) -> Value {
     json!({
@@ -533,6 +563,22 @@ mod tests {
     }
 
     /// 真模型偶尔写完嵌套的长相就收尾、漏掉最外层的右括号；补齐后照样拿到人物和长相
+    #[test]
+    fn a_thought_reply_keeps_one_line_and_caps_it_at_forty_chars() {
+        let response = json!({
+            "choices": [{"message": {"content": "\n 第一行心声。\n第二行不要。\n"}}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 8}
+        });
+        let reply = parse_thought_reply(&response).unwrap();
+        assert_eq!(reply.thought, "第一行心声。");
+        assert!(reply.calls.is_empty());
+
+        let long = "心".repeat(50);
+        let response = json!({"choices": [{"message": {"content": long}}]});
+        let reply = parse_thought_reply(&response).unwrap();
+        assert_eq!(reply.thought.chars().count(), 40);
+    }
+
     #[test]
     fn a_generated_template_missing_its_last_brace_still_parses() {
         let fields = parse_template(

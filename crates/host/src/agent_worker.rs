@@ -83,6 +83,11 @@ impl WorkerPool {
 pub fn complete(target: &LlmTarget, request: &AgentRequest) -> Result<ModelReply, ModelError> {
     let local_qwen =
         target.provider == "ollama" && target.model.to_ascii_lowercase().starts_with("qwen3.5");
+    if request.stamp.kind == protocol::RequestKind::AutopilotThought {
+        let body = completion::thought_request_body(request, &target.model);
+        let response = post_completion(target, &body)?;
+        return completion::parse_thought_reply(&response);
+    }
     if request.stamp.kind == protocol::RequestKind::ActionReflection {
         if target.provider == crate::builtin::PROVIDER {
             return Ok(local_reflection_reply(request));

@@ -565,6 +565,7 @@ impl ResidentRuntime {
             meta_learning_records: s.meta_learning_records.clone(),
             lifecycle_records: s.lifecycle_records.clone(),
             stagnation_reviews: s.stagnation_reviews.clone(),
+            autopilot_thoughts: s.autopilot_thoughts.clone(),
         })
     }
 }

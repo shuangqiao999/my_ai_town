@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 pub(super) fn note_thought(world: &mut World, actor: &str, kind: RequestKind, reply: &ModelReply) {
     const TRIGGER: &str = "Agent 决策";
     const SURVIVAL_TRIGGER: &str = "生理紧急";
+    const AUTOPILOT_TRIGGER: &str = "自动吃喝";
     if kind == RequestKind::Reflection {
         return;
     }
@@ -27,7 +28,9 @@ pub(super) fn note_thought(world: &mut World, actor: &str, kind: RequestKind, re
             .iter()
             .all(|c| c.name.parse::<ToolName>().is_ok_and(ToolName::is_lookup));
     // 求生时的自述单独标出来，日记和事件流里能和日常想法分开看。
-    let trigger = if kind == RequestKind::Life && survival_pressure(world, actor) {
+    let trigger = if kind == RequestKind::AutopilotThought {
+        AUTOPILOT_TRIGGER
+    } else if kind == RequestKind::Life && survival_pressure(world, actor) {
         SURVIVAL_TRIGGER
     } else {
         TRIGGER

@@ -20,6 +20,7 @@ use std::{
 
 mod action_reflection;
 mod arrivals;
+mod autopilot;
 mod chat;
 mod controlled;
 mod growth;
@@ -409,7 +410,11 @@ impl ResidentRuntime {
                 self.resolve_pending(world, &mut session);
                 self.wake_for_chat_turn(world, &mut session);
             }
+            if running {
+                self.autopilot_tick(world, &mut session);
+            }
             if running
+                && !session.autopilot.active
                 && session.in_flight.is_none()
                 && session.pending.is_empty()
                 && session.pause_reason().is_none()

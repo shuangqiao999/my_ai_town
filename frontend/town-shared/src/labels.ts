@@ -55,6 +55,7 @@ export const requestKindLabels: Record<RequestKind, string> = {
   meta_learning_review: '二阶学习',
   consolidation_v2: '结构整理',
   lesson_lifecycle: '教训生命周期',
+  autopilot_thought: '自动吃喝心声',
 }
 
 export const requestStatusLabels: Record<RequestStatus, string> = {

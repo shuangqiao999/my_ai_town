@@ -261,6 +261,7 @@ fn detail_view() -> ResidentDetailView {
         meta_learning_records: vec![],
         lifecycle_records: vec![],
         stagnation_reviews: vec![],
+        autopilot_thoughts: vec![],
     }
 }
 

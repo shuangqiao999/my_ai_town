@@ -127,7 +127,8 @@ impl ToolName {
             | RequestKind::PreActionReflectionV3
             | RequestKind::MetaLearningReview
             | RequestKind::ConsolidationV2
-            | RequestKind::LessonLifecycle => false,
+            | RequestKind::LessonLifecycle
+            | RequestKind::AutopilotThought => false,
         }
     }
     /// 改变世界的工具：请求期间收到重要通知时退回，要求先重新观察。

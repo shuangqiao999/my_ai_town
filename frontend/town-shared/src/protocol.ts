@@ -216,6 +216,7 @@ export type RequestKind =
   | 'meta_learning_review'
   | 'consolidation_v2'
   | 'lesson_lifecycle'
+  | 'autopilot_thought'
 export type ReflectionGoalAlignment = 'high' | 'medium' | 'low'
 export type ReflectionRisk = 'none' | 'low' | 'medium' | 'high'
 export type RequestStatus =
@@ -567,6 +568,13 @@ export interface LessonUsageUpdateView {
   new_status?: LessonStatus
 }
 
+export interface AutopilotThoughtView {
+  sim_minutes: number
+  clock: string
+  thought: string
+  action?: string
+}
+
 export interface ResidentDetailView {
   goals: {
     id: string
@@ -634,6 +642,7 @@ export interface ResidentDetailView {
   meta_learning_records?: MetaLearningRecordView[]
   lifecycle_records?: LessonLifecycleRecordView[]
   stagnation_reviews?: StagnationReviewView[]
+  autopilot_thoughts?: AutopilotThoughtView[]
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'

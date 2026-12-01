@@ -23,6 +23,8 @@ const META_LEARNING_RULES: &str = include_str!("../prompts/resident_meta_learnin
 const CONSOLIDATION_V2_RULES: &str = include_str!("../prompts/resident_consolidation_v2.txt");
 /// 二阶教训生命周期规则。
 const LESSON_LIFECYCLE_RULES: &str = include_str!("../prompts/resident_lesson_lifecycle.txt");
+/// 自动吃喝完成后只生成一句心声的规则。
+const AUTOPILOT_THOUGHT_RULES: &str = include_str!("../prompts/resident_autopilot_thought.txt");
 
 /// 生活观察与交谈状态共用的「只发变化」说明。发出前没有值的小项不写（context::clean），
 /// 所以要说清：省略只说的是整个状态字段，出现了的字段里没写的项就是没有。
@@ -79,6 +81,10 @@ pub fn consolidation_v2_system() -> String {
 /// 二阶教训生命周期的 system。
 pub fn lesson_lifecycle_system() -> String {
     LESSON_LIFECYCLE_RULES.into()
+}
+/// 自动吃喝完成后的心声 system。
+pub fn autopilot_thought_system() -> String {
+    AUTOPILOT_THOUGHT_RULES.into()
 }
 /// 交谈轮次的调用出错，让模型改一次；再错就交出发言权。
 pub const CHAT_TOOLS_ONLY: &str =

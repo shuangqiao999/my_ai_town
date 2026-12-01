@@ -42,7 +42,8 @@ impl ResidentRuntime {
             | RequestKind::PreActionReflectionV3
             | RequestKind::MetaLearningReview
             | RequestKind::ConsolidationV2
-            | RequestKind::LessonLifecycle => {}
+            | RequestKind::LessonLifecycle
+            | RequestKind::AutopilotThought => {}
         }
         let data = json!({
             "call_id": result.call.id,
@@ -174,6 +175,25 @@ impl ResidentRuntime {
             if world.features().growth_meta_guard {
                 s.behavior.successful_outcomes = s.behavior.successful_outcomes.saturating_add(1);
             }
+        }
+        if s.autopilot.active
+            && matches!(group.status, GroupStatus::Failed | GroupStatus::Interrupted)
+        {
+            let reason = group
+                .results
+                .iter()
+                .find_map(|result| result.reason.as_deref())
+                .unwrap_or("补给动作未完成");
+            s.autopilot.active = false;
+            s.autopilot.cooldown_until = Some(world.minutes() + 5.0);
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "autopilot_interrupted",
+                    json!({"reason": "补给动作失败", "error": reason}),
+                ),
+            );
         }
         if group.status != GroupStatus::Running && s.advance_plan(&group, world.minutes()) {
             s.replan_note =

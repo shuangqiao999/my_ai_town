@@ -319,6 +319,9 @@ impl ResidentRuntime {
                 }
             }
         }
+        if world.features().survival_autopilot_eat_drink && s.autopilot.active {
+            observation["autopilot_active"] = json!(true);
+        }
         body.insert("observation".into(), observation.clone());
         if world.features().growth_intent_goal || world.features().goal_registration_guard {
             let hints = intent_hints(world, s);

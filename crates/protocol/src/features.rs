@@ -32,6 +32,8 @@ pub struct FeatureFlags {
     pub action_enforcement: bool,
     /// 生存紧急状态注入与 Pre 反思短路。
     pub survival_short_circuit: bool,
+    /// 水分或饱腹紧急时直接执行前往补给点、饮水或进食。
+    pub survival_autopilot_eat_drink: bool,
     /// 意图未登记目标的连续检测与 set_goal 简化。
     pub goal_registration_guard: bool,
     /// 台词出现但没有邀请工具时的拦截与重试。

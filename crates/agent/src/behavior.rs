@@ -20,7 +20,7 @@ impl Default for BehaviorRules {
             max_empty_action_rounds: 2,
             max_repeated_thoughts: 3,
             force_goal_after_idle_rounds: 2,
-            survival_emergency_threshold: 20.0,
+            survival_emergency_threshold: 15.0,
             survival_critical_threshold: 10.0,
             meta_learning_min_outcomes: 3,
         }

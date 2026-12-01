@@ -27,6 +27,7 @@ const MENTAL_MODELS_MAX: usize = 24;
 const PENDING_LESSONS_MAX: usize = 3;
 const META_RECORDS_MAX: usize = 10;
 const LIFECYCLE_RECORDS_MAX: usize = 5;
+const AUTOPILOT_THOUGHTS_MAX: usize = 20;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,6 +66,29 @@ pub struct LessonUsageFeedback {
 }
 
 /// 本人最后一次亲眼看见某人时，他在哪。只有看见才更新，不从旧记忆推断当前位置。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AutopilotState {
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_locale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_prop: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_verb: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_need: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_notice_cursor: Option<u64>,
+    /// 自动处理被外部打断后，先让模型自己决定一段时间。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown_until: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LastSeen {
     pub name: String,
@@ -513,6 +537,10 @@ pub struct Session {
     /// 最近几次 Pre 对结构化教训的使用反馈；供加速升级和后续审计消费。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lesson_usage_feedback: Vec<LessonUsageFeedback>,
+    #[serde(default)]
+    pub autopilot: AutopilotState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub autopilot_thoughts: Vec<protocol::AutopilotThoughtView>,
     /// 本人最后一次看见某人的位置；有界，旧存档为空。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_seen: BTreeMap<String, LastSeen>,
@@ -600,6 +628,8 @@ impl Session {
             memory_candidates: Vec::new(),
             pending_lessons: Vec::new(),
             lesson_usage_feedback: Vec::new(),
+            autopilot: AutopilotState::default(),
+            autopilot_thoughts: Vec::new(),
             last_seen: BTreeMap::new(),
             lessons: BTreeMap::new(),
             pending_revisions: Vec::new(),
@@ -681,6 +711,8 @@ impl Session {
             memory_candidates: self.memory_candidates.clone(),
             pending_lessons: self.pending_lessons.clone(),
             lesson_usage_feedback: self.lesson_usage_feedback.clone(),
+            autopilot: self.autopilot.clone(),
+            autopilot_thoughts: self.autopilot_thoughts.clone(),
             last_seen: self.last_seen.clone(),
             lessons: self.lessons.clone(),
             pending_revisions: self.pending_revisions.clone(),
@@ -732,6 +764,14 @@ impl Session {
 
     pub fn push_lifecycle(&mut self, record: protocol::LessonLifecycleRecordView) {
         push_bounded(&mut self.lifecycle_records, record, LIFECYCLE_RECORDS_MAX);
+    }
+
+    pub fn push_autopilot_thought(&mut self, thought: protocol::AutopilotThoughtView) {
+        push_bounded(
+            &mut self.autopilot_thoughts,
+            thought,
+            AUTOPILOT_THOUGHTS_MAX,
+        );
     }
 
     pub fn push_stagnation(&mut self, review: protocol::StagnationReviewView) {

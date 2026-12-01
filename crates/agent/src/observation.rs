@@ -1289,3 +1289,47 @@ fn needs_for_model(a: &kernel::world::Actor) -> Vec<Value> {
         .map(|n| json!({"need": n.need, "value": n.value, "band": n.band, "text": n.text}))
         .collect()
 }
+
+pub struct AutopilotSupply {
+    pub locale: String,
+    pub prop_id: String,
+    pub verb: String,
+    pub here: bool,
+}
+
+pub fn autopilot_supply(
+    world: &World,
+    actor: &str,
+    a: &kernel::world::Actor,
+    need: Need,
+) -> Option<AutopilotSupply> {
+    let kind = match need {
+        Need::Water => SupplyKind::Water,
+        Need::Fullness => SupplyKind::Food,
+        _ => return None,
+    };
+    known_supplies(world, actor, a)
+        .into_iter()
+        .filter(|supply| supply.kind == kind && supply.usable)
+        .filter(|supply| {
+            supply.kind != SupplyKind::Food || serving_open(world, supply.serving.as_deref())
+        })
+        .filter(|supply| world.travel_minutes(actor, &supply.locale).is_some())
+        .min_by(|x, y| {
+            let travel = |supply: &Supply| {
+                world
+                    .travel_minutes(actor, &supply.locale)
+                    .unwrap_or(f64::INFINITY)
+            };
+            travel(x)
+                .total_cmp(&travel(y))
+                .then(y.here.cmp(&x.here))
+                .then(y.gain.cmp(&x.gain))
+        })
+        .map(|supply| AutopilotSupply {
+            locale: supply.locale,
+            prop_id: supply.prop,
+            verb: supply.verb,
+            here: supply.here,
+        })
+}
