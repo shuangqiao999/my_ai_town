@@ -122,6 +122,9 @@ pub const NO_ACTION_REMINDER: &str =
 /// 连续空动作与重复想法的硬规则。
 pub const ACTION_ENFORCEMENT_RULE: &str = "每一轮决策必须以一个具体动作结束：要么提交工具调用，要么明确用 wait_for 等下一轮观察。只写想法不提交动作，等于这一轮什么都没做。如果连续两轮想法得出同一个结论，第三轮必须提交对应动作，不再重新评估；距离、天气、消耗、风险在第一次已经考虑过，不要因为同一批理由反复推翻。连续空动作会被运行器记录并强制等待；重复同一个想法不会改变世界。";
 
+/// 想说话必须走邀请或交谈工具，不能只写台词。
+pub const SPEECH_INVITATION_RULE: &str = "想跟某人说话，必须先调用 offer_invitation，或在正在进行的交谈里用 interact 的 say，不能直接输出台词。直接输出台词，系统不会传递，对方听不到。如果你在 internal_thought 里想“我要跟他说……”，必须在 decision.calls 里提交 offer_invitation，message 字段填你要说的话。回复文字只写自己的心声，不加引号台词。";
+
 /// 目标登记守卫：持续行动必须落到 set_goal。
 pub const GOAL_REGISTRATION_RULE: &str = "当你要做一件有持续性的行动（去某地、完成某事、帮助某人），先用 set_goal 登记，再执行。set_goal 和 run_actions 放在同一回复的 calls 里，顺序是 set_goal 在前。不要只在 internal_thought 里说“我要去做”，那不会进入目标系统。登记目标和执行动作不需要分开两轮，一次回复可以带多个工具调用。若本轮出现 goal_enforcement，这一轮必须调用 set_goal。";
 

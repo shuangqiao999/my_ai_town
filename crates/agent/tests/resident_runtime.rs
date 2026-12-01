@@ -469,6 +469,63 @@ fn compact_set_goal_auto_ids_and_defaults_status() {
 }
 
 #[test]
+fn quoted_dialogue_without_a_speech_tool_gets_a_speech_guard() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        speech_invitation_guard: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "“白鸦，咱们四个醒来就在这荒岛上，先找水吧。”",
+        vec![]
+    ));
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(
+        body["speech_guard"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("offer_invitation")),
+        "{body}"
+    );
+}
+
+#[test]
+fn invalid_interact_say_with_quoted_dialogue_gets_a_speech_guard() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        speech_invitation_guard: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "“白鸦，咱们先找水。”",
+        vec![tool_call(
+            "say",
+            "interact",
+            json!({"operation":"say","interaction_id":"missing","message":"白鸦，咱们先找水。"})
+        )]
+    ));
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(body["speech_guard"]["message"]
+        .as_str()
+        .is_some_and(|text| text.contains("offer_invitation")));
+}
+
+#[test]
 fn repeated_model_failures_pause_the_town_after_bounded_retries() {
     let mut w = world();
     let mut r = runtime(&mut w, Limits::default());

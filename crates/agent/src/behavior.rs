@@ -64,6 +64,8 @@ pub struct BehaviorGuard {
     pub survival_priority_rounds: u32,
     #[serde(default)]
     pub goal_intent_rounds: u32,
+    #[serde(default)]
+    pub speech_guard_rounds: u32,
 }
 
 impl BehaviorGuard {
@@ -140,6 +142,31 @@ impl BehaviorGuard {
             self.repeated_thought_rounds
         ))
     }
+}
+
+pub fn quoted_dialogue(text: &str) -> Option<String> {
+    for (open, close) in [('“', '”'), ('「', '」'), ('"', '"')] {
+        let mut rest = text;
+        while let Some(start) = rest.find(open) {
+            let after = &rest[start + open.len_utf8()..];
+            let Some(end) = after.find(close) else {
+                break;
+            };
+            let quote = after[..end].trim();
+            if quote.chars().count() >= 6 {
+                return Some(quote.chars().take(60).collect());
+            }
+            rest = &after[end + close.len_utf8()..];
+        }
+    }
+    None
+}
+
+pub fn has_speech_call(calls: &[ToolCall]) -> bool {
+    calls.iter().any(|call| {
+        call.name == "offer_invitation"
+            || (call.name == "interact" && call.arguments["operation"] == "say")
+    })
 }
 
 pub(crate) fn is_empty_action(calls: &[ToolCall]) -> bool {

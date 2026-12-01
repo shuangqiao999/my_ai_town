@@ -273,6 +273,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::GOAL_REGISTRATION_RULE);
         }
+        if world.features().speech_invitation_guard {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::SPEECH_INVITATION_RULE);
+        }
         if world.features().growth_pending_lessons {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::PENDING_LESSON_RULE);
@@ -351,6 +355,14 @@ impl ResidentRuntime {
             if let Some(message) = s.behavior.repeated_reminder(&self.behavior_rules) {
                 body.insert("thought_loop".into(), json!({"message":message}));
             }
+        }
+        if world.features().speech_invitation_guard && s.behavior.speech_guard_rounds > 0 {
+            body.insert(
+                "speech_guard".into(),
+                json!({
+                    "message": "你输出了台词但没调用 offer_invitation。台词不会自动传递。这一轮请调用 offer_invitation，message 字段填你要说的话。"
+                }),
+            );
         }
         if world.features().survival_short_circuit && s.behavior.survival_priority_rounds > 0 {
             body.insert(

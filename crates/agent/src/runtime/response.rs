@@ -981,6 +981,20 @@ impl ResidentRuntime {
             | RequestKind::LessonLifecycle => false,
         };
         if round.kind == RequestKind::Life
+            && world.features().speech_invitation_guard
+            && !crate::behavior::has_speech_call(&reply.calls)
+        {
+            if let Some(quote) = crate::behavior::quoted_dialogue(&reply.thought) {
+                s.behavior.speech_guard_rounds = 1;
+                self.record(
+                    world,
+                    s,
+                    Trace::new("speech_invitation_guard", json!({"quote": quote}))
+                        .request(round.id),
+                );
+            }
+        }
+        if round.kind == RequestKind::Life
             && !format_retry
             && self.begin_action_reflection(world, s, &round.stamp, round.id, &reply, false)
         {
@@ -1134,6 +1148,29 @@ impl ResidentRuntime {
                     continue;
                 }
                 Err(error) => {
+                    if name == Some(ToolName::Interact)
+                        && world.features().speech_invitation_guard
+                        && error.message.contains("聊天不存在")
+                    {
+                        let quote = s
+                            .messages
+                            .iter()
+                            .rev()
+                            .find(|message| message.role == Role::Assistant)
+                            .and_then(|message| crate::behavior::quoted_dialogue(&message.content));
+                        if let Some(quote) = quote {
+                            s.behavior.speech_guard_rounds = 1;
+                            self.record(
+                                world,
+                                s,
+                                Trace::new(
+                                    "speech_invitation_guard",
+                                    json!({"quote": quote, "error":"聊天不存在"}),
+                                )
+                                .request(round.id),
+                            );
+                        }
+                    }
                     let format = error.kind == ToolErrorKind::InvalidArguments;
                     if format || name.is_some_and(ToolName::is_lookup) {
                         retry_tools.insert(call.name.clone());
