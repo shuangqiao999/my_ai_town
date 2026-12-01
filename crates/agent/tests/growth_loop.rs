@@ -544,6 +544,74 @@ fn suggested_goal_forces_set_goal_and_clears_the_hint() {
 }
 
 #[test]
+fn consolidation_accepts_legacy_lessons_and_assigns_ids() {
+    let (mut w, mut r, consolidation) = consolidation_after_post_lesson();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "consolidation",
+            "submit_consolidation_v2",
+            json!({
+                "consolidation_record": {
+                    "period_summary": "旧整理摘要".repeat(80),
+                    "lessons": [
+                        {"text": "沙滩没有物资，去码头找", "evidence": "搜遍沙滩", "confidence": 0.6, "tags": []}
+                    ],
+                    "lesson_revisions": [],
+                    "meta_lessons": [],
+                    "usage_updates": []
+                }
+            })
+        )]
+    ));
+    let session = r.session("r1").unwrap();
+    assert!(!session.lessons.is_empty());
+    let lesson = session
+        .lessons
+        .values()
+        .find(|lesson| lesson.text.contains("沙滩没有物资"))
+        .unwrap();
+    assert!(!lesson.lesson_id.is_empty());
+    assert_eq!(lesson.origin, protocol::LessonOrigin::Direct);
+    assert_eq!(lesson.status, protocol::LessonStatus::Candidate);
+    assert!(session.consolidation_records.iter().any(|record| record
+        .new_lessons
+        .iter()
+        .any(|lesson| lesson.text.contains("沙滩没有物资"))));
+    assert!(r
+        .drain_trace()
+        .iter()
+        .any(|record| record.event == "consolidation_v2_lenient"));
+}
+
+#[test]
+fn invalid_consolidation_gets_one_repair_request() {
+    let (mut w, mut r, consolidation) = consolidation_after_post_lesson();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "wrong-tool",
+            "submit_post_review_v2",
+            json!({"outcome_record": {}})
+        )]
+    ));
+    let repair = request(&mut r, &mut w);
+    assert_eq!(repair.stamp.kind, protocol::RequestKind::ConsolidationV2);
+    let body: serde_json::Value =
+        serde_json::from_str(&repair.messages.last().unwrap().content).unwrap();
+    assert!(body["repair"]["error"]
+        .as_str()
+        .is_some_and(|error| !error.is_empty()));
+    assert!(r.session("r1").unwrap().consolidation_repair_done);
+}
+
+#[test]
 fn post_lesson_queues_consolidation_and_clears_after_reply() {
     let mut w = world();
     w.set_features(protocol::FeatureFlags {

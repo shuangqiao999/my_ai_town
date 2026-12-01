@@ -930,13 +930,78 @@ impl ResidentRuntime {
             reply.validate()?;
             Ok(reply)
         });
-        let arguments = single_growth_call(&reply, crate::growth::CONSOLIDATION_V2_TOOL);
-        let parsed = arguments
+        let argument = single_growth_call(&reply, crate::growth::CONSOLIDATION_V2_TOOL);
+        let tool_calls: Vec<String> = reply
             .as_ref()
-            .and_then(|v| serde_json::to_string(v).ok())
-            .and_then(|text| crate::growth::ConsolidationV2Reply::parse(&text).ok())
-            .filter(|p| p.validate().is_ok());
+            .ok()
+            .map(|reply| reply.calls.iter().map(|call| call.name.clone()).collect())
+            .unwrap_or_default();
+        let preview = reply
+            .as_ref()
+            .ok()
+            .and_then(|reply| reply.calls.first())
+            .map(|call| call.arguments.to_string())
+            .unwrap_or_default();
+        let mut error = "缺少 submit_consolidation_v2 工具调用".to_string();
+        let mut parsed = None;
+        if let Some(value) = argument.as_ref() {
+            match serde_json::to_string(value) {
+                Ok(text) => match crate::growth::ConsolidationV2Reply::parse(&text) {
+                    Ok(reply) => match reply.validate() {
+                        Ok(()) => parsed = Some(reply),
+                        Err(reason) => error = reason,
+                    },
+                    Err(reason) => error = reason,
+                },
+                Err(reason) => error = format!("工具参数无法序列化：{reason}"),
+            }
+        }
+        if parsed.is_none() {
+            let lenient = argument
+                .as_ref()
+                .and_then(|value| serde_json::to_string(value).ok())
+                .and_then(|text| crate::growth::ConsolidationV2Reply::parse_lenient(&text).ok());
+            if let Some(reply) = lenient {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "consolidation_v2_lenient",
+                        json!({
+                            "error": error.chars().take(600).collect::<String>(),
+                            "tool_calls": tool_calls,
+                        }),
+                    )
+                    .request(round.id),
+                );
+                parsed = Some(reply);
+            }
+        }
         let Some(parsed) = parsed else {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_v2_invalid",
+                    json!({
+                        "error": error.chars().take(600).collect::<String>(),
+                        "tool_calls": tool_calls,
+                        "argument_preview": preview.chars().take(2400).collect::<String>(),
+                    }),
+                )
+                .request(round.id),
+            );
+            if !s.consolidation_repair_done
+                && self.begin_consolidation_repair(world, s, &error, &preview)
+            {
+                s.consolidation_repair_done = true;
+                self.ledger_close(
+                    round.id,
+                    RequestStatus::Failed,
+                    "结构化整理结果无效，已请求修复",
+                );
+                return;
+            }
             self.ledger_close(round.id, RequestStatus::Failed, "结构化整理结果无效");
             self.finish_after_consolidation(world, s);
             return;
@@ -952,17 +1017,38 @@ impl ResidentRuntime {
             )
             .request(round.id),
         );
-        let (new_lessons, revisions, meta_lessons, usage_updates) = parsed.views(at);
-        let (mut new_lessons, skipped_new) = new_lessons
-            .into_iter()
-            .partition::<Vec<_>, _>(|lesson| !s.lessons.contains_key(&lesson.lesson_id));
-        if !skipped_new.is_empty() {
+        let (mut new_lessons, revisions, mut meta_lessons, usage_updates) = parsed.views(at);
+        let mut used_ids = std::collections::BTreeSet::new();
+        let mut adjusted_ids = 0;
+        for (index, lesson) in new_lessons.iter_mut().enumerate() {
+            let id = lesson.lesson_id.trim().to_string();
+            if id.is_empty() || s.lessons.contains_key(&id) || used_ids.contains(&id) {
+                lesson.lesson_id =
+                    s.unique_lesson_id(&format!("lesson:consolidation:{}:{}", round.id, index + 1));
+                adjusted_ids += 1;
+            } else {
+                lesson.lesson_id = id;
+            }
+            used_ids.insert(lesson.lesson_id.clone());
+        }
+        for (index, lesson) in meta_lessons.iter_mut().enumerate() {
+            let id = lesson.lesson_id.trim().to_string();
+            if id.is_empty() || s.lessons.contains_key(&id) || used_ids.contains(&id) {
+                lesson.lesson_id =
+                    s.unique_lesson_id(&format!("lesson:meta:{}:{}", round.id, index + 1));
+                adjusted_ids += 1;
+            } else {
+                lesson.lesson_id = id;
+            }
+            used_ids.insert(lesson.lesson_id.clone());
+        }
+        if adjusted_ids > 0 {
             self.record(
                 world,
                 s,
                 Trace::new(
-                    "consolidation_skipped_new_lesson",
-                    json!({"count": skipped_new.len()}),
+                    "consolidation_lesson_ids_adjusted",
+                    json!({"count": adjusted_ids}),
                 )
                 .request(round.id),
             );

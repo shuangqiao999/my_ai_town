@@ -58,9 +58,13 @@ pub enum LessonConditionKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConditionOperator {
+    #[serde(alias = "==")]
     Equal,
+    #[serde(alias = "!=")]
     NotEqual,
+    #[serde(alias = ">")]
     Greater,
+    #[serde(alias = "<")]
     Less,
     In,
     NotIn,

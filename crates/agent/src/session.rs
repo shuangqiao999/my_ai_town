@@ -605,6 +605,8 @@ pub struct Session {
     pub needs_consolidation_v2: bool,
     #[serde(default)]
     pub consolidation_retries: u32,
+    #[serde(skip)]
+    pub consolidation_repair_done: bool,
     #[serde(default)]
     pub behavior: crate::behavior::BehaviorGuard,
     #[serde(flatten)]
@@ -680,6 +682,7 @@ impl Session {
             needs_calibration: false,
             needs_consolidation_v2: false,
             consolidation_retries: 0,
+            consolidation_repair_done: false,
             behavior: Default::default(),
             wake: Default::default(),
             streaks: Default::default(),
@@ -771,6 +774,7 @@ impl Session {
             needs_calibration: self.needs_calibration,
             needs_consolidation_v2: self.needs_consolidation_v2,
             consolidation_retries: self.consolidation_retries,
+            consolidation_repair_done: self.consolidation_repair_done,
             behavior: self.behavior.clone(),
             wake: self.wake.clone(),
             streaks: self.streaks.clone(),
@@ -979,6 +983,7 @@ impl Session {
         self.memory_candidates.clear();
         self.needs_consolidation_v2 = false;
         self.consolidation_retries = 0;
+        self.consolidation_repair_done = false;
         self.note_consolidation_period();
         self.reset_meta_learning_period();
         let lessons = new_lessons
@@ -1502,7 +1507,7 @@ impl Session {
         record
     }
 
-    fn unique_lesson_id(&self, base: &str) -> String {
+    pub(crate) fn unique_lesson_id(&self, base: &str) -> String {
         if !self.lessons.contains_key(base) {
             return base.to_string();
         }

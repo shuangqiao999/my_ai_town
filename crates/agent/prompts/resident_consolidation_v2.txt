@@ -17,3 +17,5 @@
 - new_lessons 和 meta_lessons 的 lesson_id 不能与现有教训重复。
 - 没有要改的就输出空数组，不要为了填满而造教训。
 - 现有教训不足以支持结论时，宁可 no_change。
+
+上下文说明：latest_v2_consolidation 只包含结构化整理字段；legacy_notebook_summary 是旧笔记摘要，不是结构化教训。不要输出或照抄 lessons 字段；必须输出 new_lessons、lesson_revisions、meta_lessons、usage_updates。period_summary 控制在 240 字以内。

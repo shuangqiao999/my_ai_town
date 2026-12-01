@@ -512,6 +512,43 @@ impl ConsolidationV2Reply {
         Ok(())
     }
 
+    /// 宽松解析：把旧 `lessons`、超长摘要、缺失数组和单条坏项收敛成可写回的记录。
+    /// 语义仍由后续写入校验把关；这里只负责不因为一处格式差异丢掉整轮经验。
+    pub(crate) fn parse_lenient(content: &str) -> Result<Self, String> {
+        let value: Value = parse_json(content)?;
+        let root = value.get("consolidation_record").cloned().unwrap_or(value);
+        let object = root
+            .as_object()
+            .ok_or_else(|| "整理结果不是 JSON 对象".to_string())?;
+        let summary = object
+            .get("period_summary")
+            .or_else(|| object.get("summary"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(240)
+            .collect::<String>();
+        let summary = if summary.is_empty() {
+            "结构化整理（模型未给出摘要）".into()
+        } else {
+            summary
+        };
+        let mut new_lessons = lenient_lessons(object.get("new_lessons"));
+        if new_lessons.is_empty() {
+            new_lessons = lenient_lessons(object.get("lessons"));
+        }
+        Ok(Self {
+            consolidation_record: ConsolidationV2Record {
+                period_summary: summary,
+                new_lessons,
+                lesson_revisions: lenient_revisions(object.get("lesson_revisions")),
+                meta_lessons: lenient_lessons(object.get("meta_lessons")),
+                usage_updates: lenient_usage_updates(object.get("usage_updates")),
+            },
+        })
+    }
+
     pub(crate) fn views(
         &self,
         at: f64,
@@ -611,6 +648,127 @@ fn check_conditions(conditions: &[protocol::LessonConditionView]) -> Result<(), 
         return Err("教训适用条件无效".into());
     }
     Ok(())
+}
+
+fn lenient_lessons(value: Option<&Value>) -> Vec<LessonInput> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let object = item.as_object()?;
+            let text = ["text", "lesson", "content"]
+                .iter()
+                .find_map(|key| object.get(*key).and_then(Value::as_str))?
+                .trim();
+            if text.is_empty() {
+                return None;
+            }
+            let lesson_id = ["lesson_id", "id"]
+                .iter()
+                .find_map(|key| object.get(*key).and_then(Value::as_str))
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(80)
+                .collect::<String>();
+            Some(LessonInput {
+                lesson_id,
+                text: text.chars().take(160).collect(),
+                applicable_when: lenient_conditions(object.get("applicable_when")),
+                not_applicable_when: lenient_conditions(object.get("not_applicable_when")),
+                confidence: object
+                    .get("confidence")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.5)
+                    .clamp(0.0, 1.0),
+                parent_lesson_id: object
+                    .get("parent_lesson_id")
+                    .and_then(Value::as_str)
+                    .map(|id| id.chars().take(80).collect())
+                    .filter(|id: &String| !id.is_empty()),
+                generation: object
+                    .get("generation")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .min(u32::MAX as u64) as u32,
+            })
+        })
+        .take(8)
+        .collect()
+}
+
+fn lenient_conditions(value: Option<&Value>) -> Vec<protocol::LessonConditionView> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| serde_json::from_value(item.clone()).ok())
+        .filter(|condition: &protocol::LessonConditionView| !condition.field.trim().is_empty())
+        .take(8)
+        .collect()
+}
+
+fn lenient_revisions(value: Option<&Value>) -> Vec<protocol::LessonRevisionView> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            serde_json::from_value::<protocol::LessonRevisionView>(item.clone()).ok()
+        })
+        .filter_map(|mut revision| {
+            revision.lesson_id = revision.lesson_id.trim().chars().take(80).collect();
+            if revision.lesson_id.is_empty() {
+                return None;
+            }
+            revision.rationale = cut(&revision.rationale, 160);
+            revision.evidence.truncate(8);
+            revision.split_into.truncate(6);
+            revision.merge_with.truncate(6);
+            revision.new_text = revision.new_text.map(|text| cut(&text, 160));
+            revision.new_applicable_when.truncate(8);
+            revision.new_not_applicable_when.truncate(8);
+            if revision
+                .new_confidence
+                .is_some_and(|value| !value.is_finite())
+            {
+                revision.new_confidence = None;
+            }
+            Some(revision)
+        })
+        .take(8)
+        .collect()
+}
+
+fn lenient_usage_updates(value: Option<&Value>) -> Vec<protocol::LessonUsageUpdateView> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let object = item.as_object()?;
+            let lesson_id = object.get("lesson_id")?.as_str()?.trim();
+            if lesson_id.is_empty() {
+                return None;
+            }
+            Some(protocol::LessonUsageUpdateView {
+                lesson_id: lesson_id.chars().take(80).collect(),
+                helpful: lenient_count(object.get("helpful")),
+                neutral: lenient_count(object.get("neutral")),
+                harmful: lenient_count(object.get("harmful")),
+                new_status: object
+                    .get("new_status")
+                    .cloned()
+                    .and_then(|value| serde_json::from_value(value).ok()),
+            })
+        })
+        .take(12)
+        .collect()
+}
+
+fn lenient_count(value: Option<&Value>) -> u32 {
+    value.and_then(Value::as_u64).unwrap_or(0).min(1000) as u32
 }
 
 impl CalibrationReply {
@@ -851,7 +1009,7 @@ fn lesson_condition_schema() -> Value {
         "properties": {
             "kind": {"enum": ["situation", "target_state", "self_state", "environment", "relationship"]},
             "field": {"type": "string", "maxLength": 60},
-            "operator": {"enum": ["==", "!=", ">", "<", "in", "not_in"]},
+            "operator": {"enum": ["equal", "not_equal", "greater", "less", "in", "not_in"]},
             "value": {},
             "description": {"type": "string", "maxLength": 120}
         },
@@ -1021,4 +1179,91 @@ fn calibration_schema() -> Value {
         },
         "additionalProperties": false
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lenient_consolidation_accepts_legacy_lessons_and_long_summary() {
+        let summary = "长摘要".repeat(120);
+        let content = json!({
+            "consolidation_record": {
+                "period_summary": summary,
+                "lessons": [
+                    {"text": "沙滩没有物资，去码头找", "evidence": "搜遍沙滩", "confidence": 0.6, "tags": []}
+                ],
+                "usage_updates": [{"lesson_id": "l1", "helpful": 1, "neutral": 0, "harmful": 0}]
+            }
+        })
+        .to_string();
+        let reply = ConsolidationV2Reply::parse_lenient(&content).unwrap();
+        let record = reply.consolidation_record;
+        assert_eq!(record.period_summary.chars().count(), 240);
+        assert_eq!(record.new_lessons.len(), 1);
+        assert_eq!(record.new_lessons[0].text, "沙滩没有物资，去码头找");
+        assert!(record.new_lessons[0].lesson_id.is_empty());
+        assert_eq!(record.usage_updates.len(), 1);
+    }
+
+    #[test]
+    fn consolidation_accepts_symbol_and_word_condition_operators() {
+        for operator in ["==", "equal"] {
+            let content = json!({
+                "consolidation_record": {
+                    "period_summary": "整理",
+                    "new_lessons": [{
+                        "lesson_id": "l1",
+                        "text": "独自时先观察",
+                        "applicable_when": [{
+                            "kind": "situation",
+                            "field": "people_here",
+                            "operator": operator,
+                            "value": "none"
+                        }],
+                        "not_applicable_when": [],
+                        "confidence": 0.5,
+                        "generation": 0
+                    }],
+                    "lesson_revisions": [],
+                    "meta_lessons": [],
+                    "usage_updates": []
+                }
+            })
+            .to_string();
+            let reply = ConsolidationV2Reply::parse(&content).unwrap();
+            reply.validate().unwrap();
+            assert_eq!(
+                reply.consolidation_record.new_lessons[0]
+                    .applicable_when
+                    .len(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn lenient_consolidation_keeps_valid_items_and_drops_bad_ones() {
+        let content = json!({
+            "consolidation_record": {
+                "period_summary": "整理",
+                "new_lessons": [
+                    {"text": "有效经验", "confidence": 0.7},
+                    {"text": "", "confidence": 0.9},
+                    {"text": "缺把握度"}
+                ],
+                "lesson_revisions": [
+                    {"lesson_id": "l1", "action": "weaken", "rationale": "削弱", "evidence": []},
+                    {"lesson_id": "", "action": "retire"}
+                ]
+            }
+        })
+        .to_string();
+        let reply = ConsolidationV2Reply::parse_lenient(&content).unwrap();
+        let record = reply.consolidation_record;
+        assert_eq!(record.new_lessons.len(), 2);
+        assert_eq!(record.new_lessons[1].confidence, 0.5);
+        assert_eq!(record.lesson_revisions.len(), 1);
+    }
 }

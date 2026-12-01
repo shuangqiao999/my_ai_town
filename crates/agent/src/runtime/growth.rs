@@ -177,6 +177,7 @@ impl ResidentRuntime {
         {
             return false;
         }
+        s.consolidation_repair_done = false;
         if world.features().growth_stage1_enabled && world.features().growth_candidate_acceleration
         {
             let promoted = s.promote_matured_candidates(
@@ -191,19 +192,36 @@ impl ResidentRuntime {
                 );
             }
         }
-        let body = json!({
-            "task": "结构化教训整理：输出 JSON，不执行动作。",
-            "time": world.clock(),
-            "character": s.instructions,
-            "latest_consolidation": s.consolidation_records.last(),
-            "pending_lessons": s.pending_lessons,
-            "pending_revisions": s.pending_revisions,
-            "pending_meta_lessons": s.pending_meta_lessons,
-            "structured_lessons": s.active_lessons(20),
-            "memory_candidates": s.memory_candidates,
-            "recent_outcomes": s.outcome_records.iter().rev().take(8).collect::<Vec<_>>(),
-            "self_model": s.self_model,
-            "personality": s.personality
+        let body = consolidation_body(world, s);
+        self.queue_growth_request(
+            world,
+            s,
+            RequestKind::ConsolidationV2,
+            prompts::consolidation_v2_system(),
+            body,
+            vec![growth::consolidation_v2_tool()],
+        )
+    }
+
+    /// 第一次整理结果无法解析时，再给模型一次带具体错误和旧输出的修复机会。
+    pub(super) fn begin_consolidation_repair(
+        &mut self,
+        world: &World,
+        s: &mut Session,
+        error: &str,
+        preview: &str,
+    ) -> bool {
+        if !world.features().growth_consolidation_v2
+            || !s.action_reflection
+            || s.in_flight.is_some()
+        {
+            return false;
+        }
+        let mut body = consolidation_body(world, s);
+        body["repair"] = json!({
+            "instruction": "上一次整理结果不是合法完整的 consolidation_record。只输出一个合法的 submit_consolidation_v2 JSON；必须包含 period_summary、new_lessons、lesson_revisions、meta_lessons、usage_updates。不要输出旧字段 lessons。",
+            "error": error.chars().take(600).collect::<String>(),
+            "previous_reply": preview.chars().take(2400).collect::<String>()
         });
         self.queue_growth_request(
             world,
@@ -349,6 +367,53 @@ impl ResidentRuntime {
     pub(super) fn pending_post_review(&self, actor: &str) -> Option<&PendingPostReview> {
         self.pending_post_reviews.get(actor)
     }
+}
+
+fn consolidation_body(world: &World, s: &Session) -> Value {
+    let latest_v2 = s
+        .consolidation_records
+        .iter()
+        .rev()
+        .find(|record| is_v2_consolidation(record))
+        .map(|record| {
+            json!({
+                "clock": record.clock,
+                "period_summary": record.period_summary,
+                "new_lessons": record.new_lessons,
+                "lesson_revisions": record.lesson_revisions,
+                "meta_lessons": record.meta_lessons,
+                "usage_updates": record.usage_updates
+            })
+        });
+    let latest_legacy = s
+        .consolidation_records
+        .iter()
+        .rev()
+        .find(|record| !is_v2_consolidation(record))
+        .map(|record| record.period_summary.clone());
+    json!({
+        "task": "结构化教训整理：输出 JSON，不执行动作。",
+        "time": world.clock(),
+        "character": s.instructions,
+        "latest_v2_consolidation": latest_v2,
+        "legacy_notebook_summary": latest_legacy,
+        "pending_lessons": s.pending_lessons,
+        "pending_revisions": s.pending_revisions,
+        "pending_meta_lessons": s.pending_meta_lessons,
+        "structured_lessons": s.active_lessons(20),
+        "memory_candidates": s.memory_candidates,
+        "recent_outcomes": s.outcome_records.iter().rev().take(8).collect::<Vec<_>>(),
+        "self_model": s.self_model,
+        "personality": s.personality
+    })
+}
+
+fn is_v2_consolidation(record: &protocol::ConsolidationRecordView) -> bool {
+    !record.new_lessons.is_empty()
+        || !record.lesson_revisions.is_empty()
+        || !record.meta_lessons.is_empty()
+        || !record.usage_updates.is_empty()
+        || !record.revision_history.is_empty()
 }
 
 #[cfg(test)]
