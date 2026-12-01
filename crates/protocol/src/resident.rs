@@ -329,6 +329,8 @@ pub struct ResidentDetailView {
     pub stagnation_reviews: Vec<crate::StagnationReviewView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub autopilot_thoughts: Vec<AutopilotThoughtView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survival_threats: Option<crate::SurvivalThreatsView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -682,6 +684,8 @@ pub struct ActionReflectionView {
     pub lesson_applicability: Vec<crate::LessonApplicabilityView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lesson_usage_plan: Vec<crate::LessonUsagePlanView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survival_threat_assessment: Option<crate::SurvivalThreatAssessmentView>,
 }
 
 /// 村民在等什么：自己写的理由、最迟醒来的时刻，以及哪类事件来了会提前醒（只按时间等时没有）。

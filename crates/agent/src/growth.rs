@@ -372,6 +372,7 @@ impl PostActionReviewV2Reply {
                 protocol::FailureAttributionView {
                     kind: failure.kind,
                     lesson_id: failure.lesson_id.clone().filter(|id| !id.is_empty()),
+                    secondary_kind: None,
                     explanation: cut(&failure.explanation, 120),
                 }
             }),

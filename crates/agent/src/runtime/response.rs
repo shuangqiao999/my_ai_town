@@ -251,7 +251,94 @@ impl ResidentRuntime {
                 calls,
                 thought,
             } => (false, view, calls, thought, pending.original_stamp.clone()),
+            super::action_reflection::Resolution::RetrySurvival => {
+                let chat = pending.kind == RequestKind::Chat;
+                let requeued = self.begin_action_reflection_with(
+                    world,
+                    s,
+                    &pending.original_stamp,
+                    round.id,
+                    &pending.draft,
+                    chat,
+                    true,
+                );
+                self.ledger_close(
+                    round.id,
+                    RequestStatus::FormatRetry,
+                    "忽略了 severe 生存威胁，追加一次评估",
+                );
+                self.record(
+                    world,
+                    s,
+                    Trace::new("survival_threat_retry", json!({"requeued": requeued}))
+                        .request(round.id),
+                );
+                if requeued {
+                    return;
+                }
+                (
+                    false,
+                    None,
+                    pending.draft.calls.clone(),
+                    pending.draft.thought.clone(),
+                    pending.original_stamp.clone(),
+                )
+            }
         };
+        if world.features().survival_threats_pre_assessment {
+            let severe = pending
+                .survival_threats
+                .as_ref()
+                .is_some_and(|block| block.has_threat(protocol::SurvivalThreatSeverity::Severe));
+            if pending.survival_retried
+                && super::action_reflection::severe_ignored(
+                    pending.survival_threats.as_ref(),
+                    view.as_ref()
+                        .and_then(|view| view.survival_threat_assessment.as_ref()),
+                )
+            {
+                self.record(
+                    world,
+                    s,
+                    Trace::new("survival_threat_ignored", json!({"retried": true}))
+                        .request(round.id),
+                );
+            }
+            if let Some(assessment) = view
+                .as_ref()
+                .and_then(|view| view.survival_threat_assessment.as_ref())
+            {
+                if severe
+                    && assessment.overall_decision == protocol::SurvivalDecision::DeferSurvival
+                {
+                    self.record(
+                        world,
+                        s,
+                        Trace::new(
+                            "survival_deferred_with_severe",
+                            json!({"justification": assessment.justification}),
+                        )
+                        .request(round.id),
+                    );
+                }
+                if assessment.overall_decision == protocol::SurvivalDecision::HandleSurvival
+                    && !super::action_reflection::calls_handle_threats(
+                        calls.as_slice(),
+                        pending.survival_threats.as_ref(),
+                    )
+                {
+                    self.record(
+                        world,
+                        s,
+                        Trace::new(
+                            "survival_claimed_not_handled",
+                            json!({"calls": calls.len()}),
+                        )
+                        .request(round.id),
+                    );
+                }
+            }
+        }
         let chat = pending.kind == RequestKind::Chat;
         if !still_current(world, &s.actor_id, &check_stamp)
             || (chat && !world.chat_turn(&s.actor_id))
@@ -380,6 +467,8 @@ impl ResidentRuntime {
                         seen_cursor: check_stamp.seen_cursor,
                         sim_minutes: world.minutes(),
                         chat: true,
+                        needs_before: pending.needs_before,
+                        survival_threats: pending.survival_threats.clone(),
                     };
                     self.store_pending_post_review(&s.actor_id, pending.clone());
                     self.begin_post_review(world, s, &pending, result);
@@ -419,6 +508,8 @@ impl ResidentRuntime {
                         seen_cursor: check_stamp.seen_cursor,
                         sim_minutes: world.minutes(),
                         chat: false,
+                        needs_before: pending.needs_before,
+                        survival_threats: pending.survival_threats.clone(),
                     },
                 );
             }
@@ -568,8 +659,7 @@ impl ResidentRuntime {
         };
         let at = world.minutes();
         let outcome_id = format!("outcome:{}", round.id);
-        let view = parsed.outcome_view(at);
-        s.push_outcome(view.clone());
+        let mut view = parsed.outcome_view(at);
         let pre_applicable: std::collections::BTreeSet<String> = pending
             .pre_view
             .lesson_applicability
@@ -598,16 +688,77 @@ impl ResidentRuntime {
                 s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
             }
         }
-        let survival_neglect = parsed
+        let model_neglect = parsed
             .outcome_record
             .failure_attribution
             .as_ref()
             .is_some_and(|failure| {
                 failure.kind == protocol::FailureAttributionKind::SurvivalNeglect
             });
+        let runtime_neglect = world.features().survival_neglect_priority
+            && pending
+                .needs_before
+                .zip(super::growth::NeedSnapshot::of(world, &s.actor_id))
+                .is_some_and(|(before, after)| before.survival_drop(after))
+            && pending.survival_threats.as_ref().is_some_and(|block| {
+                block.has_at_least(protocol::SurvivalThreatSeverity::Moderate)
+            })
+            && !super::action_reflection::calls_handle_threats(
+                &pending.executed_calls,
+                pending.survival_threats.as_ref(),
+            );
+        let survival_neglect = runtime_neglect || model_neglect;
+        let mut secondary_lesson = None;
+        if runtime_neglect {
+            let original = view.failure_attribution.take();
+            if let Some(failure) = original.as_ref().filter(|failure| {
+                failure.kind == protocol::FailureAttributionKind::LessonMisapplication
+            }) {
+                secondary_lesson = failure.lesson_id.clone();
+            }
+            view.failure_attribution = Some(protocol::FailureAttributionView {
+                kind: protocol::FailureAttributionKind::SurvivalNeglect,
+                lesson_id: original
+                    .as_ref()
+                    .and_then(|failure| failure.lesson_id.clone()),
+                secondary_kind: original
+                    .as_ref()
+                    .map(|failure| failure.kind)
+                    .filter(|kind| *kind == protocol::FailureAttributionKind::LessonMisapplication),
+                explanation: "运行器检测到健康或饥渴下降，且本轮没有处理生存威胁".into(),
+            });
+        }
         if survival_neglect {
             s.behavior.survival_priority_rounds = 8;
+            let streak = s.note_survival_neglect();
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "survival_neglect_recorded",
+                    json!({
+                        "runtime": runtime_neglect,
+                        "secondary_lesson": secondary_lesson.clone(),
+                        "streak": streak
+                    }),
+                )
+                .request(round.id),
+            );
+            if streak >= 3 {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "survival_neglect_streak",
+                        json!({"count": s.survival_neglect_streak}),
+                    )
+                    .request(round.id),
+                );
+            }
+        } else {
+            s.survival_neglect_streak = 0;
         }
+        s.push_outcome(view.clone());
         let mut meta_trigger = None;
         if !survival_neglect {
             if let Some(signal) = &parsed.outcome_record.misapplication_signal {
@@ -635,7 +786,18 @@ impl ResidentRuntime {
                 .as_ref()
                 .and_then(|failure| failure.lesson_id.clone());
         }
-        if world.features().growth_pending_lessons
+        if let Some(lesson_id) = secondary_lesson.filter(|_| {
+            world.features().survival_growth_boundary && world.features().growth_pending_lessons
+        }) {
+            s.queue_survival_secondary(
+                &lesson_id,
+                &outcome_id,
+                at,
+                world.features().growth_consolidation_v2,
+            );
+        }
+        if !survival_neglect
+            && world.features().growth_pending_lessons
             && !parsed.outcome_record.lesson.trim().is_empty()
         {
             s.add_pending_lesson(&parsed.outcome_record.lesson, &outcome_id, at);

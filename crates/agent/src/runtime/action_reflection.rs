@@ -19,12 +19,18 @@ fn confidence_min(reflection_confidence: f64) -> f64 {
 }
 
 pub(super) struct PendingActionReflection {
-    draft: ModelReply,
+    pub(super) draft: ModelReply,
     pub(super) original_stamp: RequestStamp,
     /// 草案中真正会改变世界的调用位置；前后查询类调用原样保留。
     reviewable: Vec<usize>,
     /// 这次自省属于生活轮次还是交谈轮次。
     pub(super) kind: RequestKind,
+    /// 发请求时看到的生存威胁；重试和事后判断用同一份。
+    pub(super) survival_threats: Option<protocol::SurvivalThreatsView>,
+    /// severe 威胁被忽略后已经追加过一次提示。
+    pub(super) survival_retried: bool,
+    /// 起草时和行动前的身体值，供 Post 判断生存恶化。
+    pub(super) needs_before: Option<super::growth::NeedSnapshot>,
 }
 
 pub(super) enum Resolution {
@@ -38,6 +44,7 @@ pub(super) enum Resolution {
         calls: Vec<ToolCall>,
         thought: String,
     },
+    RetrySurvival,
 }
 
 impl ResidentRuntime {
@@ -51,9 +58,24 @@ impl ResidentRuntime {
         reply: &ModelReply,
         chat: bool,
     ) -> bool {
+        self.begin_action_reflection_with(world, s, original_stamp, request_id, reply, chat, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn begin_action_reflection_with(
+        &mut self,
+        world: &World,
+        s: &mut Session,
+        original_stamp: &RequestStamp,
+        request_id: u64,
+        reply: &ModelReply,
+        chat: bool,
+        survival_retried: bool,
+    ) -> bool {
         if !s.action_reflection || s.in_flight.is_some() {
             return false;
         }
+        let needs_before = super::growth::NeedSnapshot::of(world, &s.actor_id);
         let legal = if chat {
             tools::chat_action_reflection_definitions()
         } else {
@@ -104,6 +126,26 @@ impl ResidentRuntime {
         if let Some(emergency) = &survival_emergency {
             observation["survival_emergency"] = emergency.clone();
         }
+        let survival_threats = if world.features().survival_threats_observation {
+            world.actor(&s.actor_id).and_then(|actor| {
+                crate::observation::survival_threats_block(
+                    world,
+                    &s.actor_id,
+                    actor,
+                    s.autopilot.active,
+                )
+            })
+        } else {
+            None
+        };
+        if let Some(block) = &survival_threats {
+            observation["survival_threats_block"] = json!(block);
+        }
+        let severe_threat = survival_threats
+            .as_ref()
+            .is_some_and(|block| block.has_threat(protocol::SurvivalThreatSeverity::Severe));
+        let survival_priority_mode = world.features().survival_short_circuit
+            && (survival_emergency.is_some() || severe_threat);
         let goals = context::view::goals(s);
         let memories = reflection_memories(s);
         let draft_calls: Vec<Value> = reviewable
@@ -223,7 +265,7 @@ impl ResidentRuntime {
             None
         };
         let structured_lessons =
-            if world.features().growth_pre_reflection_v3 && survival_emergency.is_none() {
+            if world.features().growth_pre_reflection_v3 && !survival_priority_mode {
                 s.active_lessons(12)
                     .into_iter()
                     .cloned()
@@ -272,6 +314,9 @@ impl ResidentRuntime {
                     "risk": risk,
                     "importance": if risk == "high" { 0.8 } else { 0.6 }
                 },
+                "survival_reminder": survival_retried.then_some(
+                    "你忽略了 severe 生存威胁，请重新评估；仍可推迟，但必须说明理由。"
+                ),
                 "legal_actions": legal
             })
         } else {
@@ -301,10 +346,14 @@ impl ResidentRuntime {
                     "risk": risk,
                     "importance": if risk == "high" { 0.8 } else { 0.6 }
                 },
+                "survival_reminder": survival_retried.then_some(
+                    "你忽略了 severe 生存威胁，请重新评估；仍可推迟，但必须说明理由。"
+                ),
                 "legal_actions": legal
             })
         };
-        let tools = vec![action_reflection::tool_definition()];
+        let survival_assessment = world.features().survival_threats_pre_assessment && !chat;
+        let tools = vec![action_reflection::tool_definition(survival_assessment)];
         let tools_json = serde_json::to_string(&tools).expect("工具定义可序列化");
         let mut system = prompts::action_reflection_system();
         if world.features().growth_intent_goal {
@@ -327,13 +376,17 @@ impl ResidentRuntime {
             system.push_str("\n\n");
             system.push_str(prompts::CALIBRATION_RULE);
         }
-        if world.features().growth_pre_reflection_v3 && survival_emergency.is_none() {
+        if world.features().growth_pre_reflection_v3 && !survival_priority_mode {
             system.push_str("\n\n");
             system.push_str(prompts::STRUCTURED_LESSON_RULE);
         }
         if survival_emergency.is_some() {
             system.push_str("\n\n");
             system.push_str(prompts::SURVIVAL_SHORT_CIRCUIT_RULE);
+        }
+        if survival_assessment {
+            system.push_str("\n\n");
+            system.push_str(prompts::SURVIVAL_PRE_THREAT_RULE);
         }
         let messages = vec![
             Message::text(Role::System, system),
@@ -375,6 +428,21 @@ impl ResidentRuntime {
         s.daily.charge(reserve);
         self.state.lifetime.charge(reserve);
         self.ledger_open(s, &stamp, RequestKind::ActionReflection, estimated);
+        if survival_priority_mode {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "survival_priority_mode",
+                    json!({
+                        "emergency": survival_emergency.is_some(),
+                        "severe_threat": severe_threat,
+                        "autopilot": s.autopilot.active
+                    }),
+                )
+                .request(stamp.id),
+            );
+        }
         s.in_flight = Some(stamp.clone());
         s.last_request_id = stamp.id;
         let request = super::AgentRequest {
@@ -384,6 +452,7 @@ impl ResidentRuntime {
             messages,
             tools,
             max_output_tokens,
+            survival_assessment: world.features().survival_threats_pre_assessment && !chat,
         };
         self.record(
             world,
@@ -405,6 +474,9 @@ impl ResidentRuntime {
                 } else {
                     RequestKind::Life
                 },
+                survival_threats,
+                survival_retried,
+                needs_before,
             },
         );
         self.queued_action_reflections.push(request);
@@ -442,6 +514,15 @@ impl ResidentRuntime {
         let Some(parsed) = parsed else {
             return fallback(None);
         };
+        if world.features().survival_threats_pre_assessment
+            && !pending.survival_retried
+            && severe_ignored(
+                pending.survival_threats.as_ref(),
+                parsed.survival_threat_assessment.as_ref(),
+            )
+        {
+            return Resolution::RetrySurvival;
+        }
         let empty = std::collections::BTreeMap::new();
         let lessons = self
             .state
@@ -457,11 +538,19 @@ impl ResidentRuntime {
             world.features().growth_pre_reflection_v3,
             low_confidence,
         );
+        if !world.features().survival_threats_pre_assessment {
+            view.survival_threat_assessment = None;
+        }
+        let severe_priority = pending
+            .survival_threats
+            .as_ref()
+            .is_some_and(|block| block.has_threat(protocol::SurvivalThreatSeverity::Severe));
         if world.features().survival_short_circuit
-            && world.actor(actor).is_some_and(|a| {
-                crate::observation::survival_emergency(world, actor, a, &self.behavior_rules)
-                    .is_some()
-            })
+            && (severe_priority
+                || world.actor(actor).is_some_and(|a| {
+                    crate::observation::survival_emergency(world, actor, a, &self.behavior_rules)
+                        .is_some()
+                }))
         {
             view.referenced_lessons.clear();
             view.lesson_applicability.clear();
@@ -544,6 +633,54 @@ impl ResidentRuntime {
     }
 }
 
+pub(super) fn severe_ignored(
+    threats: Option<&protocol::SurvivalThreatsView>,
+    assessment: Option<&protocol::SurvivalThreatAssessmentView>,
+) -> bool {
+    let Some(threats) = threats else {
+        return false;
+    };
+    let severe: Vec<_> = threats
+        .threats
+        .iter()
+        .filter(|threat| threat.severity == protocol::SurvivalThreatSeverity::Severe)
+        .map(|threat| threat.kind)
+        .collect();
+    if severe.is_empty() {
+        return false;
+    }
+    let Some(assessment) = assessment else {
+        return true;
+    };
+    severe.iter().any(|kind| {
+        !assessment
+            .threats_seen
+            .iter()
+            .any(|seen| seen.kind == *kind)
+    })
+}
+
+pub(super) fn calls_handle_threats(
+    calls: &[ToolCall],
+    threats: Option<&protocol::SurvivalThreatsView>,
+) -> bool {
+    let Some(threats) = threats else {
+        return false;
+    };
+    let text = calls
+        .iter()
+        .map(|call| call.arguments.to_string())
+        .collect::<String>();
+    threats.threats.iter().any(|threat| {
+        threat
+            .treatment_locales
+            .iter()
+            .chain(&threat.treatment_props)
+            .chain(&threat.treatment_verbs)
+            .any(|token| text.contains(token))
+    })
+}
+
 fn draft_has_invalid_action(pending: &PendingActionReflection) -> bool {
     pending.reviewable.iter().any(|index| {
         pending.draft.calls.get(*index).is_none_or(|call| {
@@ -620,4 +757,45 @@ fn reflection_memories(s: &Session) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn threat_block() -> protocol::SurvivalThreatsView {
+        protocol::SurvivalThreatsView {
+            threats: vec![protocol::SurvivalThreatView {
+                kind: protocol::SurvivalThreatKind::Injury,
+                severity: protocol::SurvivalThreatSeverity::Severe,
+                approximate: false,
+                detail: "受伤".into(),
+                health_loss_per_hour: Some(3.6),
+                eta_minutes: None,
+                distance: None,
+                treatment: vec!["去甲地包扎".into()],
+                treatment_locales: vec!["loc_a".into()],
+                treatment_props: vec!["bandage".into()],
+                treatment_verbs: vec!["包扎".into()],
+            }],
+            autopilot_active: false,
+            message: String::new(),
+        }
+    }
+
+    #[test]
+    fn calls_that_reach_a_treatment_target_count_as_handled() {
+        let calls = vec![ToolCall {
+            id: "c1".into(),
+            name: "run_actions".into(),
+            arguments: json!({"actions":[{"intent":{"verb":"前往","locale":"loc_a"}}]}),
+        }];
+        assert!(calls_handle_threats(&calls, Some(&threat_block())));
+        let unrelated = vec![ToolCall {
+            id: "c2".into(),
+            name: "run_actions".into(),
+            arguments: json!({"actions":[{"intent":{"verb":"前往","locale":"loc_b"}}]}),
+        }];
+        assert!(!calls_handle_threats(&unrelated, Some(&threat_block())));
+    }
 }

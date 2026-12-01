@@ -781,3 +781,18 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.agent-threat {
+  margin: 4px 0;
+  padding-left: 7px;
+  border-left: 3px solid var(--line);
+}
+.agent-threat.mild {
+  border-left-color: #c9a227;
+}
+.agent-threat.moderate {
+  border-left-color: #d67b22;
+}
+.agent-threat.severe {
+  border-left-color: #c0392b;
+  color: #ffb4aa;
+}

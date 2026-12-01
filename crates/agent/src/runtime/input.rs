@@ -322,6 +322,15 @@ impl ResidentRuntime {
         if world.features().survival_autopilot_eat_drink && s.autopilot.active {
             observation["autopilot_active"] = json!(true);
         }
+        if world.features().survival_threats_observation && s.autopilot.active {
+            if let Some(actor) = world.actor(&s.actor_id) {
+                if let Some(block) =
+                    observation::survival_threats_block(world, &s.actor_id, actor, true)
+                {
+                    observation["survival_threats_block"] = json!(block);
+                }
+            }
+        }
         body.insert("observation".into(), observation.clone());
         if world.features().growth_intent_goal || world.features().goal_registration_guard {
             let hints = intent_hints(world, s);

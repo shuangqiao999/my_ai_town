@@ -10,6 +10,30 @@ use kernel::World;
 use protocol::{ActionReflectionView, RequestKind};
 use serde_json::{json, Value};
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NeedSnapshot {
+    pub health: f64,
+    pub water: f64,
+    pub fullness: f64,
+}
+
+impl NeedSnapshot {
+    pub(super) fn of(world: &World, actor: &str) -> Option<Self> {
+        let actor = world.actor(actor)?;
+        Some(Self {
+            health: actor.needs.health.value,
+            water: actor.needs.water.value,
+            fullness: actor.needs.fullness.value,
+        })
+    }
+
+    pub(super) fn survival_drop(self, after: Self) -> bool {
+        self.health - after.health >= 5.0
+            || self.water - after.water >= 10.0
+            || self.fullness - after.fullness >= 10.0
+    }
+}
+
 /// 等待动作/互动终态后做事后评估；只在内存里。
 #[derive(Clone)]
 pub(super) struct PendingPostReview {
@@ -20,6 +44,8 @@ pub(super) struct PendingPostReview {
     pub sim_minutes: f64,
     /// 交谈发言本身会改变动作版本；回顾只检查通知与人身状态，不把它当成外部打断。
     pub chat: bool,
+    pub needs_before: Option<NeedSnapshot>,
+    pub survival_threats: Option<protocol::SurvivalThreatsView>,
 }
 
 impl ResidentRuntime {
@@ -289,6 +315,7 @@ impl ResidentRuntime {
             messages,
             tools,
             max_output_tokens,
+            survival_assessment: false,
         };
         self.record(
             world,
@@ -310,5 +337,27 @@ impl ResidentRuntime {
 
     pub(super) fn pending_post_review(&self, actor: &str) -> Option<&PendingPostReview> {
         self.pending_post_reviews.get(actor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(health: f64, water: f64, fullness: f64) -> NeedSnapshot {
+        NeedSnapshot {
+            health,
+            water,
+            fullness,
+        }
+    }
+
+    #[test]
+    fn survival_drop_needs_health_five_or_water_food_ten() {
+        let before = snapshot(100.0, 100.0, 100.0);
+        assert!(before.survival_drop(snapshot(95.0, 100.0, 100.0)));
+        assert!(before.survival_drop(snapshot(100.0, 90.0, 100.0)));
+        assert!(before.survival_drop(snapshot(100.0, 100.0, 90.0)));
+        assert!(!before.survival_drop(snapshot(95.1, 90.1, 90.1)));
     }
 }

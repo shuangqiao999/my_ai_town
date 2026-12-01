@@ -15,3 +15,4 @@ mod resident_prompt;
 mod resident_reading;
 mod resident_runtime;
 mod resources;
+mod survival_threats;

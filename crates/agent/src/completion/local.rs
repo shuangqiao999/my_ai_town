@@ -725,7 +725,7 @@ pub fn local_action_reflection_request_body(request: &AgentRequest, model: &str)
         "messages": wire_history(request),
         "response_format": {"type":"json_schema","json_schema":{
             "name":"resident_action_reflection","strict":true,
-            "schema": crate::action_reflection::result_schema()
+            "schema": crate::action_reflection::result_schema(request.survival_assessment)
         }}
     })
 }

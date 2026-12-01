@@ -17,6 +17,9 @@ import {
   ownedPropTradeLabels,
   toolKindLabels,
   emotionStateLabel,
+  survivalDecisionLabels,
+  survivalThreatKindLabels,
+  survivalThreatSeverityLabels,
 } from '../labels'
 
 type Goal = ResidentDetailView['goals'][number]
@@ -30,6 +33,7 @@ type Lesson = NonNullable<ResidentDetailView['lessons']>[number]
 type MetaLearning = NonNullable<ResidentDetailView['meta_learning_records']>[number]
 type Lifecycle = NonNullable<ResidentDetailView['lifecycle_records']>[number]
 type Stagnation = NonNullable<ResidentDetailView['stagnation_reviews']>[number]
+type SurvivalThreats = NonNullable<ResidentDetailView['survival_threats']>
 
 const resultStatusLabels = {
   succeeded: '完成',
@@ -163,6 +167,14 @@ function outcomeRow(o: Outcome): HTMLElement {
         'dim'
       )
     )
+  if (o.failure_attribution?.secondary_kind)
+    row.append(
+      text(
+        'p',
+        `次要归因：${attributionLabels[o.failure_attribution.secondary_kind] ?? o.failure_attribution.secondary_kind}${o.failure_attribution.lesson_id ? ` · ${o.failure_attribution.lesson_id}` : ''}`,
+        'dim'
+      )
+    )
   for (const effect of o.lesson_effectiveness ?? [])
     row.append(
       text(
@@ -284,6 +296,25 @@ function stagnationRow(record: Stagnation): HTMLElement {
   return row
 }
 
+function survivalThreatSection(block: SurvivalThreats): HTMLElement[] {
+  const nodes: HTMLElement[] = [text('h4', '生存威胁')]
+  for (const threat of block.threats) {
+    const bits = [
+      survivalThreatKindLabels[threat.kind] ?? threat.kind,
+      survivalThreatSeverityLabels[threat.severity] ?? threat.severity,
+      playerText(threat.detail),
+    ]
+    if (threat.approximate) bits.push('近似')
+    if (threat.eta_minutes !== undefined)
+      bits.push(`${Math.round(threat.eta_minutes)} 分钟后恶化`)
+    if (threat.treatment?.length) bits.push(`建议：${threat.treatment.map(playerText).join('、')}`)
+    nodes.push(text('p', bits.join(' · '), `agent-threat ${threat.severity}`))
+  }
+  if (block.autopilot_active)
+    nodes.push(text('p', '当前正在自动处理吃喝，其他威胁将在吃喝完成后处理。', 'dim'))
+  return nodes
+}
+
 function reflectionSection(r: ActionReflectionView): HTMLElement[] {
   const rows = [
     text('h4', `刚才的自问 · ${r.clock}`),
@@ -341,6 +372,20 @@ function reflectionSection(r: ActionReflectionView): HTMLElement[] {
         'dim'
       )
     )
+  const assessment = r.survival_threat_assessment
+  if (assessment) {
+    rows.push(
+      text(
+        'p',
+        `生存判断：${survivalDecisionLabels[assessment.overall_decision] ?? assessment.overall_decision}${assessment.justification ? ` · ${playerText(assessment.justification)}` : ''}`,
+        'dim'
+      )
+    )
+    for (const threat of assessment.threats_seen)
+      rows.push(
+        text('p', `${survivalThreatKindLabels[threat.kind] ?? threat.kind} · ${survivalThreatSeverityLabels[threat.severity] ?? threat.severity} · ${threat.handled ? '已处理' : '未处理'}${threat.reason ? ` · ${playerText(threat.reason)}` : ''}`, 'dim')
+      )
+  }
   return rows
 }
 
@@ -580,6 +625,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
       )
     )
     const fragment = document.createDocumentFragment()
+    if (view.survival_threats) fragment.append(...survivalThreatSection(view.survival_threats))
     if (view.reflection) fragment.append(...reflectionSection(view.reflection))
     if (view.personality) {
       const p = view.personality
@@ -889,7 +935,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     fragment.append(
       ...section('结构化教训', view.lessons ?? [], '还没有结构化教训', lessonRow),
       ...section('待审核修正', view.pending_revisions ?? [], '没有待审核的教训修正', (revision) =>
-        text('p', `${revision.lesson_id} · ${revisionLabels[revision.action] ?? revision.action} · ${playerText(revision.rationale)}`, 'dim')
+        text('p', `${revision.lesson_id} · ${revisionLabels[revision.action] ?? revision.action}${revision.survival_context ? ' · 生存情境降权' : ''} · ${playerText(revision.rationale)}`, 'dim')
       ),
       ...section('二阶学习', view.meta_learning_records ?? [], '还没有二阶学习记录', metaLearningRow),
       ...section('教训生命周期', view.lifecycle_records ?? [], '还没有生命周期审计', lifecycleRow),

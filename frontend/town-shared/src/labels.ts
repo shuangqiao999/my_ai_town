@@ -14,6 +14,9 @@ import type {
   PublicEventKind,
   RequestKind,
   RequestStatus,
+  SurvivalDecision,
+  SurvivalThreatKind,
+  SurvivalThreatSeverity,
   TemplateStatus,
   ToolKind,
 } from './protocol'
@@ -66,6 +69,26 @@ export const requestStatusLabels: Record<RequestStatus, string> = {
   failed: '失败',
   dropped: '重启丢弃',
   controlled: '受控操作取消',
+}
+
+export const survivalThreatKindLabels: Record<SurvivalThreatKind, string> = {
+  injury: '受伤',
+  illness: '疾病',
+  poison: '中毒',
+  cold: '寒冷',
+  danger: '危险',
+}
+
+export const survivalThreatSeverityLabels: Record<SurvivalThreatSeverity, string> = {
+  mild: '轻微',
+  moderate: '中等',
+  severe: '严重',
+}
+
+export const survivalDecisionLabels: Record<SurvivalDecision, string> = {
+  defer_survival: '推迟生存',
+  handle_survival: '处理生存',
+  uncertain: '不确定',
 }
 
 export const templateStatusLabels: Record<TemplateStatus, string> = {

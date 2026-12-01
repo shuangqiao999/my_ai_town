@@ -169,6 +169,7 @@ fn detail_view() -> ResidentDetailView {
             referenced_lessons: vec![],
             lesson_applicability: vec![],
             lesson_usage_plan: vec![],
+            survival_threat_assessment: None,
         }),
         outcome_records: vec![],
         consolidation_records: vec![],
@@ -262,6 +263,7 @@ fn detail_view() -> ResidentDetailView {
         lifecycle_records: vec![],
         stagnation_reviews: vec![],
         autopilot_thoughts: vec![],
+        survival_threats: None,
     }
 }
 

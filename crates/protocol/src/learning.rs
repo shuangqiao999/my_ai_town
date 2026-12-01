@@ -153,8 +153,140 @@ pub struct FailureAttributionView {
     pub kind: FailureAttributionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lesson_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_kind: Option<FailureAttributionKind>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub explanation: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurvivalThreatKind {
+    Injury,
+    Illness,
+    Poison,
+    Cold,
+    Danger,
+}
+
+impl SurvivalThreatKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Injury => "injury",
+            Self::Illness => "illness",
+            Self::Poison => "poison",
+            Self::Cold => "cold",
+            Self::Danger => "danger",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Injury => "受伤",
+            Self::Illness => "疾病",
+            Self::Poison => "中毒",
+            Self::Cold => "寒冷",
+            Self::Danger => "危险",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurvivalThreatSeverity {
+    Mild,
+    Moderate,
+    Severe,
+}
+
+impl SurvivalThreatSeverity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mild => "mild",
+            Self::Moderate => "moderate",
+            Self::Severe => "severe",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurvivalThreatView {
+    pub kind: SurvivalThreatKind,
+    pub severity: SurvivalThreatSeverity,
+    #[serde(default)]
+    pub approximate: bool,
+    pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_loss_per_hour: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eta_minutes: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub treatment: Vec<String>,
+    #[serde(skip)]
+    pub treatment_locales: Vec<String>,
+    #[serde(skip)]
+    pub treatment_props: Vec<String>,
+    #[serde(skip)]
+    pub treatment_verbs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurvivalThreatsView {
+    pub threats: Vec<SurvivalThreatView>,
+    #[serde(default)]
+    pub autopilot_active: bool,
+    pub message: String,
+}
+
+impl SurvivalThreatsView {
+    pub fn has_threat(&self, severity: SurvivalThreatSeverity) -> bool {
+        self.threats
+            .iter()
+            .any(|threat| threat.severity == severity)
+    }
+
+    pub fn has_at_least(&self, severity: SurvivalThreatSeverity) -> bool {
+        self.threats.iter().any(|threat| {
+            matches!(
+                (threat.severity, severity),
+                (SurvivalThreatSeverity::Severe, _)
+                    | (
+                        SurvivalThreatSeverity::Moderate,
+                        SurvivalThreatSeverity::Moderate | SurvivalThreatSeverity::Mild
+                    )
+                    | (SurvivalThreatSeverity::Mild, SurvivalThreatSeverity::Mild)
+            )
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurvivalDecision {
+    DeferSurvival,
+    HandleSurvival,
+    Uncertain,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurvivalThreatSeenView {
+    pub kind: SurvivalThreatKind,
+    pub severity: SurvivalThreatSeverity,
+    #[serde(default)]
+    pub handled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurvivalThreatAssessmentView {
+    #[serde(default)]
+    pub threats_seen: Vec<SurvivalThreatSeenView>,
+    pub overall_decision: SurvivalDecision,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub justification: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,6 +414,9 @@ pub struct LessonRevisionView {
     pub rationale: String,
     #[serde(default)]
     pub evidence: Vec<String>,
+    /// 这条修正是生存情境下的误用信号，整理时降权处理。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub survival_context: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

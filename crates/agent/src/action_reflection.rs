@@ -37,6 +37,8 @@ pub(crate) struct ActionReflectionReply {
     pub lesson_applicability: Vec<ApplicabilityInput>,
     #[serde(default)]
     pub lesson_usage_plan: Vec<UsagePlanInput>,
+    #[serde(default)]
+    pub survival_threat_assessment: Option<protocol::SurvivalThreatAssessmentView>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -198,6 +200,17 @@ impl ActionReflectionReply {
         {
             return Err("教训使用计划缺少 lesson_id".into());
         }
+        if let Some(assessment) = &self.survival_threat_assessment {
+            if assessment.threats_seen.len() > 12
+                || assessment.justification.chars().count() > 120
+                || assessment
+                    .threats_seen
+                    .iter()
+                    .any(|threat| threat.reason.chars().count() > 120)
+            {
+                return Err("生存威胁评估超过长度上限".into());
+            }
+        }
         Ok(())
     }
 
@@ -295,6 +308,23 @@ impl ActionReflectionReply {
         let uncertainty = (self.reflection.uncertainty
             + if low_confidence_used { 0.1 } else { 0.0 })
         .clamp(0.0, 1.0);
+        let survival_threat_assessment =
+            self.survival_threat_assessment.as_ref().map(|assessment| {
+                protocol::SurvivalThreatAssessmentView {
+                    threats_seen: assessment
+                        .threats_seen
+                        .iter()
+                        .map(|threat| protocol::SurvivalThreatSeenView {
+                            kind: threat.kind,
+                            severity: threat.severity,
+                            handled: threat.handled,
+                            reason: cut(&threat.reason, 120),
+                        })
+                        .collect(),
+                    overall_decision: assessment.overall_decision,
+                    justification: cut(&assessment.justification, 120),
+                }
+            });
         ActionReflectionView {
             sim_minutes: at,
             clock: kernel::clock_string(at),
@@ -323,6 +353,7 @@ impl ActionReflectionReply {
             referenced_lessons,
             lesson_applicability,
             lesson_usage_plan,
+            survival_threat_assessment,
         }
     }
 }
@@ -331,19 +362,19 @@ fn cut(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-pub(crate) fn tool_definition() -> Value {
+pub(crate) fn tool_definition(survival_assessment: bool) -> Value {
     json!({
         "type": "function",
         "function": {
             "name": TOOL,
             "description": "提交行动前自省的 JSON。只会记录和校验，不执行世界动作。",
-            "parameters": result_schema()
+            "parameters": result_schema(survival_assessment)
         }
     })
 }
 
-pub(crate) fn result_schema() -> Value {
-    json!({
+pub(crate) fn result_schema(survival_assessment: bool) -> Value {
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "internal_thought": {"type": "string", "maxLength": THOUGHT_CHARS},
@@ -442,7 +473,37 @@ pub(crate) fn result_schema() -> Value {
         },
         "required": ["internal_thought", "reflection", "decision"],
         "additionalProperties": false
-    })
+    });
+    if survival_assessment {
+        schema["properties"]["survival_threat_assessment"] = json!({
+            "type": "object",
+            "required": ["threats_seen", "overall_decision", "justification"],
+            "properties": {
+                "threats_seen": {
+                    "type": "array", "maxItems": 12,
+                    "items": {
+                        "type": "object",
+                        "required": ["kind", "severity", "handled"],
+                        "properties": {
+                            "kind": {"enum": ["injury", "illness", "poison", "cold", "danger"]},
+                            "severity": {"enum": ["mild", "moderate", "severe"]},
+                            "handled": {"type": "boolean"},
+                            "reason": {"type": "string", "maxLength": 120}
+                        },
+                        "additionalProperties": false
+                    }
+                },
+                "overall_decision": {"enum": ["defer_survival", "handle_survival", "uncertain"]},
+                "justification": {"type": "string", "maxLength": 120}
+            },
+            "additionalProperties": false
+        });
+        schema["required"]
+            .as_array_mut()
+            .expect("required 是数组")
+            .push(json!("survival_threat_assessment"));
+    }
+    schema
 }
 
 #[cfg(test)]

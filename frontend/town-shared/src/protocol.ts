@@ -443,7 +443,42 @@ export type FailureAttributionKind =
 export interface FailureAttributionView {
   kind: FailureAttributionKind
   lesson_id?: string | null
+  secondary_kind?: FailureAttributionKind | null
   explanation: string
+}
+
+export type SurvivalThreatKind = 'injury' | 'illness' | 'poison' | 'cold' | 'danger'
+export type SurvivalThreatSeverity = 'mild' | 'moderate' | 'severe'
+export type SurvivalDecision = 'defer_survival' | 'handle_survival' | 'uncertain'
+
+export interface SurvivalThreatView {
+  kind: SurvivalThreatKind
+  severity: SurvivalThreatSeverity
+  approximate: boolean
+  detail: string
+  health_loss_per_hour?: number
+  eta_minutes?: number
+  distance?: number
+  treatment?: string[]
+}
+
+export interface SurvivalThreatsView {
+  threats: SurvivalThreatView[]
+  autopilot_active: boolean
+  message: string
+}
+
+export interface SurvivalThreatSeenView {
+  kind: SurvivalThreatKind
+  severity: SurvivalThreatSeverity
+  handled: boolean
+  reason?: string
+}
+
+export interface SurvivalThreatAssessmentView {
+  threats_seen: SurvivalThreatSeenView[]
+  overall_decision: SurvivalDecision
+  justification?: string
 }
 
 export type LessonEffect = 'helpful' | 'neutral' | 'harmful' | 'unknown'
@@ -519,6 +554,7 @@ export interface LessonRevisionView {
   new_confidence?: number
   rationale: string
   evidence: string[]
+  survival_context?: boolean
 }
 
 export interface MetaLearningRecordView {
@@ -643,6 +679,7 @@ export interface ResidentDetailView {
   lifecycle_records?: LessonLifecycleRecordView[]
   stagnation_reviews?: StagnationReviewView[]
   autopilot_thoughts?: AutopilotThoughtView[]
+  survival_threats?: SurvivalThreatsView
 }
 
 export type PredictionAccuracy = 'accurate' | 'optimistic' | 'pessimistic' | 'unknown'
@@ -901,6 +938,7 @@ export interface ActionReflectionView {
   referenced_lessons?: LessonView[]
   lesson_applicability?: LessonApplicabilityView[]
   lesson_usage_plan?: LessonUsagePlanView[]
+  survival_threat_assessment?: SurvivalThreatAssessmentView
 }
 
 /** 小镇当前使用的服务商与模型 */

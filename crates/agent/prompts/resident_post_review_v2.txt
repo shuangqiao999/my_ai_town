@@ -5,7 +5,7 @@
 归因原则：
 - 只对照，不重新决策，不提议新动作。
 - 先判断失败或成功主要来自动作选择、教训误用、信息不足、环境变化、执行错误，还是因为犹豫、评估、等待而错过生存窗口。
-- 如果进入生存紧急后仍未采取生存动作，归因为 survival_neglect；这类失败不进入二阶学习，直接强化生存优先规则。
+- 如果进入生存紧急后仍未采取生存动作，可以归因为 survival_neglect。运行器还会独立检查本轮健康、水分和饱腹是否恶化，以及是否处理了生存威胁；满足条件时会覆盖 primary 归因为 survival_neglect。保留原来的 lesson_misapplication 作为 secondary_kind，但不要指望它立即进入二阶学习。
 - lesson_effectiveness 只评价预判时真正引用的教训；没有引用的教训不要评价。
 - 如果一条教训被引用，但使用条件不成立或被过度泛化，标出 misapplication_signal，并写清是哪条教训、为什么误用。
 - 不要把一次结果当成普遍规律；没有明确证据时 effect 用 unknown，misapplication_signal 填 null 或 is_misapplication=false。

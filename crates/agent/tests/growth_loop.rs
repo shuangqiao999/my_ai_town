@@ -269,6 +269,8 @@ fn repeated_pending_candidate_upgrades_existing_lesson() {
         applied: false,
         applied_at: None,
         repeated: 2,
+        survival_context: false,
+        importance: 1.0,
     });
     let created = s.candidate_lessons_from_pending(5.0, true);
     assert!(created.is_empty());
@@ -921,6 +923,8 @@ fn pending_candidates_skip_emotions_and_merge_similar_lessons() {
         applied: false,
         applied_at: None,
         repeated: 1,
+        survival_context: false,
+        importance: 1.0,
     });
     s.pending_lessons.push(agent::session::PendingLesson {
         text: "我有点累".into(),
@@ -929,6 +933,8 @@ fn pending_candidates_skip_emotions_and_merge_similar_lessons() {
         applied: false,
         applied_at: None,
         repeated: 1,
+        survival_context: false,
+        importance: 1.0,
     });
     let candidates = s.candidate_lessons_from_pending(5.0, false);
     assert!(candidates.is_empty());
@@ -954,6 +960,7 @@ fn invalid_consolidation_revisions_are_rejected_individually() {
         new_confidence: None,
         rationale: String::new(),
         evidence: Vec::new(),
+        survival_context: false,
     };
     assert!(s.revision_allowed(&revision).is_err());
     revision.lesson_id = "l1".into();
@@ -1148,6 +1155,7 @@ fn consolidation_v2_applies_revisions_usage_and_new_lessons() {
         new_confidence: Some(0.8),
         rationale: "多次经历".into(),
         evidence: vec!["e1".into()],
+        survival_context: false,
     });
     s.pending_meta_lessons
         .push(structured_lesson("m1", "先分清情境再套用经验"));
@@ -1171,6 +1179,7 @@ fn consolidation_v2_applies_revisions_usage_and_new_lessons() {
             new_confidence: Some(0.8),
             rationale: "多次经历".into(),
             evidence: vec!["e1".into()],
+            survival_context: false,
         }],
         vec![structured_lesson("m1", "先分清情境再套用经验")],
         vec![protocol::LessonUsageUpdateView {

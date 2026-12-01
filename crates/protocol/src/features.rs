@@ -34,6 +34,14 @@ pub struct FeatureFlags {
     pub survival_short_circuit: bool,
     /// 水分或饱腹紧急时直接执行前往补给点、饮水或进食。
     pub survival_autopilot_eat_drink: bool,
+    /// 把疾病、受伤、中毒、寒冷和危险分级后放进观察。
+    pub survival_threats_observation: bool,
+    /// Pre 要求模型显式评估生存威胁，并在严重威胁下优先检查。
+    pub survival_threats_pre_assessment: bool,
+    /// 行动后由运行器判定并覆盖 survival_neglect。
+    pub survival_neglect_priority: bool,
+    /// 生存失败不污染主教训库；secondary 误用降权进整理。
+    pub survival_growth_boundary: bool,
     /// 意图未登记目标的连续检测与 set_goal 简化。
     pub goal_registration_guard: bool,
     /// 台词出现但没有邀请工具时的拦截与重试。

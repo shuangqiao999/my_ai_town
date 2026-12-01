@@ -5,6 +5,7 @@ mod memory_page;
 use crate::{
     event, interaction,
     memory::{self, MemoryStatus, TEXT_PREVIEW_CHARS},
+    observation,
     runtime::ResidentRuntime,
     session::{Goal, GoalStatus, PendingTool, PlanStepStatus, Session},
 };
@@ -566,6 +567,11 @@ impl ResidentRuntime {
             lifecycle_records: s.lifecycle_records.clone(),
             stagnation_reviews: s.stagnation_reviews.clone(),
             autopilot_thoughts: s.autopilot_thoughts.clone(),
+            survival_threats: world
+                .features()
+                .survival_threats_observation
+                .then(|| observation::survival_threats_block(world, actor, a, s.autopilot.active))
+                .flatten(),
         })
     }
 }

@@ -159,6 +159,9 @@ pub struct AgentRequest {
     pub messages: Vec<Message>,
     pub tools: Vec<Value>,
     pub max_output_tokens: u64,
+    /// 行动前自省是否要求模型显式提交生存威胁评估。
+    #[serde(default)]
+    pub survival_assessment: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -713,6 +716,7 @@ impl ResidentRuntime {
             messages: draft.messages,
             tools,
             max_output_tokens: limits.max_output_tokens,
+            survival_assessment: false,
         };
         let data = json!({
             "request": request,

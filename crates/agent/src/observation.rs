@@ -7,7 +7,10 @@ use kernel::{
     world::ActKind,
     World,
 };
-use protocol::{BodyConditionKind, FactKind, Need, NeedBand};
+use protocol::{
+    BodyConditionKind, Exposure, FactKind, Need, NeedBand, SurvivalThreatKind,
+    SurvivalThreatSeverity, SurvivalThreatView, SurvivalThreatsView, WeatherKind,
+};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 
@@ -554,6 +557,273 @@ fn treatment_hints(world: &World, actor: &str, a: &kernel::world::Actor) -> Opti
     Some(json!(hints))
 }
 
+fn condition_health_per_hour(kind: BodyConditionKind) -> f64 {
+    // 与 kernel::physiology::condition_damage 对齐，按小时换算给模型看。
+    match kind {
+        BodyConditionKind::Injury => 0.03 * 60.0,
+        BodyConditionKind::Illness => 0.02 * 60.0,
+        BodyConditionKind::Poison => 0.12 * 60.0,
+    }
+}
+
+fn treatment_targets(
+    world: &World,
+    actor: &str,
+    a: &kernel::world::Actor,
+    condition: BodyConditionKind,
+) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
+    let mut labels = Vec::new();
+    let mut locales = Vec::new();
+    let mut props = Vec::new();
+    let mut verbs = Vec::new();
+    for supply in known_supplies(world, actor, a)
+        .into_iter()
+        .filter(|supply| {
+            supply.kind == SupplyKind::Health
+                && supply.usable
+                && supply.condition == Some(condition)
+        })
+    {
+        let target = supply.name.clone();
+        if !labels.contains(&target) {
+            labels.push(target);
+        }
+        if !locales.contains(&supply.locale) {
+            locales.push(supply.locale.clone());
+        }
+        if !props.contains(&supply.prop) {
+            props.push(supply.prop.clone());
+        }
+        if !verbs.contains(&supply.verb) {
+            verbs.push(supply.verb.clone());
+        }
+    }
+    (labels, locales, props, verbs)
+}
+
+fn condition_threats(
+    world: &World,
+    actor: &str,
+    a: &kernel::world::Actor,
+    health: f64,
+) -> Vec<SurvivalThreatView> {
+    if !world.physiology().health {
+        return Vec::new();
+    }
+    a.needs
+        .active_conditions()
+        .iter()
+        .map(|condition| {
+            let loss = condition_health_per_hour(condition.kind) * condition.severity;
+            let severity = if health <= 50.0 {
+                SurvivalThreatSeverity::Severe
+            } else if condition.severity >= 1.5 || health <= 70.0 {
+                SurvivalThreatSeverity::Moderate
+            } else {
+                SurvivalThreatSeverity::Mild
+            };
+            let (labels, locales, props, verbs) =
+                treatment_targets(world, actor, a, condition.kind);
+            SurvivalThreatView {
+                kind: match condition.kind {
+                    BodyConditionKind::Injury => SurvivalThreatKind::Injury,
+                    BodyConditionKind::Illness => SurvivalThreatKind::Illness,
+                    BodyConditionKind::Poison => SurvivalThreatKind::Poison,
+                },
+                severity,
+                approximate: false,
+                detail: format!(
+                    "{}（{}），健康每小时约损失 {loss:.1} 点{}",
+                    condition.kind.label(),
+                    condition.source,
+                    if health <= 50.0 {
+                        "，健康已经明显下降"
+                    } else {
+                        ""
+                    }
+                ),
+                health_loss_per_hour: Some(loss),
+                eta_minutes: (severity == SurvivalThreatSeverity::Severe).then_some(0.0),
+                distance: None,
+                treatment: labels,
+                treatment_locales: locales,
+                treatment_props: props,
+                treatment_verbs: verbs,
+            }
+        })
+        .collect()
+}
+
+fn indoor_targets(world: &World, actor: &str) -> (Vec<String>, Vec<String>) {
+    let Some(context) = world.weather_context(actor) else {
+        return (Vec::new(), Vec::new());
+    };
+    (
+        context
+            .indoor_alternatives
+            .iter()
+            .map(|place| place.name.clone())
+            .collect(),
+        context
+            .indoor_alternatives
+            .iter()
+            .map(|place| place.locale.clone())
+            .collect(),
+    )
+}
+
+fn cold_threat(world: &World, actor: &str, a: &kernel::world::Actor) -> Option<SurvivalThreatView> {
+    if !world.physiology().weather {
+        return None;
+    }
+    let context = world.weather_context(actor)?;
+    if context.exposure != Exposure::Outdoor
+        || !matches!(
+            context.weather.kind,
+            WeatherKind::Rain
+                | WeatherKind::HeavyRain
+                | WeatherKind::Thunderstorm
+                | WeatherKind::Snow
+        )
+    {
+        return None;
+    }
+    let exposure = a.needs.body.exposure[2];
+    let wet = a.needs.body.wet;
+    let severe = exposure >= kernel::physiology::GRACE[2] - 1e-8
+        || wet >= kernel::physiology::WET_LIMIT - 1e-8;
+    let (indoor, locales) = indoor_targets(world, actor);
+    Some(SurvivalThreatView {
+        kind: SurvivalThreatKind::Cold,
+        severity: if severe {
+            SurvivalThreatSeverity::Severe
+        } else {
+            SurvivalThreatSeverity::Moderate
+        },
+        approximate: !severe,
+        detail: if severe {
+            format!(
+                "当前在{}中，身体已在失温状态，健康每小时约损失 {:.1} 点",
+                context.weather.kind.label(),
+                kernel::physiology::DAMAGE[2] * 60.0
+            )
+        } else {
+            format!(
+                "当前在{}中，约 {:.0} 分钟后可能进入失温；环境数据为近似",
+                context.weather.kind.label(),
+                (kernel::physiology::GRACE[2] - exposure).max(0.0)
+            )
+        },
+        health_loss_per_hour: severe.then_some(kernel::physiology::DAMAGE[2] * 60.0),
+        eta_minutes: severe.then_some(0.0),
+        distance: None,
+        treatment: indoor,
+        treatment_locales: locales,
+        treatment_props: Vec::new(),
+        treatment_verbs: Vec::new(),
+    })
+}
+
+fn danger_threat(world: &World, actor: &str, locale: &str) -> Option<SurvivalThreatView> {
+    let environment = world.environment_view(actor, locale);
+    let (indoor, indoor_locales) = indoor_targets(world, actor);
+    if let Some(fire) = environment.fires.first() {
+        let loss = 0.35 * fire.intensity * 60.0;
+        return Some(SurvivalThreatView {
+            kind: SurvivalThreatKind::Danger,
+            severity: SurvivalThreatSeverity::Severe,
+            approximate: false,
+            detail: format!(
+                "{}的火灾强度 {:.1}，健康每小时约损失 {loss:.1} 点",
+                fire.locale, fire.intensity
+            ),
+            health_loss_per_hour: Some(loss),
+            eta_minutes: Some(0.0),
+            distance: Some(0.0),
+            treatment: {
+                let mut targets = vec!["离开火场".into()];
+                targets.extend(indoor);
+                targets
+            },
+            treatment_locales: indoor_locales,
+            treatment_props: Vec::new(),
+            treatment_verbs: Vec::new(),
+        });
+    }
+    let context = world.weather_context(actor)?;
+    (context.exposure == Exposure::Outdoor && context.weather.kind == WeatherKind::Thunderstorm)
+        .then(|| SurvivalThreatView {
+            kind: SurvivalThreatKind::Danger,
+            severity: SurvivalThreatSeverity::Severe,
+            approximate: false,
+            detail: "雷暴中人在露天，随时可能被雷击或倒下".into(),
+            health_loss_per_hour: None,
+            eta_minutes: Some(0.0),
+            distance: None,
+            treatment: {
+                let mut targets = vec!["进入室内或避雷处".into()];
+                targets.extend(indoor);
+                targets
+            },
+            treatment_locales: indoor_locales,
+            treatment_props: Vec::new(),
+            treatment_verbs: Vec::new(),
+        })
+}
+
+pub fn survival_threats_block(
+    world: &World,
+    actor: &str,
+    a: &kernel::world::Actor,
+    autopilot_active: bool,
+) -> Option<SurvivalThreatsView> {
+    let switches = world.physiology();
+    let health = if switches.health {
+        a.needs.health.value
+    } else {
+        100.0
+    };
+    let mut threats = condition_threats(world, actor, a, health);
+    if let Some(cold) = cold_threat(world, actor, a) {
+        threats.push(cold);
+    }
+    if let Some(danger) = danger_threat(world, actor, &a.locus.locale) {
+        threats.push(danger);
+    }
+    threats.sort_by_key(|threat| match threat.severity {
+        SurvivalThreatSeverity::Severe => 0,
+        SurvivalThreatSeverity::Moderate => 1,
+        SurvivalThreatSeverity::Mild => 2,
+    });
+    if threats.is_empty() {
+        return None;
+    }
+    let mut message = String::from("【生存威胁】");
+    for threat in &threats {
+        message.push_str(&format!(
+            "\n- {}：{}，建议：{}",
+            threat.kind.label(),
+            threat.detail,
+            if threat.treatment.is_empty() {
+                "先观察并远离危险源".into()
+            } else {
+                threat.treatment.join("、")
+            }
+        ));
+        if threat.approximate {
+            message.push_str("（近似）");
+        }
+    }
+    if autopilot_active {
+        message.push_str("\n当前正在自动处理吃喝，其他威胁将在吃喝完成后处理。");
+    }
+    Some(SurvivalThreatsView {
+        threats,
+        autopilot_active,
+        message,
+    })
+}
+
 /// 不随位置变化的部分：家、已知地图与基础动作。放在 system 消息里，请求前缀保持稳定。
 /// 陌生环境里已知地图随探索变化，挪进观察（known_places、exits），这里不列。
 pub fn static_map(world: &World, actor: &str) -> Result<Value, AgentError> {
@@ -942,6 +1212,12 @@ pub fn observe(world: &World, actor: &str, after: u64) -> Result<(Value, u64), A
         "interactions": interactions,
         "nearby_chats": world.nearby_chats(actor),
     });
+    if world.features().survival_threats_observation {
+        if let Some(block) = survival_threats_block(world, actor, a, false) {
+            value["survival_threats_block"] = serde_json::to_value(block)
+                .map_err(|error| AgentError::Context(error.to_string()))?;
+        }
+    }
     if world.features().growth_permission_guard {
         let invitations: Vec<_> = world
             .interactions()

@@ -50,10 +50,18 @@ pub struct PendingLesson {
     pub applied_at: Option<f64>,
     #[serde(default = "one_u32")]
     pub repeated: u32,
+    #[serde(default)]
+    pub survival_context: bool,
+    #[serde(default = "one_f64")]
+    pub importance: f64,
 }
 
 fn one_u32() -> u32 {
     1
+}
+
+fn one_f64() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -541,6 +549,9 @@ pub struct Session {
     pub autopilot: AutopilotState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub autopilot_thoughts: Vec<protocol::AutopilotThoughtView>,
+    /// 连续由运行器判定为 survival_neglect 的次数，只用于审计。
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub survival_neglect_streak: u32,
     /// 本人最后一次看见某人的位置；有界，旧存档为空。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_seen: BTreeMap<String, LastSeen>,
@@ -630,6 +641,7 @@ impl Session {
             lesson_usage_feedback: Vec::new(),
             autopilot: AutopilotState::default(),
             autopilot_thoughts: Vec::new(),
+            survival_neglect_streak: 0,
             last_seen: BTreeMap::new(),
             lessons: BTreeMap::new(),
             pending_revisions: Vec::new(),
@@ -713,6 +725,7 @@ impl Session {
             lesson_usage_feedback: self.lesson_usage_feedback.clone(),
             autopilot: self.autopilot.clone(),
             autopilot_thoughts: self.autopilot_thoughts.clone(),
+            survival_neglect_streak: self.survival_neglect_streak,
             last_seen: self.last_seen.clone(),
             lessons: self.lessons.clone(),
             pending_revisions: self.pending_revisions.clone(),
@@ -780,6 +793,42 @@ impl Session {
 
     pub fn queue_lesson_revision(&mut self, revision: protocol::LessonRevisionView) {
         push_bounded(&mut self.pending_revisions, revision, 8);
+    }
+
+    pub fn note_survival_neglect(&mut self) -> u32 {
+        self.survival_neglect_streak = self.survival_neglect_streak.saturating_add(1);
+        self.survival_neglect_streak
+    }
+
+    pub fn queue_survival_secondary(
+        &mut self,
+        lesson_id: &str,
+        outcome_id: &str,
+        at: f64,
+        consolidate: bool,
+    ) {
+        let text = self
+            .lessons
+            .get(lesson_id)
+            .map(|lesson| lesson.text.clone())
+            .unwrap_or_else(|| "生存情境下误用了教训".into());
+        self.add_pending_lesson_weighted(&text, outcome_id, at, true, 0.5);
+        self.queue_lesson_revision(protocol::LessonRevisionView {
+            lesson_id: lesson_id.into(),
+            action: protocol::LessonRevisionAction::Weaken,
+            new_applicable_when: Vec::new(),
+            new_not_applicable_when: Vec::new(),
+            new_text: None,
+            split_into: Vec::new(),
+            merge_with: Vec::new(),
+            new_confidence: None,
+            rationale: "生存紧急时误用，等待整理统一处理".into(),
+            evidence: vec![outcome_id.into()],
+            survival_context: true,
+        });
+        if consolidate {
+            self.needs_consolidation_v2 = true;
+        }
     }
 
     pub fn queue_meta_lesson(&mut self, lesson: protocol::LessonView) {
@@ -965,7 +1014,7 @@ impl Session {
                 text: lesson.text.chars().take(160).collect(),
                 applicable_when: Vec::new(),
                 not_applicable_when: Vec::new(),
-                confidence: 0.3,
+                confidence: 0.3 * lesson.importance.clamp(0.0, 1.0),
                 evidence_for: vec![evidence_ref(
                     &lesson.source_outcome_id,
                     lesson.created_at,
@@ -1213,6 +1262,17 @@ impl Session {
 
     /// 记一条已学到但尚未执行的教训；相似教训只增加 repeated。
     pub fn add_pending_lesson(&mut self, text: &str, source_outcome_id: &str, now: f64) {
+        self.add_pending_lesson_weighted(text, source_outcome_id, now, false, 1.0);
+    }
+
+    pub fn add_pending_lesson_weighted(
+        &mut self,
+        text: &str,
+        source_outcome_id: &str,
+        now: f64,
+        survival_context: bool,
+        importance: f64,
+    ) {
         let text = text.trim();
         if text.is_empty() {
             return;
@@ -1223,6 +1283,8 @@ impl Session {
             .find(|lesson| lesson_similar(&lesson.text, text))
         {
             existing.repeated = existing.repeated.saturating_add(1);
+            existing.survival_context |= survival_context;
+            existing.importance = existing.importance.min(importance);
             return;
         }
         self.pending_lessons.push(PendingLesson {
@@ -1232,6 +1294,8 @@ impl Session {
             applied: false,
             applied_at: None,
             repeated: 1,
+            survival_context,
+            importance,
         });
         while self.pending_lessons.len() > PENDING_LESSONS_MAX {
             let Some(oldest) = self
@@ -1820,6 +1884,10 @@ fn lesson_matches_calls(text: &str, calls: &[ToolCall]) -> bool {
         }
     }
     false
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 fn push_bounded<T>(list: &mut Vec<T>, value: T, max: usize) {

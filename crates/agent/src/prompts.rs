@@ -152,6 +152,9 @@ pub const PENDING_LESSON_RULE: &str = "pending_lessons 是你已经学到、但�
 /// 生存紧急短路：不评估教训、不社交、不权衡目标。
 pub const SURVIVAL_SHORT_CIRCUIT_RULE: &str = "如果 observation 标记为 survival_emergency 的 emergency 或 critical，跳过 lesson_applicability 评估和 lesson_usage_plan，不要引用结构化教训，不要考虑社交或长期目标。直接输出生存动作：前往最近水源、饮水、进食、治疗或向在场的人求助。生存是唯一优先级；reflection 仍要写清你选择了哪个生存动作、预计多久到达。";
 
+/// 其他生存威胁的默认优先级；模型有推迟的自由，但必须显式面对。
+pub const SURVIVAL_PRE_THREAT_RULE: &str = "求生倾向排第一位。评估草案时先检查 observation.survival_threats_block，并填写 survival_threat_assessment：列出看到的威胁、是否处理、理由和整体决定。severe 威胁：如果草案没有直接处理它，goal_alignment 最高填 medium，risk 至少 medium；你可以在 reason 里说明这个威胁不严重或有更紧急的事，但必须说明理由并承担风险。moderate 威胁：如果草案是非生存动作，risk 至少 low 或 medium，并在 risk_note 里提到它。mild 威胁：正常评估，但 risk_note 要提及。不要假装没看到威胁；可以判断先做别的，但判断必须显式。";
+
 /// 二阶：先判断结构化教训在当前情境是否适用，再把它落成动作。
 pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。优先级：supported 且情境匹配用 applicable；Candidate 且 confidence<0.5、情境高度相关但证据不足时用 low_confidence_applicable，并在 lesson_usage_plan 里写 use_with_caution；情境模糊用 uncertain；not_applicable_when 命中用 not_applicable。把真正用到的 lesson_id 填进 referenced_lesson_ids。低置信教训可以尝试，但必须承认不确定性；不要把它写成 applicable。";
 
