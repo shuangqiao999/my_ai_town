@@ -289,7 +289,9 @@ impl ResidentRuntime {
                     .collect();
                 s.note_lesson_reference(&ids, world.minutes());
             }
-            if world.features().growth_candidate_acceleration {
+            if world.features().growth_stage1_enabled
+                && world.features().growth_candidate_acceleration
+            {
                 s.record_lesson_usage_feedback(view, world.minutes());
             }
             s.last_action_reflection = Some(view.clone());
@@ -564,12 +566,22 @@ impl ResidentRuntime {
         let outcome_id = format!("outcome:{}", round.id);
         let view = parsed.outcome_view(at);
         s.push_outcome(view.clone());
+        let pre_applicable: std::collections::BTreeSet<String> = pending
+            .pre_view
+            .lesson_applicability
+            .iter()
+            .filter(|item| item.verdict == protocol::LessonApplicabilityVerdict::Applicable)
+            .map(|item| item.lesson_id.clone())
+            .collect();
         for effect in &parsed.outcome_record.lesson_effectiveness {
-            if world.features().growth_candidate_acceleration {
+            if world.features().growth_stage1_enabled
+                && world.features().growth_candidate_acceleration
+            {
                 s.record_lesson_effect_accelerated(
                     &effect.lesson_id,
                     effect.effect,
                     &outcome_id,
+                    pre_applicable.contains(&effect.lesson_id),
                     at,
                 );
             } else {
@@ -797,8 +809,11 @@ impl ResidentRuntime {
                 }
             }
         }
-        let pending_candidates =
-            s.candidate_lessons_from_pending(at, world.features().growth_candidate_acceleration);
+        let pending_candidates = s.candidate_lessons_from_pending(
+            at,
+            world.features().growth_stage1_enabled
+                && world.features().growth_candidate_acceleration,
+        );
         let mut created_from_pending = 0;
         for candidate in pending_candidates {
             if let Some(existing) = new_lessons

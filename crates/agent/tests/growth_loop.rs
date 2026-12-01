@@ -169,12 +169,71 @@ fn accelerated_candidate_upgrades_with_a_second_helpful_result() {
         "l1",
         protocol::LessonEffect::Helpful,
         "outcome:2",
+        true,
         10.0
     ));
     let lesson = &s.lessons["l1"];
     assert_eq!(lesson.status, protocol::LessonStatus::Supported);
     assert!(lesson.confidence >= 0.5);
     assert_eq!(lesson.evidence_for.len(), 2);
+}
+
+#[test]
+fn accelerated_candidate_does_not_upgrade_after_single_helpful() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先确认");
+    s.lessons
+        .insert("l1".into(), structured_lesson("l1", "先确认状态再行动"));
+    assert!(s.record_lesson_effect_accelerated(
+        "l1",
+        protocol::LessonEffect::Helpful,
+        "outcome:1",
+        true,
+        10.0
+    ));
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Candidate);
+    assert_eq!(s.lessons["l1"].evidence_for.len(), 1);
+}
+
+#[test]
+fn helpful_without_pre_applicability_does_not_add_evidence() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先确认");
+    let mut lesson = structured_lesson("l1", "先确认状态再行动");
+    lesson.evidence_for.push(protocol::EvidenceRefView {
+        event_id: "outcome:1".into(),
+        tick: 1.0,
+        outcome_id: "outcome:1".into(),
+        note: "条件待补充".into(),
+    });
+    s.lessons.insert("l1".into(), lesson);
+    assert!(s.record_lesson_effect_accelerated(
+        "l1",
+        protocol::LessonEffect::Helpful,
+        "outcome:2",
+        false,
+        10.0
+    ));
+    let lesson = &s.lessons["l1"];
+    assert_eq!(lesson.status, protocol::LessonStatus::Candidate);
+    assert_eq!(lesson.evidence_for.len(), 1);
+    assert_eq!(lesson.usage_stats.helpful, 1);
+}
+
+#[test]
+fn accelerated_single_harmful_immediately_weakens() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先确认");
+    s.lessons
+        .insert("l1".into(), structured_lesson("l1", "先确认状态再行动"));
+    assert!(s.record_lesson_effect_accelerated(
+        "l1",
+        protocol::LessonEffect::Harmful,
+        "outcome:1",
+        false,
+        10.0
+    ));
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Weakened);
 }
 
 #[test]

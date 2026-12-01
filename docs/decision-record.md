@@ -139,3 +139,25 @@
   - `stable-p2-social-diagnostic`
   - `stable-p0-immediate-consolidation`
   - `stable-p0-tests`
+
+## 补充决策：Candidate 的降级门槛
+
+- 日期：2026-12-01
+- 状态：已采纳
+- 范围：任务 A 的 candidate 加速升级
+
+### 决策
+
+单次 harmful 立即把 Candidate 或 Supported 降为 Weakened。
+
+### 理由
+
+- 升级需要两次同向证据，降级不能比升级更宽松。
+- 一条教训一旦实际害了角色，应立刻降低信任，避免继续套用。
+- 任务 A 只加速“升级”，不提高“降级”门槛。
+
+### 影响
+
+- `record_lesson_effect_accelerated` 收到 harmful 时立即降级。
+- 任务 C 的误用信号仍可在此基础上触发二阶学习。
+- 若未来要改成“连续两次 harmful 才降级”，必须作为单独决策并说明收益。

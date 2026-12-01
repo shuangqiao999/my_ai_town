@@ -140,7 +140,8 @@ impl ResidentRuntime {
         {
             return false;
         }
-        if world.features().growth_candidate_acceleration {
+        if world.features().growth_stage1_enabled && world.features().growth_candidate_acceleration
+        {
             let promoted = s.promote_matured_candidates(
                 world.minutes(),
                 self.growth_rules.candidate_acceleration_minutes,

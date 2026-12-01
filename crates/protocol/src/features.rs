@@ -38,6 +38,8 @@ pub struct FeatureFlags {
     pub speech_invitation_guard: bool,
     /// 停滞复盘与二阶学习最小成功样本保护。
     pub growth_meta_guard: bool,
+    /// 二阶段学习第一组总开关，包含 A/B/C。
+    pub growth_stage1_enabled: bool,
     /// Candidate 的加速升级路径。
     pub growth_candidate_acceleration: bool,
     /// 二阶学习各模块，默认全部启用。

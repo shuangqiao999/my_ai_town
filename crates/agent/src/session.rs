@@ -1261,6 +1261,7 @@ impl Session {
         lesson_id: &str,
         effect: protocol::LessonEffect,
         outcome_id: &str,
+        counts_as_evidence: bool,
         at: f64,
     ) -> bool {
         let Some(lesson) = self.lessons.get_mut(lesson_id) else {
@@ -1269,17 +1270,19 @@ impl Session {
         match effect {
             protocol::LessonEffect::Helpful => {
                 lesson.usage_stats.helpful = lesson.usage_stats.helpful.saturating_add(1);
-                lesson.confidence = (lesson.confidence + 0.05).clamp(0.0, 1.0);
-                push_evidence(
-                    &mut lesson.evidence_for,
-                    evidence_ref(outcome_id, at, "行动结果支持"),
-                );
-                if lesson.status == protocol::LessonStatus::Candidate
-                    && lesson.evidence_for.len() >= 2
-                    && lesson.usage_stats.harmful <= 1
-                {
-                    lesson.status = protocol::LessonStatus::Supported;
-                    lesson.confidence = lesson.confidence.max(0.5);
+                if counts_as_evidence {
+                    lesson.confidence = (lesson.confidence + 0.05).clamp(0.0, 1.0);
+                    push_evidence(
+                        &mut lesson.evidence_for,
+                        evidence_ref(outcome_id, at, "行动结果支持"),
+                    );
+                    if lesson.status == protocol::LessonStatus::Candidate
+                        && lesson.evidence_for.len() >= 2
+                        && lesson.usage_stats.harmful <= 1
+                    {
+                        lesson.status = protocol::LessonStatus::Supported;
+                        lesson.confidence = lesson.confidence.max(0.5);
+                    }
                 }
             }
             protocol::LessonEffect::Harmful => {
@@ -1292,8 +1295,7 @@ impl Session {
                 if matches!(
                     lesson.status,
                     protocol::LessonStatus::Candidate | protocol::LessonStatus::Supported
-                ) && (lesson.usage_stats.harmful >= 2 || lesson.evidence_against.len() >= 2)
-                {
+                ) {
                     lesson.status = protocol::LessonStatus::Weakened;
                 }
             }
