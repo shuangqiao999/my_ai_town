@@ -377,19 +377,10 @@ export interface CharacterStateView {
 }
 
 export type LessonStatus =
-  | 'candidate'
-  | 'supported'
-  | 'weakened'
-  | 'rejected'
-  | 'retired'
-  | 'unstable'
+  'candidate' | 'supported' | 'weakened' | 'rejected' | 'retired' | 'unstable'
 export type LessonConditionKind =
-  | 'situation'
-  | 'target_state'
-  | 'self_state'
-  | 'environment'
-  | 'relationship'
-export type ConditionOperator = '==' | '!=' | '>' | '<' | 'in' | 'not_in'
+  'situation' | 'target_state' | 'self_state' | 'environment' | 'relationship'
+export type ConditionOperator = 'equal' | 'not_equal' | 'greater' | 'less' | 'in' | 'not_in'
 
 export interface LessonConditionView {
   kind: LessonConditionKind
@@ -414,6 +405,8 @@ export interface LessonUsageStatsView {
   last_referenced_at?: number
 }
 
+export type LessonOrigin = 'direct' | 'meta'
+
 export interface LessonView {
   lesson_id: string
   text: string
@@ -428,6 +421,7 @@ export interface LessonView {
   updated_at: number
   parent_lesson_id?: string
   generation: number
+  origin?: LessonOrigin
   speculative?: boolean
 }
 
@@ -496,18 +490,19 @@ export type MisapplicationReason =
   | 'lesson_outdated'
   | 'lesson_overgeneralized'
 
+export type MisapplicationSource =
+  'explicit' | 'failure_attribution' | 'harmful_effect' | 'pre_contradiction' | 'lifecycle_unstable'
+
 export interface MisapplicationSignalView {
   is_misapplication: boolean
+  source?: MisapplicationSource
   misapplied_lesson_id?: string | null
   why_misapplied?: MisapplicationReason | null
   detail: string
 }
 
 export type LessonApplicabilityVerdict =
-  | 'applicable'
-  | 'low_confidence_applicable'
-  | 'not_applicable'
-  | 'uncertain'
+  'applicable' | 'low_confidence_applicable' | 'not_applicable' | 'uncertain'
 
 export interface MatchedConditionView {
   condition_field: string
@@ -523,11 +518,7 @@ export interface LessonApplicabilityView {
   confidence: number
 }
 
-export type LessonUsageKind =
-  | 'direct_guidance'
-  | 'constraint'
-  | 'risk_warning'
-  | 'use_with_caution'
+export type LessonUsageKind = 'direct_guidance' | 'constraint' | 'risk_warning' | 'use_with_caution'
 
 export interface LessonUsagePlanView {
   lesson_id: string
@@ -535,17 +526,15 @@ export interface LessonUsagePlanView {
   how: string
 }
 
-export type LessonRevisionAction =
-  | 'refine'
-  | 'split'
-  | 'merge'
-  | 'weaken'
-  | 'retire'
-  | 'no_change'
+export type LessonRevisionAction = 'refine' | 'split' | 'merge' | 'weaken' | 'retire' | 'no_change'
+
+export type LessonRevisionSource = 'meta_learning' | 'consolidation' | 'lifecycle'
+export type LessonRevisionStatus = 'applied' | 'skipped'
 
 export interface LessonRevisionView {
   lesson_id: string
   action: LessonRevisionAction
+  source?: LessonRevisionSource
   new_applicable_when: LessonConditionView[]
   new_not_applicable_when: LessonConditionView[]
   new_text?: string
@@ -555,6 +544,42 @@ export interface LessonRevisionView {
   rationale: string
   evidence: string[]
   survival_context?: boolean
+}
+
+export interface LessonSnapshotView {
+  text: string
+  confidence: number
+  status: LessonStatus
+  generation: number
+  parent_lesson_id?: string
+}
+
+export interface LessonRevisionRecordView {
+  sim_minutes: number
+  clock: string
+  lesson_id: string
+  action: LessonRevisionAction
+  source: LessonRevisionSource
+  status: LessonRevisionStatus
+  before?: LessonSnapshotView
+  after?: LessonSnapshotView
+  rationale: string
+  evidence: string[]
+  survival_context?: boolean
+}
+
+export type LessonUsageSource = 'pre' | 'post' | 'consolidation'
+
+export interface LessonUsageRecordView {
+  lesson_id: string
+  source: LessonUsageSource
+  verdict: LessonApplicabilityVerdict
+  usage?: LessonUsageKind
+  effect?: LessonEffect
+  outcome_id?: string
+  note?: string
+  sim_minutes: number
+  clock?: string
 }
 
 export interface MetaLearningRecordView {
@@ -675,6 +700,8 @@ export interface ResidentDetailView {
   lessons?: LessonView[]
   pending_revisions?: LessonRevisionView[]
   pending_meta_lessons?: LessonView[]
+  revision_history?: LessonRevisionRecordView[]
+  lesson_usage_records?: LessonUsageRecordView[]
   meta_learning_records?: MetaLearningRecordView[]
   lifecycle_records?: LessonLifecycleRecordView[]
   stagnation_reviews?: StagnationReviewView[]
@@ -722,6 +749,7 @@ export interface ConsolidationRecordView {
   lesson_revisions?: LessonRevisionView[]
   meta_lessons?: LessonView[]
   usage_updates?: LessonUsageUpdateView[]
+  revision_history?: LessonRevisionRecordView[]
   relationship_updates: RelationshipUpdateView[]
   self_model: SelfModelView
   goal_adjustment?: PendingGoalAdjustmentView

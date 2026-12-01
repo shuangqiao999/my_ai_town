@@ -156,6 +156,12 @@ pub const SURVIVAL_SHORT_CIRCUIT_RULE: &str = "如果 observation 标记为 surv
 pub const SURVIVAL_PRE_THREAT_RULE: &str = "求生倾向排第一位。评估草案时先检查 observation.survival_threats_block，并填写 survival_threat_assessment：列出看到的威胁、是否处理、理由和整体决定。severe 威胁：如果草案没有直接处理它，goal_alignment 最高填 medium，risk 至少 medium；你可以在 reason 里说明这个威胁不严重或有更紧急的事，但必须说明理由并承担风险。moderate 威胁：如果草案是非生存动作，risk 至少 low 或 medium，并在 risk_note 里提到它。mild 威胁：正常评估，但 risk_note 要提及。不要假装没看到威胁；可以判断先做别的，但判断必须显式。";
 
 /// 二阶：先判断结构化教训在当前情境是否适用，再把它落成动作。
+pub const META_LESSON_RULE: &str = "structured_lessons 中 origin=meta 的是关于「如何学习和修正经验」的元教训，不是直接的世界行动规则。可以借鉴它的学习方法，但仍要结合当前情境判断；不要把元教训当成普通动作指导重复套用。";
+
+pub const MISAPPLICATION_HARMFUL_DETAIL: &str = "行动结果不利，且行动前引用了这条教训";
+pub const MISAPPLICATION_PRE_CONTRADICTION_DETAIL: &str =
+    "行动前判断不适用或不确定，却仍按直接指导或约束使用";
+
 pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。优先级：supported 且情境匹配用 applicable；Candidate 且 confidence<0.5、情境高度相关但证据不足时用 low_confidence_applicable，并在 lesson_usage_plan 里写 use_with_caution；情境模糊用 uncertain；not_applicable_when 命中用 not_applicable。把真正用到的 lesson_id 填进 referenced_lesson_ids。低置信教训可以尝试，但必须承认不确定性；不要把它写成 applicable。";
 
 /// 断点 1：行动前自省的补登记规则。

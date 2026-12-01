@@ -28,6 +28,9 @@ const PENDING_LESSONS_MAX: usize = 3;
 const META_RECORDS_MAX: usize = 10;
 const LIFECYCLE_RECORDS_MAX: usize = 5;
 const AUTOPILOT_THOUGHTS_MAX: usize = 20;
+const REVISION_HISTORY_MAX: usize = 32;
+const LESSON_USAGE_RECORDS_MAX: usize = 64;
+const PENDING_META_TRIGGERS_MAX: usize = 8;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,12 +68,11 @@ fn one_f64() -> f64 {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LessonUsageFeedback {
+pub struct PendingMetaLearning {
     pub lesson_id: String,
-    pub verdict: protocol::LessonApplicabilityVerdict,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage: Option<protocol::LessonUsageKind>,
-    pub at: f64,
+    pub signal: protocol::MisapplicationSignalView,
+    pub outcome_id: String,
+    pub created_at: f64,
 }
 
 /// 本人最后一次亲眼看见某人时，他在哪。只有看见才更新，不从旧记忆推断当前位置。
@@ -544,7 +546,7 @@ pub struct Session {
     pub pending_lessons: Vec<PendingLesson>,
     /// 最近几次 Pre 对结构化教训的使用反馈；供加速升级和后续审计消费。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub lesson_usage_feedback: Vec<LessonUsageFeedback>,
+    pub lesson_usage_feedback: Vec<protocol::LessonUsageRecordView>,
     #[serde(default)]
     pub autopilot: AutopilotState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -563,11 +565,25 @@ pub struct Session {
     pub pending_revisions: Vec<protocol::LessonRevisionView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_meta_lessons: Vec<protocol::LessonView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_meta_learning: Vec<PendingMetaLearning>,
+    #[serde(default)]
+    pub meta_learning_period_count: u32,
+    #[serde(default)]
+    pub meta_quota_noted: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revision_history: Vec<protocol::LessonRevisionRecordView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_order_deferred_at: Option<f64>,
     /// 上次生命周期审计的世界时刻与整理周期计数。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_lifecycle_run_at: Option<f64>,
     #[serde(default)]
     pub lifecycle_periods: u32,
+    #[serde(default)]
+    pub lifecycle_failures: u32,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub lifecycle_retry_at: f64,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub meta_unstable_flags: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -646,8 +662,15 @@ impl Session {
             lessons: BTreeMap::new(),
             pending_revisions: Vec::new(),
             pending_meta_lessons: Vec::new(),
+            pending_meta_learning: Vec::new(),
+            meta_learning_period_count: 0,
+            meta_quota_noted: false,
+            revision_history: Vec::new(),
+            second_order_deferred_at: None,
             last_lifecycle_run_at: None,
             lifecycle_periods: 0,
+            lifecycle_failures: 0,
+            lifecycle_retry_at: 0.0,
             meta_unstable_flags: BTreeSet::new(),
             meta_learning_records: Vec::new(),
             lifecycle_records: Vec::new(),
@@ -730,8 +753,15 @@ impl Session {
             lessons: self.lessons.clone(),
             pending_revisions: self.pending_revisions.clone(),
             pending_meta_lessons: self.pending_meta_lessons.clone(),
+            pending_meta_learning: self.pending_meta_learning.clone(),
+            meta_learning_period_count: self.meta_learning_period_count,
+            meta_quota_noted: self.meta_quota_noted,
+            revision_history: self.revision_history.clone(),
+            second_order_deferred_at: self.second_order_deferred_at,
             last_lifecycle_run_at: self.last_lifecycle_run_at,
             lifecycle_periods: self.lifecycle_periods,
+            lifecycle_failures: self.lifecycle_failures,
+            lifecycle_retry_at: self.lifecycle_retry_at,
             meta_unstable_flags: self.meta_unstable_flags.clone(),
             meta_learning_records: self.meta_learning_records.clone(),
             lifecycle_records: self.lifecycle_records.clone(),
@@ -816,6 +846,7 @@ impl Session {
         self.queue_lesson_revision(protocol::LessonRevisionView {
             lesson_id: lesson_id.into(),
             action: protocol::LessonRevisionAction::Weaken,
+            source: protocol::LessonRevisionSource::Consolidation,
             new_applicable_when: Vec::new(),
             new_not_applicable_when: Vec::new(),
             new_text: None,
@@ -835,6 +866,64 @@ impl Session {
         push_bounded(&mut self.pending_meta_lessons, lesson, 8);
     }
 
+    pub fn queue_meta_learning(
+        &mut self,
+        lesson_id: &str,
+        signal: protocol::MisapplicationSignalView,
+        outcome_id: &str,
+        at: f64,
+    ) {
+        if lesson_id.trim().is_empty() {
+            return;
+        }
+        if self
+            .pending_meta_learning
+            .iter()
+            .any(|pending| pending.lesson_id == lesson_id && pending.outcome_id == outcome_id)
+        {
+            return;
+        }
+        push_bounded(
+            &mut self.pending_meta_learning,
+            PendingMetaLearning {
+                lesson_id: lesson_id.into(),
+                signal,
+                outcome_id: outcome_id.into(),
+                created_at: at,
+            },
+            PENDING_META_TRIGGERS_MAX,
+        );
+    }
+
+    pub fn take_meta_learning(&mut self) -> Option<PendingMetaLearning> {
+        (!self.pending_meta_learning.is_empty()).then(|| self.pending_meta_learning.remove(0))
+    }
+
+    pub fn meta_learning_quota_available(&self, max: u32) -> bool {
+        max > 0 && self.meta_learning_period_count < max
+    }
+
+    pub fn note_meta_learning_started(&mut self) {
+        self.meta_learning_period_count = self.meta_learning_period_count.saturating_add(1);
+    }
+
+    pub fn reset_meta_learning_period(&mut self) {
+        self.meta_learning_period_count = 0;
+        self.meta_quota_noted = false;
+    }
+
+    pub fn requeue_meta_learning(&mut self, pending: PendingMetaLearning) {
+        push_bounded(
+            &mut self.pending_meta_learning,
+            pending,
+            PENDING_META_TRIGGERS_MAX,
+        );
+    }
+
+    pub fn push_revision_history(&mut self, record: protocol::LessonRevisionRecordView) {
+        push_bounded(&mut self.revision_history, record, REVISION_HISTORY_MAX);
+    }
+
     pub fn push_memory_candidate(&mut self, candidate: MemoryCandidate) {
         push_bounded(
             &mut self.memory_candidates,
@@ -852,12 +941,23 @@ impl Session {
         usage_updates: Vec<protocol::LessonUsageUpdateView>,
         at: f64,
     ) -> protocol::ConsolidationRecordView {
-        for lesson in new_lessons.iter().chain(&meta_lessons) {
+        for lesson in new_lessons.iter() {
             self.lessons
                 .insert(lesson.lesson_id.clone(), lesson.clone());
         }
-        for revision in revisions.clone() {
-            self.apply_lesson_revision(revision, at);
+        for mut lesson in meta_lessons.iter().cloned() {
+            lesson.origin = protocol::LessonOrigin::Meta;
+            self.lessons.insert(lesson.lesson_id.clone(), lesson);
+        }
+        let mut pending = std::mem::take(&mut self.pending_revisions);
+        let mut incoming = revisions.clone();
+        for revision in &mut incoming {
+            revision.source = protocol::LessonRevisionSource::Consolidation;
+        }
+        pending.extend(incoming.iter().cloned());
+        let mut history = Vec::new();
+        for revision in pending {
+            history.push(self.apply_lesson_revision(revision, at));
         }
         for update in &usage_updates {
             let Some(lesson) = self.lessons.get_mut(&update.lesson_id) else {
@@ -871,12 +971,16 @@ impl Session {
             }
             lesson.updated_at = at;
         }
-        self.pending_revisions.clear();
+        for update in &usage_updates {
+            self.record_lesson_usage_consolidation(update, at);
+        }
         self.pending_meta_lessons.clear();
         self.pending_lessons.clear();
         self.memory_candidates.clear();
         self.needs_consolidation_v2 = false;
         self.consolidation_retries = 0;
+        self.note_consolidation_period();
+        self.reset_meta_learning_period();
         let lessons = new_lessons
             .iter()
             .map(|lesson| protocol::ConsolidatedLessonView {
@@ -895,6 +999,7 @@ impl Session {
             lesson_revisions: revisions,
             meta_lessons,
             usage_updates,
+            revision_history: history,
             relationship_updates: Vec::new(),
             self_model: self.self_model.clone(),
             goal_adjustment: self.pending_goal_adjustment.clone(),
@@ -909,6 +1014,21 @@ impl Session {
 
     pub fn lifecycle_due(&self, periods: u32) -> bool {
         periods > 0 && self.lifecycle_periods >= periods
+    }
+
+    pub fn lifecycle_time_due(&self, now: f64, minutes: f64, periods: u32) -> bool {
+        if now < self.lifecycle_retry_at {
+            return false;
+        }
+        let last = self.last_lifecycle_run_at.unwrap_or(0.0);
+        let elapsed = now - last >= minutes;
+        elapsed || self.lifecycle_due(periods)
+    }
+
+    pub fn note_lifecycle_failed(&mut self, now: f64) {
+        self.lifecycle_failures = self.lifecycle_failures.saturating_add(1);
+        let delay = (self.lifecycle_failures as f64 * 10.0).min(120.0);
+        self.lifecycle_retry_at = now + delay;
     }
 
     pub fn apply_lesson_lifecycle(
@@ -963,6 +1083,9 @@ impl Session {
         };
         self.last_lifecycle_run_at = Some(at);
         self.lifecycle_periods = 0;
+        self.lifecycle_failures = 0;
+        self.lifecycle_retry_at = 0.0;
+        self.reset_meta_learning_period();
         self.push_lifecycle(record.clone());
         record
     }
@@ -1027,6 +1150,7 @@ impl Session {
                 updated_at: at,
                 parent_lesson_id: None,
                 generation: 0,
+                origin: protocol::LessonOrigin::Direct,
                 speculative: true,
             });
         }
@@ -1089,7 +1213,12 @@ impl Session {
         promoted
     }
 
-    pub fn record_lesson_usage_feedback(&mut self, view: &protocol::ActionReflectionView, at: f64) {
+    pub fn record_lesson_usage_feedback(
+        &mut self,
+        view: &protocol::ActionReflectionView,
+        at: f64,
+        request_id: u64,
+    ) {
         let usage = |lesson_id: &str| {
             view.lesson_usage_plan
                 .iter()
@@ -1104,17 +1233,102 @@ impl Session {
                 .map_or(protocol::LessonApplicabilityVerdict::Uncertain, |item| {
                     item.verdict
                 });
-            self.lesson_usage_feedback.push(LessonUsageFeedback {
+            self.push_lesson_usage(protocol::LessonUsageRecordView {
                 lesson_id: lesson.lesson_id.clone(),
+                source: protocol::LessonUsageSource::Pre,
                 verdict,
                 usage: usage(&lesson.lesson_id),
-                at,
+                effect: None,
+                outcome_id: format!("pre:{request_id}"),
+                note: String::new(),
+                sim_minutes: at,
+                clock: kernel::clock_string(at),
             });
         }
-        if self.lesson_usage_feedback.len() > 32 {
-            let keep = self.lesson_usage_feedback.len() - 32;
-            self.lesson_usage_feedback.drain(..keep);
+    }
+
+    pub fn record_lesson_usage_post(
+        &mut self,
+        lesson_id: &str,
+        effect: protocol::LessonEffect,
+        outcome_id: &str,
+        at: f64,
+        note: &str,
+        request_id: u64,
+    ) {
+        let verdict = self
+            .lesson_usage_feedback
+            .iter()
+            .rev()
+            .find(|record| {
+                record.lesson_id == lesson_id
+                    && record.source == protocol::LessonUsageSource::Pre
+                    && record.outcome_id == format!("pre:{request_id}")
+            })
+            .map_or(protocol::LessonApplicabilityVerdict::Uncertain, |record| {
+                record.verdict
+            });
+        self.push_lesson_usage(protocol::LessonUsageRecordView {
+            lesson_id: lesson_id.into(),
+            source: protocol::LessonUsageSource::Post,
+            verdict,
+            usage: None,
+            effect: Some(effect),
+            outcome_id: outcome_id.into(),
+            note: note.chars().take(120).collect(),
+            sim_minutes: at,
+            clock: kernel::clock_string(at),
+        });
+    }
+
+    pub fn record_lesson_usage_consolidation(
+        &mut self,
+        update: &protocol::LessonUsageUpdateView,
+        at: f64,
+    ) {
+        let effect = if update.harmful > 0 {
+            Some(protocol::LessonEffect::Harmful)
+        } else if update.helpful > 0 {
+            Some(protocol::LessonEffect::Helpful)
+        } else if update.neutral > 0 {
+            Some(protocol::LessonEffect::Neutral)
+        } else {
+            None
+        };
+        self.push_lesson_usage(protocol::LessonUsageRecordView {
+            lesson_id: update.lesson_id.clone(),
+            source: protocol::LessonUsageSource::Consolidation,
+            verdict: protocol::LessonApplicabilityVerdict::Uncertain,
+            usage: None,
+            effect,
+            outcome_id: String::new(),
+            note: format!(
+                "整理汇总：有用 {} / 一般 {} / 不利 {}",
+                update.helpful, update.neutral, update.harmful
+            ),
+            sim_minutes: at,
+            clock: kernel::clock_string(at),
+        });
+    }
+
+    fn push_lesson_usage(&mut self, record: protocol::LessonUsageRecordView) {
+        if record.lesson_id.trim().is_empty() {
+            return;
         }
+        if let Some(last) = self.lesson_usage_feedback.last() {
+            if last.lesson_id == record.lesson_id
+                && last.source == record.source
+                && last.outcome_id == record.outcome_id
+                && last.effect == record.effect
+            {
+                return;
+            }
+        }
+        push_bounded(
+            &mut self.lesson_usage_feedback,
+            record,
+            LESSON_USAGE_RECORDS_MAX,
+        );
     }
 
     pub fn revision_allowed(&self, revision: &protocol::LessonRevisionView) -> Result<(), String> {
@@ -1139,19 +1353,47 @@ impl Session {
         Ok(())
     }
 
-    fn apply_lesson_revision(&mut self, revision: protocol::LessonRevisionView, at: f64) {
-        if self.revision_allowed(&revision).is_err() {
-            return;
+    fn apply_lesson_revision(
+        &mut self,
+        revision: protocol::LessonRevisionView,
+        at: f64,
+    ) -> protocol::LessonRevisionRecordView {
+        let before = self.lessons.get(&revision.lesson_id).map(snapshot_lesson);
+        let error = self.revision_allowed(&revision).err();
+        if let Some(reason) = error {
+            let record = revision_record(
+                &revision,
+                at,
+                protocol::LessonRevisionStatus::Skipped,
+                before,
+                None,
+                reason,
+            );
+            self.push_revision_history(record.clone());
+            return record;
         }
         let Some(mut lesson) = self.lessons.get(&revision.lesson_id).cloned() else {
-            return;
+            let record = revision_record(
+                &revision,
+                at,
+                protocol::LessonRevisionStatus::Skipped,
+                before,
+                None,
+                "lesson_id 不存在".into(),
+            );
+            self.push_revision_history(record.clone());
+            return record;
         };
         lesson.updated_at = at;
         lesson.generation = lesson.generation.saturating_add(1);
         lesson.speculative = revision.evidence.is_empty();
         match revision.action {
             protocol::LessonRevisionAction::Refine => {
-                if let Some(text) = revision.new_text.filter(|text| !text.trim().is_empty()) {
+                if let Some(text) = revision
+                    .new_text
+                    .clone()
+                    .filter(|text| !text.trim().is_empty())
+                {
                     lesson.text = text.chars().take(160).collect();
                 }
                 if !revision.new_applicable_when.is_empty()
@@ -1198,6 +1440,7 @@ impl Session {
                             updated_at: at,
                             parent_lesson_id: Some(lesson.lesson_id.clone()),
                             generation: lesson.generation,
+                            origin: lesson.origin,
                             speculative: revision.evidence.is_empty(),
                         },
                     );
@@ -1213,6 +1456,7 @@ impl Session {
                 lesson.status = protocol::LessonStatus::Retired;
                 let text = revision
                     .new_text
+                    .clone()
                     .filter(|text| !text.trim().is_empty())
                     .unwrap_or_else(|| lesson.text.clone());
                 let id = self.unique_lesson_id(&format!("{}:merged", lesson.lesson_id));
@@ -1235,6 +1479,7 @@ impl Session {
                         updated_at: at,
                         parent_lesson_id: Some(lesson.lesson_id.clone()),
                         generation: lesson.generation,
+                        origin: lesson.origin,
                         speculative: revision.evidence.is_empty(),
                     },
                 );
@@ -1244,6 +1489,17 @@ impl Session {
             }
         }
         self.lessons.insert(lesson.lesson_id.clone(), lesson);
+        let after = self.lessons.get(&revision.lesson_id).map(snapshot_lesson);
+        let record = revision_record(
+            &revision,
+            at,
+            protocol::LessonRevisionStatus::Applied,
+            before,
+            after,
+            revision.rationale.clone(),
+        );
+        self.push_revision_history(record.clone());
+        record
     }
 
     fn unique_lesson_id(&self, base: &str) -> String {
@@ -1886,8 +2142,49 @@ fn lesson_matches_calls(text: &str, calls: &[ToolCall]) -> bool {
     false
 }
 
+fn snapshot_lesson(lesson: &protocol::LessonView) -> protocol::LessonSnapshotView {
+    protocol::LessonSnapshotView {
+        text: lesson.text.clone(),
+        confidence: lesson.confidence,
+        status: lesson.status,
+        generation: lesson.generation,
+        parent_lesson_id: lesson.parent_lesson_id.clone().unwrap_or_default(),
+    }
+}
+
+fn revision_record(
+    revision: &protocol::LessonRevisionView,
+    at: f64,
+    status: protocol::LessonRevisionStatus,
+    before: Option<protocol::LessonSnapshotView>,
+    after: Option<protocol::LessonSnapshotView>,
+    reason: String,
+) -> protocol::LessonRevisionRecordView {
+    protocol::LessonRevisionRecordView {
+        sim_minutes: at,
+        clock: kernel::clock_string(at),
+        lesson_id: revision.lesson_id.clone(),
+        action: revision.action,
+        source: revision.source,
+        status,
+        before,
+        after,
+        rationale: if revision.rationale.trim().is_empty() {
+            reason
+        } else {
+            revision.rationale.chars().take(160).collect()
+        },
+        evidence: revision.evidence.clone(),
+        survival_context: revision.survival_context,
+    }
+}
+
 fn is_zero_u32(value: &u32) -> bool {
     *value == 0
+}
+
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
 }
 
 fn push_bounded<T>(list: &mut Vec<T>, value: T, max: usize) {

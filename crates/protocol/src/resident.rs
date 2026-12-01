@@ -322,6 +322,10 @@ pub struct ResidentDetailView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_meta_lessons: Vec<crate::LessonView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revision_history: Vec<crate::LessonRevisionRecordView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lesson_usage_records: Vec<crate::LessonUsageRecordView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meta_learning_records: Vec<crate::MetaLearningRecordView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lifecycle_records: Vec<crate::LessonLifecycleRecordView>,
@@ -547,6 +551,8 @@ pub struct ConsolidationRecordView {
     pub meta_lessons: Vec<crate::LessonView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub usage_updates: Vec<crate::LessonUsageUpdateView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revision_history: Vec<crate::LessonRevisionRecordView>,
     pub relationship_updates: Vec<RelationshipUpdateView>,
     pub self_model: SelfModelView,
     pub goal_adjustment: Option<PendingGoalAdjustmentView>,

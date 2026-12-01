@@ -379,6 +379,8 @@ impl ResidentRuntime {
         if world.features().growth_pre_reflection_v3 && !survival_priority_mode {
             system.push_str("\n\n");
             system.push_str(prompts::STRUCTURED_LESSON_RULE);
+            system.push_str("\n\n");
+            system.push_str(prompts::META_LESSON_RULE);
         }
         if survival_emergency.is_some() {
             system.push_str("\n\n");

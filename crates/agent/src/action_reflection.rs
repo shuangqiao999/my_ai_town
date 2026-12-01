@@ -526,6 +526,7 @@ mod tests {
             updated_at: 0.0,
             parent_lesson_id: None,
             generation: 0,
+            origin: protocol::LessonOrigin::Direct,
             speculative: true,
         }
     }

@@ -437,6 +437,7 @@ fn survival_secondary_lesson_is_weighted_and_waits_for_consolidation() {
             updated_at: 0.0,
             parent_lesson_id: None,
             generation: 0,
+            origin: protocol::LessonOrigin::Direct,
             speculative: false,
         },
     );

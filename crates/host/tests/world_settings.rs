@@ -73,7 +73,7 @@ fn worldview_reaches_existing_and_new_residents_survives_restart_and_reset_requi
         .with_file_name("world.json.before-prefab-setup-v1");
     assert_eq!(std::fs::read(backup.join("world.json")).unwrap(), original);
     assert_eq!(state(&mut ws), current);
-    let migrated = town.saved(|v| v["schema_version"] == 8);
+    let migrated = town.saved(|v| v["schema_version"] == 9);
     assert!(migrated["world_settings"].get("prefab_setup").is_none());
     assert_eq!(
         migrated["world_settings"]["worldview"],

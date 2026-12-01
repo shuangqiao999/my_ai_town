@@ -313,7 +313,7 @@ fn pre_lesson_usage_feedback_is_recorded() {
         }]
     }))
     .unwrap();
-    s.record_lesson_usage_feedback(&view, 7.0);
+    s.record_lesson_usage_feedback(&view, 7.0, 7);
     assert_eq!(s.lesson_usage_feedback.len(), 1);
     assert_eq!(
         s.lesson_usage_feedback[0].verdict,
@@ -611,7 +611,12 @@ fn post_lesson_queues_consolidation_and_clears_after_reply() {
             })
         )]
     ));
-    assert!(r.session("r1").unwrap().needs_consolidation_v2);
+    assert!(r
+        .session("r1")
+        .unwrap()
+        .in_flight
+        .as_ref()
+        .is_some_and(|stamp| stamp.kind == protocol::RequestKind::ConsolidationV2));
     let consolidation = request(&mut r, &mut w);
     assert_eq!(
         consolidation.stamp.kind,
@@ -952,6 +957,7 @@ fn invalid_consolidation_revisions_are_rejected_individually() {
     let mut revision = protocol::LessonRevisionView {
         lesson_id: "missing".into(),
         action: protocol::LessonRevisionAction::Refine,
+        source: protocol::LessonRevisionSource::Consolidation,
         new_applicable_when: Vec::new(),
         new_not_applicable_when: Vec::new(),
         new_text: None,
@@ -1112,6 +1118,7 @@ fn structured_lesson(id: &str, text: &str) -> protocol::LessonView {
         updated_at: 1.0,
         parent_lesson_id: None,
         generation: 0,
+        origin: protocol::LessonOrigin::Direct,
         speculative: false,
     }
 }
@@ -1141,6 +1148,7 @@ fn consolidation_v2_applies_revisions_usage_and_new_lessons() {
     s.pending_revisions.push(protocol::LessonRevisionView {
         lesson_id: "l1".into(),
         action: protocol::LessonRevisionAction::Refine,
+        source: protocol::LessonRevisionSource::Consolidation,
         new_applicable_when: vec![protocol::LessonConditionView {
             kind: protocol::LessonConditionKind::Situation,
             field: "alone".into(),
@@ -1165,6 +1173,7 @@ fn consolidation_v2_applies_revisions_usage_and_new_lessons() {
         vec![protocol::LessonRevisionView {
             lesson_id: "l1".into(),
             action: protocol::LessonRevisionAction::Refine,
+            source: protocol::LessonRevisionSource::Consolidation,
             new_applicable_when: vec![protocol::LessonConditionView {
                 kind: protocol::LessonConditionKind::Situation,
                 field: "alone".into(),
@@ -1200,6 +1209,13 @@ fn consolidation_v2_applies_revisions_usage_and_new_lessons() {
     assert!(s.pending_meta_lessons.is_empty());
     assert_eq!(record.new_lessons.len(), 1);
     assert_eq!(record.meta_lessons.len(), 1);
+    assert_eq!(s.revision_history.len(), 2);
+    assert_eq!(record.revision_history.len(), 2);
+    assert!(record
+        .revision_history
+        .iter()
+        .all(|history| history.status == protocol::LessonRevisionStatus::Applied));
+    assert!(s.lessons["m1"].origin == protocol::LessonOrigin::Meta);
 }
 
 #[test]
@@ -1238,6 +1254,85 @@ fn lifecycle_audit_transitions_and_resets_the_period_counter() {
     assert_eq!(s.lifecycle_periods, 0);
     assert_eq!(s.last_lifecycle_run_at, Some(30.0));
     assert!(!s.lifecycle_due(3));
+}
+
+#[test]
+fn lifecycle_time_trigger_does_not_need_a_consolidation_period() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "经验也要更新");
+    assert!(s.lifecycle_time_due(1440.0, 1440.0, 3));
+    s.last_lifecycle_run_at = Some(1440.0);
+    assert!(!s.lifecycle_time_due(1500.0, 1440.0, 3));
+    s.last_lifecycle_run_at = Some(0.0);
+    s.note_lifecycle_failed(1500.0);
+    assert!(!s.lifecycle_time_due(1505.0, 1440.0, 3));
+    assert!(s.lifecycle_time_due(1510.0, 1440.0, 3));
+}
+
+#[test]
+fn usage_records_keep_pre_and_post_sources_without_double_counting() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "用前用后都记");
+    let lesson = structured_lesson("l1", "先确认再行动");
+    s.lessons.insert("l1".into(), lesson);
+    let usage = protocol::LessonUsageRecordView {
+        lesson_id: "l1".into(),
+        source: protocol::LessonUsageSource::Pre,
+        verdict: protocol::LessonApplicabilityVerdict::Applicable,
+        usage: Some(protocol::LessonUsageKind::DirectGuidance),
+        effect: None,
+        outcome_id: "pre:7".into(),
+        note: String::new(),
+        sim_minutes: 1.0,
+        clock: "D1 07:00".into(),
+    };
+    s.lesson_usage_feedback.push(usage.clone());
+    s.record_lesson_usage_post(
+        "l1",
+        protocol::LessonEffect::Helpful,
+        "outcome:1",
+        2.0,
+        "有效",
+        7,
+    );
+    s.record_lesson_usage_post(
+        "l1",
+        protocol::LessonEffect::Helpful,
+        "outcome:1",
+        2.0,
+        "有效",
+        7,
+    );
+    assert_eq!(s.lesson_usage_feedback.len(), 2);
+    assert_eq!(
+        s.lesson_usage_feedback[1].source,
+        protocol::LessonUsageSource::Post
+    );
+    assert_eq!(
+        s.lesson_usage_feedback[1].verdict,
+        protocol::LessonApplicabilityVerdict::Applicable
+    );
+}
+
+#[test]
+fn meta_learning_queue_dedups_and_stops_at_the_period_quota() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "误用要复盘");
+    let signal = protocol::MisapplicationSignalView {
+        is_misapplication: true,
+        source: protocol::MisapplicationSource::Explicit,
+        misapplied_lesson_id: Some("l1".into()),
+        why_misapplied: None,
+        detail: "测试".into(),
+    };
+    s.queue_meta_learning("l1", signal.clone(), "outcome:1", 1.0);
+    s.queue_meta_learning("l1", signal.clone(), "outcome:1", 1.0);
+    assert_eq!(s.pending_meta_learning.len(), 1);
+    assert!(s.meta_learning_quota_available(1));
+    s.note_meta_learning_started();
+    assert!(!s.meta_learning_quota_available(1));
+    s.reset_meta_learning_period();
+    assert!(s.meta_learning_quota_available(1));
 }
 
 #[test]

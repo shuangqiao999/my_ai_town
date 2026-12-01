@@ -124,7 +124,7 @@ impl ResidentRuntime {
         lesson_id: &str,
         signal: &protocol::MisapplicationSignalView,
         outcome_id: &str,
-    ) {
+    ) -> bool {
         if !world.features().growth_meta_learning
             || !world.features().growth_post_review_v2
             || !s.action_reflection
@@ -132,11 +132,22 @@ impl ResidentRuntime {
             || (world.features().growth_meta_guard
                 && s.behavior.successful_outcomes < self.behavior_rules.meta_learning_min_outcomes)
         {
-            return;
+            return false;
         }
         let Some(lesson) = s.lessons.get(lesson_id) else {
-            return;
+            return false;
         };
+        if lesson.origin == protocol::LessonOrigin::Meta {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "meta_learning_recursion_blocked",
+                    json!({"lesson_id": lesson_id}),
+                ),
+            );
+            return false;
+        }
         let body = json!({
             "task": "教训误用诊断：输出 JSON 修正，不执行动作。",
             "time": world.clock(),
@@ -156,7 +167,7 @@ impl ResidentRuntime {
             prompts::meta_learning_system(),
             body,
             vec![growth::meta_learning_tool()],
-        );
+        )
     }
 
     pub(super) fn begin_consolidation_v2(&mut self, world: &World, s: &mut Session) -> bool {
@@ -204,12 +215,12 @@ impl ResidentRuntime {
         )
     }
 
-    pub(super) fn begin_lesson_lifecycle(&mut self, world: &World, s: &mut Session) {
+    pub(super) fn begin_lesson_lifecycle(&mut self, world: &World, s: &mut Session) -> bool {
         if !world.features().growth_lesson_lifecycle
             || !s.action_reflection
             || s.in_flight.is_some()
         {
-            return;
+            return false;
         }
         let body = json!({
             "task": "教训生命周期审计：输出 JSON 状态转换，不执行动作。",
@@ -231,7 +242,7 @@ impl ResidentRuntime {
             prompts::lesson_lifecycle_system(),
             body,
             vec![growth::lesson_lifecycle_tool()],
-        );
+        )
     }
 
     /// 周期整理成功后发起一次人格校准；额度不足或没有成长能力时跳过。

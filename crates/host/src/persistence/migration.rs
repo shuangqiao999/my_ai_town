@@ -9,7 +9,7 @@ use crate::fnv::fnv1a;
 use crate::HostError;
 use serde_json::Value;
 
-pub(super) const SCHEMA_VERSION: u32 = 8;
+pub(super) const SCHEMA_VERSION: u32 = 9;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Backup {
@@ -25,6 +25,7 @@ pub(super) enum Backup {
     DepartedPossession,
     /// 预制开局加入持久化计划，升级前完整保留原档。
     PrefabSetup,
+    LessonHistory,
     /// 道具目录等内容变化，旧 world_key 仍在兼容表里；接受前完整保留原档。
     Content,
 }
@@ -33,6 +34,7 @@ impl Backup {
     pub(super) fn suffix(&self) -> &'static str {
         match self {
             Backup::PrefabSetup => ".before-prefab-setup-v1",
+            Backup::LessonHistory => ".before-lesson-history-v1",
             Backup::Weather => ".before-weather-v1",
             Backup::Avatar => ".before-avatar-v1",
             Backup::Physiology => ".before-physiology-v1",
@@ -45,6 +47,7 @@ impl Backup {
     pub(super) fn label(&self) -> &'static str {
         match self {
             Backup::PrefabSetup => "预制开局恢复加入前的原始存档",
+            Backup::LessonHistory => "二阶教训审计加入前的原始存档",
             Backup::Weather => "天气加入前的原始存档",
             Backup::Avatar => "化身加入前的原始存档",
             Backup::Physiology => "生理状态升级备份",
@@ -64,6 +67,7 @@ impl Backup {
             | Backup::History
             | Backup::DepartedPossession
             | Backup::PrefabSetup
+            | Backup::LessonHistory
             | Backup::Content => None,
         }
     }
@@ -135,6 +139,10 @@ pub(super) fn migrate(mut value: Value) -> Result<Migration, HostError> {
     if from_version < 8 {
         backups.push(Backup::PrefabSetup);
         value["schema_version"] = Value::from(8);
+    }
+    if from_version < 9 {
+        backups.push(Backup::LessonHistory);
+        value["schema_version"] = Value::from(9);
     }
     let file: SaveFile = serde_json::from_value(value)
         .map_err(|e| HostError::Save(format!("存档格式不兼容，原文件已保留：{e}")))?;

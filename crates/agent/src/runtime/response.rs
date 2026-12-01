@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     conversation::{Message, ModelError, ModelReply, Role, ToolCall, Usage},
-    prompts,
+    observation, prompts,
     session::{KnownPrefix, RequestStamp, Session},
     tools::{self, ToolContext, ToolError, ToolErrorKind, ToolName, ToolOutcome},
 };
@@ -383,7 +383,7 @@ impl ResidentRuntime {
             if world.features().growth_stage1_enabled
                 && world.features().growth_candidate_acceleration
             {
-                s.record_lesson_usage_feedback(view, world.minutes());
+                s.record_lesson_usage_feedback(view, world.minutes(), round.id);
             }
             s.last_action_reflection = Some(view.clone());
             let note = view.memory_note.trim();
@@ -687,6 +687,16 @@ impl ResidentRuntime {
             } else {
                 s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
             }
+            if s.lessons.contains_key(&effect.lesson_id) {
+                s.record_lesson_usage_post(
+                    &effect.lesson_id,
+                    effect.effect,
+                    &outcome_id,
+                    at,
+                    &effect.reason,
+                    round.id,
+                );
+            }
         }
         let model_neglect = parsed
             .outcome_record
@@ -759,32 +769,32 @@ impl ResidentRuntime {
             s.survival_neglect_streak = 0;
         }
         s.push_outcome(view.clone());
-        let mut meta_trigger = None;
-        if !survival_neglect {
-            if let Some(signal) = &parsed.outcome_record.misapplication_signal {
-                if signal.is_misapplication {
-                    if let Some(id) = signal.misapplied_lesson_id.as_deref() {
-                        s.mark_lesson_misapplied(id, &outcome_id, at);
-                        meta_trigger = Some(id.to_string());
-                    }
-                }
+        if !survival_neglect && world.features().growth_meta_learning {
+            let signals = super::misapplication::detect(
+                &pending.pre_view,
+                &parsed.outcome_record,
+                &s.lessons,
+            );
+            for signal in signals {
+                let Some(lesson_id) = signal.misapplied_lesson_id.clone() else {
+                    continue;
+                };
+                s.mark_lesson_misapplied(&lesson_id, &outcome_id, at);
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "misapplication_detected",
+                        json!({
+                            "lesson_id": lesson_id,
+                            "source": signal.source.as_str(),
+                            "detail": signal.detail
+                        }),
+                    )
+                    .request(round.id),
+                );
+                s.queue_meta_learning(&lesson_id, signal, &outcome_id, at);
             }
-        }
-        if !survival_neglect
-            && meta_trigger.is_none()
-            && parsed
-                .outcome_record
-                .failure_attribution
-                .as_ref()
-                .is_some_and(|failure| {
-                    failure.kind == protocol::FailureAttributionKind::LessonMisapplication
-                })
-        {
-            meta_trigger = parsed
-                .outcome_record
-                .failure_attribution
-                .as_ref()
-                .and_then(|failure| failure.lesson_id.clone());
         }
         if let Some(lesson_id) = secondary_lesson.filter(|_| {
             world.features().survival_growth_boundary && world.features().growth_pending_lessons
@@ -822,18 +832,6 @@ impl ResidentRuntime {
                 tags: parsed.memory_candidate.tags.clone(),
             });
         }
-        if let Some(lesson_id) = meta_trigger {
-            let signal =
-                view.misapplication_signal
-                    .clone()
-                    .unwrap_or(protocol::MisapplicationSignalView {
-                        is_misapplication: true,
-                        misapplied_lesson_id: Some(lesson_id.clone()),
-                        why_misapplied: None,
-                        detail: String::new(),
-                    });
-            self.begin_meta_learning(world, s, &lesson_id, &signal, &outcome_id);
-        }
         self.ledger_close(round.id, RequestStatus::Adopted, "行动后归因已记录");
         self.record(
             world,
@@ -849,6 +847,7 @@ impl ResidentRuntime {
             )
             .request(round.id),
         );
+        self.finish_growth_chain(world, s);
     }
 
     fn settle_meta_learning(
@@ -878,12 +877,15 @@ impl ResidentRuntime {
             self.ledger_close(round.id, RequestStatus::Failed, "元学习指向的教训不存在");
             return;
         }
-        let record = parsed.view(at);
+        let mut record = parsed.view(at);
+        record.revision.source = protocol::LessonRevisionSource::MetaLearning;
         if record.revision.action != protocol::LessonRevisionAction::NoChange {
             s.queue_lesson_revision(record.revision.clone());
         }
-        if let Some(meta_lesson) = record.meta_lesson.clone() {
-            s.queue_meta_lesson(meta_lesson);
+        if let Some(mut meta_lesson) = record.meta_lesson.clone() {
+            meta_lesson.origin = protocol::LessonOrigin::Meta;
+            s.queue_meta_lesson(meta_lesson.clone());
+            record.meta_lesson = Some(meta_lesson);
         }
         if record.meta_unstable {
             s.meta_unstable_flags.insert(lesson_id.clone());
@@ -891,6 +893,12 @@ impl ResidentRuntime {
                 lesson.status = protocol::LessonStatus::Unstable;
                 lesson.updated_at = at;
             }
+        }
+        if world.features().growth_consolidation_v2
+            && (record.revision.action != protocol::LessonRevisionAction::NoChange
+                || record.meta_lesson.is_some())
+        {
+            s.needs_consolidation_v2 = true;
         }
         s.push_meta_learning(record.clone());
         self.ledger_close(round.id, RequestStatus::Adopted, "元学习修正已登记");
@@ -908,6 +916,7 @@ impl ResidentRuntime {
             )
             .request(round.id),
         );
+        self.finish_growth_chain(world, s);
     }
 
     fn settle_consolidation_v2(
@@ -976,6 +985,7 @@ impl ResidentRuntime {
                         updated_at: at,
                         parent_lesson_id: None,
                         generation: 0,
+                        origin: protocol::LessonOrigin::Direct,
                         speculative: true,
                     });
                 }
@@ -1121,6 +1131,7 @@ impl ResidentRuntime {
             .filter(|p| p.validate().is_ok());
         let Some(parsed) = parsed else {
             self.ledger_close(round.id, RequestStatus::Failed, "生命周期审计结果无效");
+            s.note_lifecycle_failed(world.minutes());
             self.finish_growth_chain(world, s);
             return;
         };
@@ -1131,6 +1142,16 @@ impl ResidentRuntime {
             .transitions
             .into_iter()
             .filter(|transition| s.lessons.contains_key(&transition.lesson_id))
+            .collect();
+        let meta_transitions: Vec<_> = transitions
+            .iter()
+            .filter(|transition| {
+                matches!(
+                    transition.to_status,
+                    protocol::LessonStatus::Unstable | protocol::LessonStatus::Rejected
+                )
+            })
+            .map(|transition| (transition.lesson_id.clone(), transition.reason.clone()))
             .collect();
         let record = s.apply_lesson_lifecycle(&summary, transitions, at);
         self.ledger_close(round.id, RequestStatus::Adopted, "生命周期审计已应用");
@@ -1149,6 +1170,28 @@ impl ResidentRuntime {
             )
             .request(round.id),
         );
+        if world.features().growth_meta_learning {
+            let outcome_id = format!("lifecycle:{}", round.id);
+            for (lesson_id, reason) in meta_transitions {
+                if s.lessons
+                    .get(&lesson_id)
+                    .is_some_and(|lesson| lesson.origin == protocol::LessonOrigin::Direct)
+                {
+                    s.queue_meta_learning(
+                        &lesson_id,
+                        protocol::MisapplicationSignalView {
+                            is_misapplication: true,
+                            source: protocol::MisapplicationSource::LifecycleUnstable,
+                            misapplied_lesson_id: Some(lesson_id.clone()),
+                            why_misapplied: None,
+                            detail: reason.chars().take(120).collect(),
+                        },
+                        &outcome_id,
+                        at,
+                    );
+                }
+            }
+        }
         self.finish_growth_chain(world, s);
     }
 
@@ -1750,20 +1793,124 @@ impl ResidentRuntime {
         true
     }
 
-    fn finish_growth_chain(&mut self, world: &World, s: &mut Session) {
+    pub(super) fn finish_growth_chain(&mut self, world: &World, s: &mut Session) {
+        if !world.features().growth
+            && !world.features().growth_consolidation_v2
+            && !world.features().growth_meta_learning
+            && !world.features().growth_lesson_lifecycle
+        {
+            return;
+        }
+        if self.survival_priority(world, s) {
+            if s.second_order_deferred_at.is_none() {
+                s.second_order_deferred_at = Some(world.minutes());
+                self.record(
+                    world,
+                    s,
+                    Trace::new("second_order_deferred_survival", json!({})),
+                );
+            }
+            return;
+        }
+        if s.second_order_deferred_at.take().is_some() {
+            self.record(world, s, Trace::new("second_order_resumed", json!({})));
+        }
+        if self.advance_meta_learning(world, s) {
+            return;
+        }
         if self.advance_consolidation(world, s) {
             return;
         }
         if world.features().growth_lesson_lifecycle
-            && s.lifecycle_due(self.growth_rules.lesson_lifecycle_periods)
+            && s.lifecycle_time_due(
+                world.minutes(),
+                self.growth_rules.lesson_lifecycle_minutes,
+                self.growth_rules.lesson_lifecycle_periods,
+            )
         {
-            self.begin_lesson_lifecycle(world, s);
+            if !self.begin_lesson_lifecycle(world, s) {
+                s.note_lifecycle_failed(world.minutes());
+            }
             return;
         }
         if s.needs_calibration {
             s.needs_calibration = false;
             self.begin_calibration(world, s);
         }
+    }
+
+    pub(super) fn advance_meta_learning(&mut self, world: &World, s: &mut Session) -> bool {
+        if !world.features().growth_meta_learning
+            || !s.action_reflection
+            || s.in_flight.is_some()
+            || s.pending_meta_learning.is_empty()
+        {
+            return false;
+        }
+        if !s.meta_learning_quota_available(self.growth_rules.meta_learning_max_per_period) {
+            if !s.meta_quota_noted {
+                s.meta_quota_noted = true;
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "meta_learning_quota_exhausted",
+                        json!({
+                            "pending": s.pending_meta_learning.len(),
+                            "max": self.growth_rules.meta_learning_max_per_period
+                        }),
+                    ),
+                );
+            }
+            return false;
+        }
+        while let Some(pending) = s.take_meta_learning() {
+            let Some(lesson) = s.lessons.get(&pending.lesson_id) else {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "meta_learning_skipped",
+                        json!({"lesson_id": pending.lesson_id, "reason": "lesson_missing"}),
+                    ),
+                );
+                continue;
+            };
+            if lesson.origin == protocol::LessonOrigin::Meta {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "meta_learning_recursion_blocked",
+                        json!({"lesson_id": pending.lesson_id}),
+                    ),
+                );
+                continue;
+            }
+            if self.begin_meta_learning(
+                world,
+                s,
+                &pending.lesson_id,
+                &pending.signal,
+                &pending.outcome_id,
+            ) {
+                s.note_meta_learning_started();
+                return true;
+            }
+            s.requeue_meta_learning(pending);
+            return false;
+        }
+        false
+    }
+
+    pub(super) fn survival_priority(&self, world: &World, s: &Session) -> bool {
+        if s.autopilot.active {
+            return true;
+        }
+        world.actor(&s.actor_id).is_some_and(|actor| {
+            observation::survival_emergency(world, &s.actor_id, actor, &self.behavior_rules)
+                .is_some()
+        })
     }
 }
 
@@ -1932,5 +2079,72 @@ mod tests {
         assert!(trace.iter().any(|record| record.event == "growth_gave_up"));
         assert!(!runtime.advance_consolidation(&world, &mut session));
         assert!(runtime.drain_trace().is_empty());
+    }
+
+    #[test]
+    fn survival_priority_defers_meta_learning_until_recovered() {
+        let (mut world, mut runtime, mut session) = exhausted_runtime();
+        world.set_features(protocol::FeatureFlags {
+            growth: true,
+            growth_consolidation_v2: true,
+            growth_post_review_v2: true,
+            growth_meta_learning: true,
+            ..Default::default()
+        });
+        session.needs_consolidation_v2 = false;
+        session.daily.tokens = 0;
+        session.lessons.insert(
+            "l1".into(),
+            protocol::LessonView {
+                lesson_id: "l1".into(),
+                text: "先看再动".into(),
+                applicable_when: Vec::new(),
+                not_applicable_when: Vec::new(),
+                confidence: 0.5,
+                evidence_for: Vec::new(),
+                evidence_against: Vec::new(),
+                usage_stats: Default::default(),
+                status: protocol::LessonStatus::Supported,
+                created_at: 0.0,
+                updated_at: 0.0,
+                parent_lesson_id: None,
+                generation: 0,
+                origin: protocol::LessonOrigin::Direct,
+                speculative: false,
+            },
+        );
+        session.queue_meta_learning(
+            "l1",
+            protocol::MisapplicationSignalView {
+                is_misapplication: true,
+                source: protocol::MisapplicationSource::Explicit,
+                misapplied_lesson_id: Some("l1".into()),
+                why_misapplied: None,
+                detail: "测试".into(),
+            },
+            "outcome:1",
+            430.0,
+        );
+        session.autopilot.active = true;
+        runtime.finish_growth_chain(&world, &mut session);
+        assert_eq!(session.pending_meta_learning.len(), 1);
+        assert!(session.in_flight.is_none());
+        assert!(session.second_order_deferred_at.is_some());
+        assert!(runtime
+            .drain_trace()
+            .iter()
+            .any(|record| record.event == "second_order_deferred_survival"));
+
+        session.autopilot.active = false;
+        runtime.finish_growth_chain(&world, &mut session);
+        assert!(session.pending_meta_learning.is_empty());
+        assert!(session
+            .in_flight
+            .as_ref()
+            .is_some_and(|stamp| stamp.kind == RequestKind::MetaLearningReview));
+        assert!(runtime
+            .drain_trace()
+            .iter()
+            .any(|record| record.event == "second_order_resumed"));
     }
 }

@@ -27,6 +27,7 @@ mod growth;
 mod input;
 mod invitations;
 mod ledger;
+mod misapplication;
 mod pending;
 mod recovery;
 mod reflection;
@@ -434,7 +435,7 @@ impl ResidentRuntime {
                 && session.pending.is_empty()
                 && session.pause_reason().is_none()
             {
-                self.advance_consolidation(world, &mut session);
+                self.finish_growth_chain(world, &mut session);
             }
             if running
                 && wants_request(world, &session)

@@ -563,6 +563,8 @@ impl ResidentRuntime {
             lessons: s.lessons.values().cloned().collect(),
             pending_revisions: s.pending_revisions.clone(),
             pending_meta_lessons: s.pending_meta_lessons.clone(),
+            revision_history: s.revision_history.clone(),
+            lesson_usage_records: s.lesson_usage_feedback.clone(),
             meta_learning_records: s.meta_learning_records.clone(),
             lifecycle_records: s.lifecycle_records.clone(),
             stagnation_reviews: s.stagnation_reviews.clone(),

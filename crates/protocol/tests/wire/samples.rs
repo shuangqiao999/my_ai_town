@@ -42,6 +42,53 @@ fn action_result() -> ActionResult {
     }
 }
 
+fn lesson_view(id: &str, text: &str, origin: LessonOrigin) -> LessonView {
+    LessonView {
+        lesson_id: id.into(),
+        text: text.into(),
+        applicable_when: vec![LessonConditionView {
+            kind: LessonConditionKind::Situation,
+            field: "people_here".into(),
+            operator: ConditionOperator::Equal,
+            value: json!([]),
+            description: "独自一人".into(),
+        }],
+        not_applicable_when: Vec::new(),
+        confidence: 0.7,
+        evidence_for: vec![EvidenceRefView {
+            event_id: "e1".into(),
+            tick: 430.0,
+            outcome_id: "outcome:9".into(),
+            note: "重复出现".into(),
+        }],
+        evidence_against: Vec::new(),
+        usage_stats: LessonUsageStatsView {
+            referenced: 2,
+            helpful: 1,
+            neutral: 0,
+            harmful: 0,
+            last_referenced_at: Some(431.0),
+        },
+        status: LessonStatus::Supported,
+        created_at: 420.0,
+        updated_at: 431.0,
+        parent_lesson_id: None,
+        generation: 1,
+        origin,
+        speculative: false,
+    }
+}
+
+fn lesson_snapshot(text: &str) -> LessonSnapshotView {
+    LessonSnapshotView {
+        text: text.into(),
+        confidence: 0.6,
+        status: LessonStatus::Candidate,
+        generation: 0,
+        parent_lesson_id: String::new(),
+    }
+}
+
 fn agent_view() -> ResidentAgentView {
     ResidentAgentView {
         state: AgentState::Waiting,
@@ -283,10 +330,11 @@ fn detail_view() -> ResidentDetailView {
         life: None,
         employments: vec![],
         leases: vec![],
-        lessons: vec![],
+        lessons: vec![lesson_view("l1", "先确认再行动", LessonOrigin::Direct)],
         pending_revisions: vec![LessonRevisionView {
             lesson_id: "l1".into(),
             action: LessonRevisionAction::Weaken,
+            source: LessonRevisionSource::Consolidation,
             new_applicable_when: vec![],
             new_not_applicable_when: vec![],
             new_text: None,
@@ -297,9 +345,79 @@ fn detail_view() -> ResidentDetailView {
             evidence: vec!["outcome:9".into()],
             survival_context: true,
         }],
-        pending_meta_lessons: vec![],
-        meta_learning_records: vec![],
-        lifecycle_records: vec![],
+        pending_meta_lessons: vec![lesson_view(
+            "m1",
+            "先分清情境再套用经验",
+            LessonOrigin::Meta,
+        )],
+        revision_history: vec![LessonRevisionRecordView {
+            sim_minutes: 432.0,
+            clock: "D1 07:12".into(),
+            lesson_id: "l1".into(),
+            action: LessonRevisionAction::Weaken,
+            source: LessonRevisionSource::MetaLearning,
+            status: LessonRevisionStatus::Applied,
+            before: Some(lesson_snapshot("先确认再行动")),
+            after: Some(lesson_snapshot("先确认情境再行动")),
+            rationale: "条件不足".into(),
+            evidence: vec!["outcome:9".into()],
+            survival_context: false,
+        }],
+        lesson_usage_records: vec![LessonUsageRecordView {
+            lesson_id: "l1".into(),
+            source: LessonUsageSource::Post,
+            verdict: LessonApplicabilityVerdict::Applicable,
+            usage: Some(LessonUsageKind::DirectGuidance),
+            effect: Some(LessonEffect::Harmful),
+            outcome_id: "outcome:9".into(),
+            note: "行动结果不利".into(),
+            sim_minutes: 432.0,
+            clock: "D1 07:12".into(),
+        }],
+        meta_learning_records: vec![MetaLearningRecordView {
+            sim_minutes: 432.0,
+            clock: "D1 07:12".into(),
+            original_lesson_id: "l1".into(),
+            diagnosis: "条件太宽".into(),
+            detail: "只适用于独自一人".into(),
+            evidence: vec!["outcome:9".into()],
+            revision: LessonRevisionView {
+                lesson_id: "l1".into(),
+                action: LessonRevisionAction::Refine,
+                source: LessonRevisionSource::MetaLearning,
+                new_applicable_when: vec![],
+                new_not_applicable_when: vec![],
+                new_text: None,
+                split_into: vec![],
+                merge_with: vec![],
+                new_confidence: Some(0.6),
+                rationale: "补条件".into(),
+                evidence: vec!["outcome:9".into()],
+                survival_context: false,
+            },
+            meta_lesson: Some(lesson_view(
+                "m1",
+                "先分清情境再套用经验",
+                LessonOrigin::Meta,
+            )),
+            perception_note: "把猜测当成事实".into(),
+            meta_unstable: false,
+        }],
+        lifecycle_records: vec![LessonLifecycleRecordView {
+            sim_minutes: 433.0,
+            clock: "D1 07:13".into(),
+            period_summary: "退休一条旧经验".into(),
+            transitions: vec![LessonTransitionView {
+                lesson_id: "l2".into(),
+                from_status: LessonStatus::Supported,
+                to_status: LessonStatus::Retired,
+                reason: "环境变化".into(),
+                evidence: vec!["e3".into()],
+            }],
+            retired_lessons: vec!["l2".into()],
+            revived_lessons: vec![],
+            unstable_lessons: vec![],
+        }],
         stagnation_reviews: vec![],
         autopilot_thoughts: vec![AutopilotThoughtView {
             sim_minutes: 432.0,

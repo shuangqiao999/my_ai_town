@@ -1,6 +1,7 @@
 {
   "last_seen_staleness_minutes": 60,
   "lesson_lifecycle_periods": 3,
+  "lesson_lifecycle_minutes": 1440,
   "meta_learning_max_per_period": 3,
   "candidate_acceleration_minutes": 300
 }

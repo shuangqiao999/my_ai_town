@@ -393,6 +393,7 @@ pub fn apply_reflection(
         lesson_revisions: Vec::new(),
         meta_lessons: Vec::new(),
         usage_updates: Vec::new(),
+        revision_history: Vec::new(),
         relationship_updates,
         self_model: session.self_model.clone(),
         goal_adjustment: session.pending_goal_adjustment.clone(),

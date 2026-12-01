@@ -20,6 +20,7 @@ pub struct GrowthRules {
     pub last_seen_staleness_minutes: f64,
     /// 每多少个整理周期运行一次教训生命周期审计。
     pub lesson_lifecycle_periods: u32,
+    pub lesson_lifecycle_minutes: f64,
     /// 同一整理周期最多触发多少次元学习复盘。
     pub meta_learning_max_per_period: u32,
     /// Candidate 无第二证据、无反例时自动升级的等待分钟数。
@@ -31,6 +32,7 @@ impl Default for GrowthRules {
         Self {
             last_seen_staleness_minutes: 60.0,
             lesson_lifecycle_periods: 3,
+            lesson_lifecycle_minutes: 1440.0,
             meta_learning_max_per_period: 3,
             candidate_acceleration_minutes: 300.0,
         }
@@ -42,6 +44,9 @@ impl GrowthRules {
         if !self.last_seen_staleness_minutes.is_finite() || self.last_seen_staleness_minutes <= 0.0
         {
             return Err("last_seen_staleness_minutes 必须是正数".into());
+        }
+        if !self.lesson_lifecycle_minutes.is_finite() || self.lesson_lifecycle_minutes <= 0.0 {
+            return Err("lesson_lifecycle_minutes 必须是正数".into());
         }
         if self.lesson_lifecycle_periods == 0 || self.meta_learning_max_per_period == 0 {
             return Err(
@@ -388,6 +393,7 @@ impl PostActionReviewV2Reply {
             misapplication_signal: record.misapplication_signal.as_ref().map(|signal| {
                 protocol::MisapplicationSignalView {
                     is_misapplication: signal.is_misapplication,
+                    source: protocol::MisapplicationSource::Explicit,
                     misapplied_lesson_id: signal
                         .misapplied_lesson_id
                         .clone()
@@ -590,6 +596,7 @@ impl LessonInput {
             updated_at: at,
             parent_lesson_id: self.parent_lesson_id.clone(),
             generation: self.generation,
+            origin: protocol::LessonOrigin::Direct,
             speculative: false,
         }
     }

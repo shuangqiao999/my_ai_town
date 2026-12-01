@@ -288,7 +288,7 @@ fn possessed_tide_winner_releases_the_client_and_restores_new_and_legacy_saves()
     }
     town.shutdown();
     let migrated = read_json(&town.save());
-    assert_eq!(migrated["schema_version"], 8);
+    assert_eq!(migrated["schema_version"], 9);
     assert!(migrated["world"]["actors"][&resident]
         .get("possession")
         .is_none());
