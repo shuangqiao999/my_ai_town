@@ -8,6 +8,82 @@ fn reviewing_runtime(w: &mut kernel::World) -> ResidentRuntime {
     r
 }
 
+fn consolidation_after_post_lesson(
+) -> (kernel::World, ResidentRuntime, agent::runtime::AgentRequest) {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_post_review_v2: true,
+        growth_pending_lessons: true,
+        growth_consolidation_v2: true,
+        ..Default::default()
+    });
+    let mut r = reviewing_runtime(&mut w);
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "先去乙地",
+        vec![tool_call(
+            "draft-move",
+            "run_actions",
+            json!({"actions":[{"intent":{"verb":"前往","locale":"loc_b"}}]})
+        )]
+    ));
+    let review = request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&review.messages.last().unwrap().content).unwrap();
+    let confirm = body["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect::<Vec<_>>();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &review,
+        "",
+        vec![reflection_call(confirm, false)]
+    ));
+    w.step(3.0);
+    assert!(r.poll(&mut w, true).is_empty());
+    let post = request(&mut r, &mut w);
+    assert_eq!(post.stamp.kind, protocol::RequestKind::PostActionReviewV2);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &post,
+        "",
+        vec![tool_call(
+            "post-v2",
+            "submit_post_review_v2",
+            json!({
+                "outcome_record": {
+                    "summary": "到了乙地",
+                    "prediction_accuracy": "accurate",
+                    "goal_progress": "advanced",
+                    "goal_note": "按计划推进",
+                    "unexpected_effects": [],
+                    "lesson": "先确认状态再行动",
+                    "confidence_delta": 0.05,
+                    "failure_attribution": {"kind":"none","explanation":""},
+                    "lesson_effectiveness": [],
+                    "misapplication_signal": null
+                },
+                "memory_candidate": {"text":"", "importance":0.0, "tags":[]}
+            })
+        )]
+    ));
+    let consolidation = request(&mut r, &mut w);
+    assert_eq!(
+        consolidation.stamp.kind,
+        protocol::RequestKind::ConsolidationV2
+    );
+    (w, r, consolidation)
+}
+
 fn reflection_call(
     calls: Vec<serde_json::Value>,
     correction: bool,
@@ -32,6 +108,32 @@ fn reflection_call(
     )
 }
 
+fn reflection_call_with_goal(
+    calls: Vec<serde_json::Value>,
+    suggested_goal: &str,
+) -> agent::conversation::ToolCall {
+    tool_call(
+        "self-review-goal",
+        "submit_action_reflection",
+        json!({
+            "internal_thought": "先去乙地",
+            "reflection": {
+                "self_question": "现在就走吗？",
+                "predicted_outcome": "会到乙地",
+                "goal_alignment": "high",
+                "risk": "low",
+                "risk_note": "没有危险",
+                "alternative_considered": "无",
+                "correction_needed": false
+            },
+            "decision": {"calls": calls, "confidence": 0.9, "reason": "按计划走"},
+            "memory_note": "",
+            "should_register_goal": true,
+            "suggested_goal": suggested_goal
+        }),
+    )
+}
+
 fn post_call(importance: f64) -> agent::conversation::ToolCall {
     tool_call(
         "post",
@@ -49,6 +151,96 @@ fn post_call(importance: f64) -> agent::conversation::ToolCall {
             "memory_candidate": {"text": "先确认目的地再出发。", "importance": importance, "tags": ["goal"]}
         }),
     )
+}
+
+#[test]
+fn consolidation_marks_low_quality_when_unknown_revisions_exceed_half() {
+    let (mut w, mut r, consolidation) = consolidation_after_post_lesson();
+    r.drain_trace();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "consolidation",
+            "submit_consolidation_v2",
+            json!({
+                "consolidation_record": {
+                    "period_summary": "整理",
+                    "new_lessons": [{
+                        "lesson_id": "valid-lesson",
+                        "text": "先确认状态再行动",
+                        "applicable_when": [],
+                        "not_applicable_when": [],
+                        "confidence": 0.6,
+                        "generation": 0
+                    }],
+                    "lesson_revisions": [
+                        {"lesson_id":"missing-one","action":"refine"},
+                        {"lesson_id":"missing-two","action":"refine"}
+                    ],
+                    "meta_lessons": [],
+                    "usage_updates": []
+                }
+            })
+        )]
+    ));
+    let trace = r.drain_trace();
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "consolidation_low_quality"));
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "consolidation_skipped_revision"));
+    assert!(r
+        .session("r1")
+        .unwrap()
+        .lessons
+        .contains_key("valid-lesson"));
+}
+
+#[test]
+fn consolidation_does_not_mark_low_quality_at_half_unknown_revisions() {
+    let (mut w, mut r, consolidation) = consolidation_after_post_lesson();
+    r.drain_trace();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "consolidation",
+            "submit_consolidation_v2",
+            json!({
+                "consolidation_record": {
+                    "period_summary": "整理",
+                    "new_lessons": [{
+                        "lesson_id": "base-lesson",
+                        "text": "原教训",
+                        "applicable_when": [],
+                        "not_applicable_when": [],
+                        "confidence": 0.5,
+                        "generation": 0
+                    }],
+                    "lesson_revisions": [
+                        {"lesson_id":"base-lesson","action":"refine","new_text":"细化后的教训"},
+                        {"lesson_id":"missing","action":"refine"}
+                    ],
+                    "meta_lessons": [],
+                    "usage_updates": []
+                }
+            })
+        )]
+    ));
+    let trace = r.drain_trace();
+    assert!(!trace
+        .iter()
+        .any(|record| record.event == "consolidation_low_quality"));
+    assert_eq!(
+        r.session("r1").unwrap().lessons["base-lesson"].text,
+        "细化后的教训"
+    );
 }
 
 #[test]
@@ -91,6 +283,92 @@ fn reflection_growth_queues_consolidation_without_repeating() {
         protocol::RequestKind::ConsolidationV2
     );
     assert!(r.poll(&mut w, true).is_empty(), "同一批不应重复排队");
+}
+
+#[test]
+fn suggested_goal_forces_set_goal_and_clears_the_hint() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        goal_registration_guard: true,
+        ..Default::default()
+    });
+    let mut r = reviewing_runtime(&mut w);
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "先去乙地",
+        vec![tool_call(
+            "draft-move",
+            "run_actions",
+            json!({"actions":[{"intent":{"verb":"前往","locale":"loc_b"}}]})
+        )]
+    ));
+    let review = request(&mut r, &mut w);
+    assert_eq!(review.stamp.kind, protocol::RequestKind::ActionReflection);
+    let body: serde_json::Value =
+        serde_json::from_str(&review.messages.last().unwrap().content).unwrap();
+    let confirm = body["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect::<Vec<_>>();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &review,
+        "",
+        vec![reflection_call_with_goal(confirm, "去公告栏看看")]
+    ));
+    r.set_action_reflection("r1", false);
+    w.step(3.0);
+
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(body["intent_without_goal"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|hint| hint["intent"] == "去公告栏看看" && hint["confidence"] == "high"));
+    assert!(reply_with(&mut r, &mut w, &q, "再想想", vec![]));
+
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(&mut r, &mut w, &q, "再想想", vec![]));
+
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(body["goal_enforcement"]["message"]
+        .as_str()
+        .is_some_and(|text| text.contains("set_goal")));
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "",
+        vec![tool_call(
+            "set-goal",
+            "set_goal",
+            json!({
+                "id": "notice-goal",
+                "title": "去公告栏看看",
+                "condition": {"kind":"action","verb":"前往","locale":"loc_b"},
+                "status": "active"
+            })
+        )]
+    ));
+    assert!(r.session("r1").unwrap().goals.contains_key("notice-goal"));
+
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(!body
+        .as_object()
+        .is_some_and(|body| body.contains_key("intent_without_goal")
+            || body.contains_key("goal_enforcement")));
 }
 
 #[test]

@@ -1652,3 +1652,81 @@ fn screen(kind: RequestKind, name: Option<ToolName>, important_new: bool) -> Opt
     (important_new && name.is_some_and(ToolName::changes_world))
         .then(|| ToolError::new(ToolErrorKind::Outdated, prompts::STALE_AFTER_NOTICE))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::budget::{Account, Limits};
+    use crate::session::Session;
+    use kernel::{props::Catalog, Topology, World};
+    use std::collections::BTreeMap;
+
+    fn exhausted_runtime() -> (World, ResidentRuntime, Session) {
+        let data: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/two_places.json")).unwrap();
+        let catalog = Catalog::from_json(include_str!("../../tests/fixtures/props.json")).unwrap();
+        let rules =
+            protocol::NeedRules::parse(include_str!("../../tests/fixtures/needs_rules.json"))
+                .unwrap();
+        let mut world = World::new(
+            Topology::from_json(&data.to_string(), &catalog).unwrap(),
+            420.0,
+            rules,
+        );
+        world.spawn("r1", "阿树", "loc_a").unwrap();
+        world.enable_agent("r1").unwrap();
+        world.set_features(protocol::FeatureFlags {
+            growth: true,
+            growth_consolidation_v2: true,
+            ..Default::default()
+        });
+        let limits = Limits::default();
+        let mut session = Session::new(1, "r1", "先观察");
+        session.action_reflection = true;
+        session.needs_consolidation_v2 = true;
+        session.daily = Account {
+            day: kernel::calendar::day_index(420.0),
+            calls: 0,
+            tokens: limits.tokens_per_day,
+            input_tokens: 0,
+            cache_hit_tokens: 0,
+        };
+        let state = crate::runtime::RuntimeState {
+            schema_version: 1,
+            epoch: 1,
+            next_request: 0,
+            next_session: 1,
+            sessions: BTreeMap::from([("r1".into(), session.clone())]),
+            limits,
+            lifetime: Account::default(),
+            last_dispatched: None,
+            bytes_per_token: 3.5,
+            requests: Default::default(),
+        };
+        let mut runtime = crate::runtime::ResidentRuntime::with_state(state).unwrap();
+        let session = runtime.state.sessions.remove("r1").unwrap();
+        (world, runtime, session)
+    }
+
+    #[test]
+    fn consolidation_retries_three_times_then_gives_up() {
+        let (world, mut runtime, mut session) = exhausted_runtime();
+        for _ in 0..3 {
+            assert!(runtime.advance_consolidation(&world, &mut session));
+        }
+        assert!(!session.needs_consolidation_v2);
+        assert_eq!(session.consolidation_retries, 0);
+        let trace = runtime.drain_trace();
+        let retries: Vec<_> = trace
+            .iter()
+            .filter(|record| record.event == "consolidation_retry")
+            .collect();
+        assert_eq!(retries.len(), 3);
+        assert!(retries
+            .windows(2)
+            .all(|pair| pair[0].sim_minutes == pair[1].sim_minutes));
+        assert!(trace.iter().any(|record| record.event == "growth_gave_up"));
+        assert!(!runtime.advance_consolidation(&world, &mut session));
+        assert!(runtime.drain_trace().is_empty());
+    }
+}
