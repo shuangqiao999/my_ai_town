@@ -133,12 +133,12 @@ impl ResidentRuntime {
         );
     }
 
-    pub(super) fn begin_consolidation_v2(&mut self, world: &World, s: &mut Session) {
+    pub(super) fn begin_consolidation_v2(&mut self, world: &World, s: &mut Session) -> bool {
         if !world.features().growth_consolidation_v2
             || !s.action_reflection
             || s.in_flight.is_some()
         {
-            return;
+            return false;
         }
         let body = json!({
             "task": "结构化教训整理：输出 JSON，不执行动作。",
@@ -161,7 +161,7 @@ impl ResidentRuntime {
             prompts::consolidation_v2_system(),
             body,
             vec![growth::consolidation_v2_tool()],
-        );
+        )
     }
 
     pub(super) fn begin_lesson_lifecycle(&mut self, world: &World, s: &mut Session) {
@@ -227,7 +227,7 @@ impl ResidentRuntime {
         system: String,
         body: Value,
         tools: Vec<Value>,
-    ) {
+    ) -> bool {
         let request_id = s.last_request_id;
         let tools_json = serde_json::to_string(&tools).expect("工具定义可序列化");
         let messages = vec![
@@ -248,7 +248,7 @@ impl ResidentRuntime {
                 )
                 .request(request_id),
             );
-            return;
+            return false;
         }
         self.state.next_request += 1;
         let stamp = crate::session::RequestStamp {
@@ -283,6 +283,7 @@ impl ResidentRuntime {
                 .request(request.stamp.id),
         );
         self.queued_growth_requests.push(request);
+        true
     }
 
     pub(super) fn store_pending_post_review(&mut self, actor: &str, pending: PendingPostReview) {

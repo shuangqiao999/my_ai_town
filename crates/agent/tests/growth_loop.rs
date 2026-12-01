@@ -278,6 +278,99 @@ fn a_chat_speech_gets_reflection_and_post_review() {
     assert!(w.active_chat("r1").is_some());
 }
 #[test]
+fn pending_lessons_trigger_consolidation_and_clear_after_it() {
+    use agent::notebook::{apply_reflection, ReflectionBatch, ReflectionUpdate};
+    use agent::session::Session;
+    let w = world();
+    let mut s = Session::new(1, "r1", "先确认状态够再动身");
+    s.add_pending_lesson("先确认状态够再动身", "outcome:1", 1.0);
+    s.notebook.request = Some(ReflectionBatch {
+        from: 0,
+        through: 1,
+        day: 0,
+        event_ids: vec![1],
+        reason: "测试待整理教训".into(),
+    });
+    let update: ReflectionUpdate = serde_json::from_value(json!({
+        "through_event": 1,
+        "summary": "这一天只有日常动作。",
+        "notes": []
+    }))
+    .unwrap();
+    apply_reflection(&w, &mut s, update).unwrap();
+    assert!(s.needs_consolidation_v2);
+
+    let candidates = s.candidate_lessons_from_pending(10.0);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].confidence, 0.3);
+    assert!(candidates[0].speculative);
+    s.apply_consolidation_v2("整理", candidates, Vec::new(), Vec::new(), Vec::new(), 10.0);
+    assert!(s.pending_lessons.is_empty());
+    assert!(!s.needs_consolidation_v2);
+    assert_eq!(s.lessons.len(), 1);
+}
+
+#[test]
+fn pending_candidates_skip_emotions_and_merge_similar_lessons() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察");
+    let mut existing = structured_lesson("l1", "先确认状态再行动");
+    existing.evidence_for.push(protocol::EvidenceRefView {
+        event_id: "outcome:1".into(),
+        tick: 1.0,
+        outcome_id: "outcome:1".into(),
+        note: "条件待补充".into(),
+    });
+    s.lessons.insert("l1".into(), existing);
+    s.pending_lessons.push(agent::session::PendingLesson {
+        text: "先确认状态够再行动".into(),
+        source_outcome_id: "outcome:2".into(),
+        created_at: 2.0,
+        applied: false,
+        applied_at: None,
+        repeated: 1,
+    });
+    s.pending_lessons.push(agent::session::PendingLesson {
+        text: "我有点累".into(),
+        source_outcome_id: "outcome:3".into(),
+        created_at: 2.0,
+        applied: false,
+        applied_at: None,
+        repeated: 1,
+    });
+    let candidates = s.candidate_lessons_from_pending(5.0);
+    assert!(candidates.is_empty());
+    assert_eq!(s.lessons["l1"].evidence_for.len(), 2);
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Supported);
+}
+
+#[test]
+fn invalid_consolidation_revisions_are_rejected_individually() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察");
+    let mut rejected = structured_lesson("l1", "旧教训");
+    rejected.status = protocol::LessonStatus::Rejected;
+    s.lessons.insert("l1".into(), rejected);
+    let mut revision = protocol::LessonRevisionView {
+        lesson_id: "missing".into(),
+        action: protocol::LessonRevisionAction::Refine,
+        new_applicable_when: Vec::new(),
+        new_not_applicable_when: Vec::new(),
+        new_text: None,
+        split_into: Vec::new(),
+        merge_with: Vec::new(),
+        new_confidence: None,
+        rationale: String::new(),
+        evidence: Vec::new(),
+    };
+    assert!(s.revision_allowed(&revision).is_err());
+    revision.lesson_id = "l1".into();
+    assert!(s.revision_allowed(&revision).is_err());
+    revision.action = protocol::LessonRevisionAction::Retire;
+    assert!(s.revision_allowed(&revision).is_ok());
+}
+
+#[test]
 fn consolidation_updates_bounded_mental_models() {
     use agent::notebook::{apply_reflection, ReflectionBatch, ReflectionUpdate};
     use agent::session::Session;

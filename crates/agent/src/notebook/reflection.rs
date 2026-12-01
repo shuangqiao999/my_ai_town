@@ -400,7 +400,10 @@ pub fn apply_reflection(
     session.push_consolidation(record);
     session.memory_candidates.clear();
     session.needs_calibration = growth;
-    session.needs_consolidation_v2 = growth;
+    session.needs_consolidation_v2 = growth
+        || !session.pending_lessons.is_empty()
+        || !session.pending_revisions.is_empty()
+        || !session.pending_meta_lessons.is_empty();
     session.note_consolidation_period();
     Ok(())
 }

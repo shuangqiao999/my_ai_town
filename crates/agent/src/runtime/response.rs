@@ -731,7 +731,31 @@ impl ResidentRuntime {
             return;
         };
         let at = world.minutes();
-        let (mut new_lessons, revisions, meta_lessons, usage_updates) = parsed.views(at);
+        let pending_before = s.pending_lessons.len();
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "consolidation_input_pending_lessons",
+                json!({"count": pending_before}),
+            )
+            .request(round.id),
+        );
+        let (new_lessons, revisions, meta_lessons, usage_updates) = parsed.views(at);
+        let (mut new_lessons, skipped_new) = new_lessons
+            .into_iter()
+            .partition::<Vec<_>, _>(|lesson| !s.lessons.contains_key(&lesson.lesson_id));
+        if !skipped_new.is_empty() {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_skipped_new_lesson",
+                    json!({"count": skipped_new.len()}),
+                )
+                .request(round.id),
+            );
+        }
         if new_lessons.is_empty() && s.lessons.is_empty() {
             if let Some(latest) = s.consolidation_records.last() {
                 for (index, lesson) in latest.lessons.iter().take(5).enumerate() {
@@ -755,30 +779,99 @@ impl ResidentRuntime {
                 }
             }
         }
-        let known: std::collections::BTreeSet<String> = s
-            .lessons
-            .keys()
-            .cloned()
-            .chain(new_lessons.iter().map(|lesson| lesson.lesson_id.clone()))
-            .chain(meta_lessons.iter().map(|lesson| lesson.lesson_id.clone()))
-            .collect();
-        if new_lessons
-            .iter()
-            .chain(&meta_lessons)
-            .any(|lesson| s.lessons.contains_key(&lesson.lesson_id))
-            || revisions
+        let pending_candidates = s.candidate_lessons_from_pending(at);
+        let mut created_from_pending = 0;
+        for candidate in pending_candidates {
+            if let Some(existing) = new_lessons
+                .iter_mut()
+                .find(|lesson| crate::session::lesson_similar(&lesson.text, &candidate.text))
+            {
+                for evidence in candidate.evidence_for {
+                    if !existing
+                        .evidence_for
+                        .iter()
+                        .any(|item| item.outcome_id == evidence.outcome_id)
+                    {
+                        existing.evidence_for.push(evidence);
+                    }
+                }
+                continue;
+            }
+            new_lessons.push(candidate);
+            created_from_pending += 1;
+        }
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "consolidation_created_from_pending",
+                json!({"count": created_from_pending}),
+            )
+            .request(round.id),
+        );
+        let total_revisions = revisions.len();
+        let mut revisions_kept = Vec::new();
+        let mut skipped_revisions = Vec::new();
+        for revision in revisions {
+            let new_status = new_lessons
                 .iter()
-                .any(|revision| !known.contains(&revision.lesson_id))
-        {
-            self.ledger_close(round.id, RequestStatus::Failed, "结构化整理引用了未知教训");
-            self.finish_after_consolidation(world, s);
-            return;
+                .chain(&meta_lessons)
+                .find(|lesson| lesson.lesson_id == revision.lesson_id)
+                .map(|lesson| lesson.status);
+            let allowed = match new_status {
+                Some(status) => {
+                    if matches!(
+                        status,
+                        protocol::LessonStatus::Rejected | protocol::LessonStatus::Retired
+                    ) {
+                        Err("新教训状态不允许这类修正".to_string())
+                    } else {
+                        Ok(())
+                    }
+                }
+                None => s.revision_allowed(&revision),
+            };
+            match allowed {
+                Ok(()) => revisions_kept.push(revision),
+                Err(reason) => skipped_revisions.push(json!({
+                    "lesson_id": revision.lesson_id,
+                    "action": revision.action,
+                    "reason": reason
+                })),
+            }
+        }
+        let skipped_count = skipped_revisions.len();
+        if !skipped_revisions.is_empty() {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_skipped_revision",
+                    json!({"count": skipped_count, "skipped": skipped_revisions}),
+                )
+                .request(round.id),
+            );
+        }
+        let low_quality = total_revisions > 0 && skipped_count * 2 > total_revisions;
+        if low_quality {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_low_quality",
+                    json!({
+                        "total_revisions": total_revisions,
+                        "skipped_revisions": skipped_revisions.len()
+                    }),
+                )
+                .request(round.id),
+            );
         }
         let summary = parsed.consolidation_record.period_summary.clone();
         let record = s.apply_consolidation_v2(
             &summary,
             new_lessons,
-            revisions,
+            revisions_kept,
             meta_lessons,
             usage_updates,
             at,
@@ -794,7 +887,8 @@ impl ResidentRuntime {
                     "lessons": record.new_lessons.len(),
                     "revisions": record.lesson_revisions.len(),
                     "meta_lessons": record.meta_lessons.len(),
-                    "usage_updates": record.usage_updates.len()
+                    "usage_updates": record.usage_updates.len(),
+                    "low_quality": low_quality
                 }),
             )
             .request(round.id),
@@ -1419,8 +1513,29 @@ impl ResidentRuntime {
 
     fn finish_growth_chain(&mut self, world: &World, s: &mut Session) {
         if world.features().growth_consolidation_v2 && s.needs_consolidation_v2 {
-            s.needs_consolidation_v2 = false;
-            self.begin_consolidation_v2(world, s);
+            if self.begin_consolidation_v2(world, s) {
+                s.needs_consolidation_v2 = false;
+                s.consolidation_retries = 0;
+            } else {
+                s.consolidation_retries = s.consolidation_retries.saturating_add(1);
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "consolidation_retry",
+                        json!({"attempt": s.consolidation_retries}),
+                    ),
+                );
+                if s.consolidation_retries >= 3 {
+                    s.needs_consolidation_v2 = false;
+                    s.consolidation_retries = 0;
+                    self.record(
+                        world,
+                        s,
+                        Trace::new("growth_gave_up", json!({"kind": "consolidation"})),
+                    );
+                }
+            }
             return;
         }
         if world.features().growth_lesson_lifecycle

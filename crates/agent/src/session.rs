@@ -533,6 +533,8 @@ pub struct Session {
     #[serde(default)]
     pub needs_consolidation_v2: bool,
     #[serde(default)]
+    pub consolidation_retries: u32,
+    #[serde(default)]
     pub behavior: crate::behavior::BehaviorGuard,
     #[serde(flatten)]
     wake: Wake,
@@ -595,6 +597,7 @@ impl Session {
             replan_note: None,
             needs_calibration: false,
             needs_consolidation_v2: false,
+            consolidation_retries: 0,
             behavior: Default::default(),
             wake: Default::default(),
             streaks: Default::default(),
@@ -674,6 +677,7 @@ impl Session {
             replan_note: self.replan_note.clone(),
             needs_calibration: self.needs_calibration,
             needs_consolidation_v2: self.needs_consolidation_v2,
+            consolidation_retries: self.consolidation_retries,
             behavior: self.behavior.clone(),
             wake: self.wake.clone(),
             streaks: self.streaks.clone(),
@@ -762,7 +766,10 @@ impl Session {
         }
         self.pending_revisions.clear();
         self.pending_meta_lessons.clear();
+        self.pending_lessons.clear();
         self.memory_candidates.clear();
+        self.needs_consolidation_v2 = false;
+        self.consolidation_retries = 0;
         let lessons = new_lessons
             .iter()
             .map(|lesson| protocol::ConsolidatedLessonView {
@@ -853,7 +860,100 @@ impl Session {
         record
     }
 
+    pub fn candidate_lessons_from_pending(&mut self, at: f64) -> Vec<protocol::LessonView> {
+        let mut pending = self.pending_lessons.clone();
+        pending.sort_by(|a, b| {
+            b.repeated
+                .cmp(&a.repeated)
+                .then(b.created_at.total_cmp(&a.created_at))
+        });
+        let mut created = Vec::new();
+        for lesson in pending {
+            if !is_actionable_lesson(&lesson.text) {
+                continue;
+            }
+            if let Some(id) = self
+                .lessons
+                .iter()
+                .find(|(_, existing)| lesson_similar(&existing.text, &lesson.text))
+                .map(|(id, _)| id.clone())
+            {
+                self.add_lesson_evidence(&id, &lesson.source_outcome_id, lesson.created_at, at);
+                continue;
+            }
+            if created
+                .iter()
+                .any(|existing: &protocol::LessonView| lesson_similar(&existing.text, &lesson.text))
+                || created.len() >= 3
+            {
+                continue;
+            }
+            let id = self.unique_lesson_id(&format!("lesson:pending:{at}:{}", created.len() + 1));
+            created.push(protocol::LessonView {
+                lesson_id: id,
+                text: lesson.text.chars().take(160).collect(),
+                applicable_when: Vec::new(),
+                not_applicable_when: Vec::new(),
+                confidence: 0.3,
+                evidence_for: vec![evidence_ref(
+                    &lesson.source_outcome_id,
+                    lesson.created_at,
+                    "条件待补充",
+                )],
+                evidence_against: Vec::new(),
+                usage_stats: Default::default(),
+                status: protocol::LessonStatus::Candidate,
+                created_at: at,
+                updated_at: at,
+                parent_lesson_id: None,
+                generation: 0,
+                speculative: true,
+            });
+        }
+        created
+    }
+
+    pub fn add_lesson_evidence(&mut self, lesson_id: &str, outcome_id: &str, tick: f64, at: f64) {
+        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+            return;
+        };
+        push_evidence(
+            &mut lesson.evidence_for,
+            evidence_ref(outcome_id, tick, "重复经验补充"),
+        );
+        lesson.updated_at = at;
+        if lesson.status == protocol::LessonStatus::Candidate && lesson.evidence_for.len() >= 2 {
+            lesson.status = protocol::LessonStatus::Supported;
+            lesson.confidence = lesson.confidence.max(0.5);
+        }
+    }
+
+    pub fn revision_allowed(&self, revision: &protocol::LessonRevisionView) -> Result<(), String> {
+        let lesson = self
+            .lessons
+            .get(&revision.lesson_id)
+            .ok_or_else(|| "lesson_id 不存在".to_string())?;
+        if revision.action == protocol::LessonRevisionAction::NoChange {
+            return Ok(());
+        }
+        if revision.action == protocol::LessonRevisionAction::Retire {
+            return (lesson.status != protocol::LessonStatus::Retired)
+                .then_some(())
+                .ok_or_else(|| "已退休的教训不能再次退休".into());
+        }
+        if matches!(
+            lesson.status,
+            protocol::LessonStatus::Rejected | protocol::LessonStatus::Retired
+        ) {
+            return Err("教训状态不允许这类修正".into());
+        }
+        Ok(())
+    }
+
     fn apply_lesson_revision(&mut self, revision: protocol::LessonRevisionView, at: f64) {
+        if self.revision_allowed(&revision).is_err() {
+            return;
+        }
         let Some(mut lesson) = self.lessons.get(&revision.lesson_id).cloned() else {
             return;
         };
@@ -1464,7 +1564,22 @@ fn push_evidence(list: &mut Vec<protocol::EvidenceRefView>, value: protocol::Evi
     list.push(value);
 }
 
-fn lesson_similar(a: &str, b: &str) -> bool {
+fn is_actionable_lesson(text: &str) -> bool {
+    const EMOTION: [&str; 14] = [
+        "累", "饿", "渴", "害怕", "担心", "焦虑", "难过", "开心", "高兴", "生气", "紧张", "孤独",
+        "疲惫", "安心",
+    ];
+    const ACTION: [&str; 22] = [
+        "去", "先", "再", "别", "不要", "要", "需要", "确认", "带", "问", "看", "查", "找", "避开",
+        "离开", "喝", "吃", "休息", "准备", "等", "使用", "告诉",
+    ];
+    if !EMOTION.iter().any(|word| text.contains(word)) {
+        return true;
+    }
+    ACTION.iter().any(|word| text.contains(word))
+}
+
+pub(crate) fn lesson_similar(a: &str, b: &str) -> bool {
     let chars = |text: &str| -> BTreeSet<char> {
         text.chars()
             .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
