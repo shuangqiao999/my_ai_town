@@ -62,6 +62,8 @@ pub struct BehaviorGuard {
     pub forced_waits: u32,
     #[serde(default)]
     pub survival_priority_rounds: u32,
+    #[serde(default)]
+    pub goal_intent_rounds: u32,
 }
 
 impl BehaviorGuard {

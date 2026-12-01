@@ -12,12 +12,14 @@ use serde_json::Value;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct GoalUpdate {
-    id: String,
+    #[serde(default)]
+    id: Option<String>,
     title: String,
     /// 新目标必填；更新时省略即沿用原条件。
     #[serde(default)]
     condition: Option<GoalCondition>,
-    status: GoalStatus,
+    #[serde(default)]
+    status: Option<GoalStatus>,
     #[serde(default)]
     next_steps: Option<Vec<String>>,
     #[serde(default)]
@@ -34,8 +36,9 @@ pub(super) struct GoalUpdate {
 impl GoalUpdate {
     fn within_limits(&self) -> bool {
         let chars = |s: &str| s.chars().count();
-        !self.id.is_empty()
-            && self.id.len() <= GOAL_ID_BYTES
+        self.id
+            .as_deref()
+            .is_none_or(|id| !id.is_empty() && id.len() <= GOAL_ID_BYTES)
             && !self.title.is_empty()
             && chars(&self.title) <= GOAL_TITLE_CHARS
             && self
@@ -170,13 +173,14 @@ fn check_transition(
     session: &Session,
     args: &GoalUpdate,
     previous: Option<&Goal>,
+    status: GoalStatus,
 ) -> Result<(), String> {
     let open = session
         .goals
         .values()
         .filter(|g| g.status.is_open())
         .count();
-    if previous.is_none() && args.status.is_open() && open >= OPEN_GOALS_MAX {
+    if previous.is_none() && status.is_open() && open >= OPEN_GOALS_MAX {
         return Err(format!(
             "同时进行或暂停的目标已达 {OPEN_GOALS_MAX} 个，请先处理已有目标；历史目标仍保留"
         ));
@@ -185,13 +189,35 @@ fn check_transition(
         return Err("已结束的目标不能改写，请使用新的目标编号".into());
     }
     if matches!(
-        args.status,
+        status,
         GoalStatus::Abandoned | GoalStatus::Failed | GoalStatus::Paused
     ) && args.reason.trim().is_empty()
     {
         return Err("暂停、放弃或失败需要记录原因".into());
     }
     Ok(())
+}
+
+fn auto_goal_id(session: &Session, title: &str) -> String {
+    if let Some((id, _)) = session
+        .goals
+        .iter()
+        .find(|(_, goal)| goal.title == title && goal.status.is_open())
+    {
+        return id.clone();
+    }
+    let base: String = title.trim().chars().take(24).collect();
+    let mut id = if base.is_empty() {
+        "goal".to_string()
+    } else {
+        base.clone()
+    };
+    let mut index = 2;
+    while session.goals.contains_key(&id) {
+        id = format!("{base}-{index}");
+        index += 1;
+    }
+    id
 }
 
 pub(super) fn set_goal(
@@ -202,11 +228,22 @@ pub(super) fn set_goal(
     if !args.within_limits() {
         return Err("目标记录为空或超过长度上限".into());
     }
-    let previous = session.goals.get(&args.id);
+    let compact = world.features().goal_registration_guard;
+    let id = match args.id.clone() {
+        Some(id) if !id.is_empty() => id,
+        _ if compact => auto_goal_id(session, &args.title),
+        _ => return Err("新目标必须给出 id".into()),
+    };
+    let previous = session.goals.get(&id);
+    let status = match args.status {
+        Some(status) => status,
+        None if compact => previous.map_or(GoalStatus::Active, |goal| goal.status),
+        None => return Err("目标必须给出 status".into()),
+    };
     let condition = resolve_condition(world, session, args.condition.clone(), previous)?;
-    check_transition(session, &args, previous)?;
+    check_transition(session, &args, previous, status)?;
     let created_at = previous.map_or(world.minutes(), |g| g.created_at);
-    let evidence = if args.status == GoalStatus::Completed {
+    let evidence = if status == GoalStatus::Completed {
         completion_evidence(world, &session.actor_id, &condition, created_at)?
     } else {
         vec![]
@@ -216,10 +253,10 @@ pub(super) fn set_goal(
         None => previous.and_then(|g| g.due_clock.clone()),
     };
     let goal = Goal {
-        id: args.id.clone(),
+        id: id.clone(),
         title: args.title,
         condition,
-        status: args.status,
+        status,
         next_steps: args
             .next_steps
             .unwrap_or_else(|| previous.map(|g| g.next_steps.clone()).unwrap_or_default()),
@@ -237,7 +274,7 @@ pub(super) fn set_goal(
     };
     let value = crate::context::view::goal_view(&goal);
     let closed = !goal.status.is_open() || goal.status == GoalStatus::Paused;
-    session.goals.insert(args.id, goal);
+    session.goals.insert(id, goal);
     if closed {
         session.memory.consolidate(world, &session.actor_id);
     }

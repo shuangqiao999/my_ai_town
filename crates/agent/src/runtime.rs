@@ -670,6 +670,15 @@ impl ResidentRuntime {
             }
             s.behavior.survival_priority_rounds =
                 s.behavior.survival_priority_rounds.saturating_sub(1);
+            if world.features().goal_registration_guard {
+                let has_intent = body.get("intent_without_goal").is_some()
+                    || body["goal_enforcement"]["intent_without_goal"].is_array();
+                s.behavior.goal_intent_rounds = if has_intent {
+                    s.behavior.goal_intent_rounds.saturating_add(1)
+                } else {
+                    0
+                };
+            }
             s.messages.push(user);
             s.streaks.nudge = None;
         }

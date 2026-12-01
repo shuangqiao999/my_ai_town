@@ -401,6 +401,74 @@ fn repeated_thoughts_get_a_loop_reminder() {
 }
 
 #[test]
+fn goal_registration_guard_forces_set_goal_after_unregistered_intent() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        goal_registration_guard: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    r.set_behavior_rules(agent::behavior::BehaviorRules {
+        force_goal_after_idle_rounds: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(&mut r, &mut w, &q, "我要去乙地喝水", vec![]));
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(&mut r, &mut w, &q, "我要去乙地喝水", vec![]));
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(
+        body["goal_enforcement"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("set_goal")),
+        "{body}"
+    );
+}
+
+#[test]
+fn compact_set_goal_auto_ids_and_defaults_status() {
+    use agent::session::Session;
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        goal_registration_guard: true,
+        ..Default::default()
+    });
+    let mut s = Session::new(1, "r1", "先登记目标");
+    call_value(
+        &mut w,
+        &mut s,
+        "set_goal",
+        json!({
+            "title": "去乙地喝水",
+            "condition": {"kind":"action","verb":"前往","locale":"loc_b"}
+        }),
+    )
+    .unwrap();
+    let goal = s.goals.values().next().expect("目标应已登记");
+    assert_eq!(goal.title, "去乙地喝水");
+    assert_eq!(goal.status, GoalStatus::Active);
+    assert!(!goal.id.is_empty());
+
+    let tools = agent::tools::life_definitions(&w, "r1");
+    let set_goal = tools
+        .iter()
+        .find(|tool| tool["function"]["name"] == "set_goal")
+        .expect("生活工具应包含 set_goal");
+    let required = set_goal["function"]["parameters"]["required"]
+        .as_array()
+        .unwrap();
+    assert!(required.iter().any(|field| field == "title"));
+    assert!(required.iter().any(|field| field == "condition"));
+    assert!(!required.iter().any(|field| field == "id"));
+    assert!(!required.iter().any(|field| field == "status"));
+}
+
+#[test]
 fn repeated_model_failures_pause_the_town_after_bounded_retries() {
     let mut w = world();
     let mut r = runtime(&mut w, Limits::default());

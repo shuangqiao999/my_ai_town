@@ -472,6 +472,19 @@ pub(super) fn set_goal() -> Value {
         &["id", "title", "status"],
     )
 }
+pub(super) fn set_goal_compact() -> Value {
+    object(
+        json!({
+            "title": text(GOAL_TITLE_CHARS),
+            "condition": condition(),
+            "commitment": string(GOAL_TEXT_CHARS),
+            "next_steps": strings(GOAL_STEPS_MAX, GOAL_STEP_CHARS),
+            "due_clock": {"type":"string","maxLength":16,"description":"可选；约定时刻，如 D2 14:00"}
+        }),
+        &["title", "condition"],
+    )
+}
+
 pub(super) fn run_actions() -> Value {
     object(
         json!({"actions":{"type":"array","items":action(),"minItems":1,"maxItems":ACTIONS_MAX}}),

@@ -32,6 +32,8 @@ pub struct FeatureFlags {
     pub action_enforcement: bool,
     /// 生存紧急状态注入与 Pre 反思短路。
     pub survival_short_circuit: bool,
+    /// 意图未登记目标的连续检测与 set_goal 简化。
+    pub goal_registration_guard: bool,
     /// 二阶学习各模块，默认全部启用。
     pub growth_post_review_v2: bool,
     pub growth_pre_reflection_v3: bool,

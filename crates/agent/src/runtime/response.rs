@@ -1121,6 +1121,9 @@ impl ResidentRuntime {
                     if world.features().growth_pending_lessons {
                         s.mark_lessons_for_calls(std::slice::from_ref(call), world.minutes());
                     }
+                    if name == Some(ToolName::SetGoal) {
+                        s.behavior.goal_intent_rounds = 0;
+                    }
                     json!({"ok":true,"result":value})
                 }
                 Ok(ToolOutcome::Pending(pending)) => {

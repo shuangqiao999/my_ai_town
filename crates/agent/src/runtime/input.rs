@@ -269,6 +269,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::INTENT_GOAL_RULE);
         }
+        if world.features().goal_registration_guard {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::GOAL_REGISTRATION_RULE);
+        }
         if world.features().growth_pending_lessons {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::PENDING_LESSON_RULE);
@@ -312,10 +316,26 @@ impl ResidentRuntime {
             }
         }
         body.insert("observation".into(), observation.clone());
-        if world.features().growth_intent_goal {
+        if world.features().growth_intent_goal || world.features().goal_registration_guard {
             let hints = intent_hints(world, s);
             if !hints.is_empty() {
-                body.insert("intent_without_goal".into(), json!(hints));
+                if world.features().goal_registration_guard
+                    && s.behavior.goal_intent_rounds
+                        >= self.behavior_rules.force_goal_after_idle_rounds
+                {
+                    body.insert(
+                        "goal_enforcement".into(),
+                        json!({
+                            "message": format!(
+                                "你已经连续 {} 轮表达了意图但没有登记目标。这一轮你必须调用 set_goal（可以和 run_actions 放在同一个 calls 里），否则后续行动不会被追踪。",
+                                s.behavior.goal_intent_rounds
+                            ),
+                            "intent_without_goal": hints
+                        }),
+                    );
+                } else {
+                    body.insert("intent_without_goal".into(), json!(hints));
+                }
             }
         }
         if let Some(reminder) = &s.streaks.nudge {

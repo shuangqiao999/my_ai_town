@@ -604,6 +604,15 @@ pub fn life_definitions(world: &World, actor: &str) -> Vec<Value> {
         definition["function"]["description"] = json!(description);
         list.push(definition);
     }
+    if world.features().goal_registration_guard {
+        for definition in &mut list {
+            if definition["function"]["name"] == "set_goal" {
+                definition["function"]["description"] =
+                    json!("记录目标与承诺。只需要 title 和 condition；id 自动生成，status 默认 active。和下一步动作放同一回复。");
+                definition["function"]["parameters"] = schema::set_goal_compact();
+            }
+        }
+    }
     if !world.features().growth_permission_guard {
         list.retain(|d| d["function"]["name"] != "agree_orally");
     }

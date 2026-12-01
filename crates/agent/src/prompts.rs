@@ -122,6 +122,9 @@ pub const NO_ACTION_REMINDER: &str =
 /// 连续空动作与重复想法的硬规则。
 pub const ACTION_ENFORCEMENT_RULE: &str = "每一轮决策必须以一个具体动作结束：要么提交工具调用，要么明确用 wait_for 等下一轮观察。只写想法不提交动作，等于这一轮什么都没做。如果连续两轮想法得出同一个结论，第三轮必须提交对应动作，不再重新评估；距离、天气、消耗、风险在第一次已经考虑过，不要因为同一批理由反复推翻。连续空动作会被运行器记录并强制等待；重复同一个想法不会改变世界。";
 
+/// 目标登记守卫：持续行动必须落到 set_goal。
+pub const GOAL_REGISTRATION_RULE: &str = "当你要做一件有持续性的行动（去某地、完成某事、帮助某人），先用 set_goal 登记，再执行。set_goal 和 run_actions 放在同一回复的 calls 里，顺序是 set_goal 在前。不要只在 internal_thought 里说“我要去做”，那不会进入目标系统。登记目标和执行动作不需要分开两轮，一次回复可以带多个工具调用。若本轮出现 goal_enforcement，这一轮必须调用 set_goal。";
+
 /// 断点 1：持续行动先登记目标。只在 growth_intent_goal 开启时追加到生活请求。
 pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有持续性的行动（去某地、完成某事、帮助某人、看顾某处），先在同一回复里用 set_goal 登记，再执行 run_actions。调用顺序 set_goal 在前；不要只在想法里说“我要去做”。observation 的 intent_without_goal 是系统发现但还没登记目标的意图，看到它时优先补登记；不要为登记目标而登记没有实际动作的空目标。";
 
