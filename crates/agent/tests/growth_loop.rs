@@ -452,6 +452,8 @@ fn plan_steps_fail_forward_and_skip_dependents() {
             updated_at: 0.0,
             due_clock: None,
             evidence: vec![],
+            source: String::new(),
+            auto_filled: false,
         },
     );
     let group = ActionGroup {

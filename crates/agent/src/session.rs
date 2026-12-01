@@ -151,6 +151,10 @@ pub struct Goal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_clock: Option<String>,
     pub evidence: Vec<u64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_filled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

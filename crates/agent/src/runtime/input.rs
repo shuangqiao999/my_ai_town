@@ -323,7 +323,9 @@ impl ResidentRuntime {
         if world.features().growth_intent_goal || world.features().goal_registration_guard {
             let hints = intent_hints(world, s);
             if !hints.is_empty() {
+                let strong = hints.iter().any(|hint| hint["confidence"] == "high");
                 if world.features().goal_registration_guard
+                    && strong
                     && s.behavior.goal_intent_rounds
                         >= self.behavior_rules.force_goal_after_idle_rounds
                 {
@@ -561,12 +563,30 @@ pub(super) fn intent_hints(world: &World, s: &Session) -> Vec<Value> {
     let Some(actor) = world.actor(&s.actor_id) else {
         return vec![];
     };
-    let mut texts = Vec::new();
+    let mut hints = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     if let Some(reflection) = &s.last_action_reflection {
-        texts.push(reflection.internal_thought.as_str());
+        if reflection.should_register_goal && !reflection.suggested_goal.trim().is_empty() {
+            push_intent_hint(
+                world,
+                s,
+                &mut hints,
+                &mut seen,
+                &reflection.suggested_goal,
+                "high",
+                &reflection.clock,
+            );
+        }
+        push_text_intents(
+            world,
+            s,
+            &mut hints,
+            &mut seen,
+            &reflection.internal_thought,
+        );
     }
     if let Some(thought) = &actor.journal.thought {
-        texts.push(thought.text.as_str());
+        push_text_intents(world, s, &mut hints, &mut seen, &thought.text);
     }
     for event in actor
         .journal
@@ -576,89 +596,144 @@ pub(super) fn intent_hints(world: &World, s: &Session) -> Vec<Value> {
         .filter(|event| event.kind == protocol::FactKind::Speech)
         .take(3)
     {
-        texts.push(event.text.as_str());
+        push_text_intents(world, s, &mut hints, &mut seen, &event.text);
     }
-    let mut hints = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for text in texts {
-        let Some(intent) = extract_intent(text) else {
-            continue;
-        };
-        if !seen.insert(intent.clone()) {
-            continue;
-        }
-        let place = world
-            .topo
-            .places
-            .iter()
-            .find(|place| text.contains(&place.name) || text.contains(&place.locale));
-        let verb = place.and_then(|place| {
-            world
-                .affordances
-                .options(&place.locale)
-                .iter()
-                .find(|spot| text.contains(&spot.verb))
-                .map(|spot| spot.verb.clone())
-        });
-        let condition = place
-            .zip(verb)
-            .map(|(place, verb)| json!({"kind":"action","verb":verb,"locale":place.locale}));
-        let covered = s
-            .goals
-            .values()
-            .filter(|goal| goal.status.is_open())
-            .any(|goal| {
-                condition.as_ref().is_some_and(|condition| {
-                    matches!(
-                        &goal.condition,
-                        crate::session::GoalCondition::Action { verb, locale }
-                            if condition["verb"].as_str() == Some(verb.as_str())
-                                && condition["locale"].as_str() == Some(locale.as_str())
-                    )
-                }) || goal.title.contains(&intent)
-                    || goal.commitment.contains(&intent)
-                    || goal.next_steps.iter().any(|step| step.contains(&intent))
-            });
-        if covered {
-            continue;
-        }
-        let mut hint = json!({"intent": intent, "detected_at": world.clock()});
-        if let Some(condition) = condition {
-            hint["suggested_goal"] = json!({
-                "title": hint["intent"],
-                "condition": condition
-            });
-        }
-        hints.push(hint);
-        if hints.len() >= 3 {
-            break;
+    if let Some(adjustment) = &s.pending_goal_adjustment {
+        for goal in &adjustment.suggested_long_term_goals {
+            push_intent_hint(
+                world,
+                s,
+                &mut hints,
+                &mut seen,
+                goal,
+                "high",
+                &world.clock(),
+            );
         }
     }
+    hints.truncate(3);
     hints
 }
 
-fn extract_intent(text: &str) -> Option<String> {
-    const MARKERS: [&str; 8] = [
+fn push_text_intents(
+    world: &World,
+    s: &Session,
+    hints: &mut Vec<Value>,
+    seen: &mut std::collections::BTreeSet<String>,
+    text: &str,
+) {
+    if let Some((intent, confidence)) = extract_intent(text) {
+        push_intent_hint(world, s, hints, seen, &intent, confidence, &world.clock());
+    }
+}
+
+fn push_intent_hint(
+    world: &World,
+    s: &Session,
+    hints: &mut Vec<Value>,
+    seen: &mut std::collections::BTreeSet<String>,
+    intent: &str,
+    confidence: &str,
+    detected_at: &str,
+) {
+    let intent = intent.trim().chars().take(40).collect::<String>();
+    if intent.chars().count() < 2 || hints.len() >= 3 || !seen.insert(intent.clone()) {
+        return;
+    }
+    let place = world
+        .topo
+        .places
+        .iter()
+        .find(|place| intent.contains(&place.name) || intent.contains(&place.locale));
+    let verb = place.and_then(|place| {
+        world
+            .affordances
+            .options(&place.locale)
+            .iter()
+            .find(|spot| intent.contains(&spot.verb))
+            .map(|spot| spot.verb.clone())
+    });
+    let condition = place
+        .zip(verb)
+        .map(|(place, verb)| json!({"kind":"action","verb":verb,"locale":place.locale}));
+    let covered = s
+        .goals
+        .values()
+        .filter(|goal| goal.status.is_open())
+        .any(|goal| {
+            condition.as_ref().is_some_and(|condition| {
+                matches!(
+                    &goal.condition,
+                    crate::session::GoalCondition::Action { verb, locale }
+                        if condition["verb"].as_str() == Some(verb.as_str())
+                            && condition["locale"].as_str() == Some(locale.as_str())
+                )
+            }) || goal.title.contains(&intent)
+                || goal.commitment.contains(&intent)
+                || goal.next_steps.iter().any(|step| step.contains(&intent))
+        });
+    if covered {
+        return;
+    }
+    let mut hint = json!({
+        "intent": intent,
+        "confidence": confidence,
+        "detected_at": detected_at
+    });
+    if let Some(condition) = condition {
+        hint["suggested_goal"] = json!({
+            "title": hint["intent"],
+            "condition": condition
+        });
+    }
+    hints.push(hint);
+}
+
+fn extract_intent(text: &str) -> Option<(String, &'static str)> {
+    const STRONG: [&str; 10] = [
         "我要",
         "我想",
         "我打算",
-        "我应该",
+        "我准备",
         "我得",
-        "准备",
+        "我应该",
         "需要去",
         "打算去",
+        "得去",
+        "该去",
     ];
-    for marker in MARKERS {
-        let Some(start) = text.find(marker) else {
+    const WEAK: [&str; 10] = [
+        "去看看",
+        "去看",
+        "去找",
+        "去问",
+        "去喝",
+        "去公告栏",
+        "找人搭话",
+        "去镇公所",
+        "去咖啡馆",
+        "去市集",
+    ];
+    const EXCLUDE: [&str; 5] = ["看到", "看法", "听说", "好像", "可能"];
+    for sentence in text.split(['。', '；', '\n', '，', ';', '！', '!', '？', '?']) {
+        if EXCLUDE.iter().any(|word| sentence.contains(word)) {
             continue;
-        };
-        let rest = &text[start + marker.len()..];
-        let end = rest
-            .find(['。', '！', '？', '；', '\n', '，', ','])
-            .unwrap_or(rest.len());
-        let intent = rest[..end].trim();
-        if intent.chars().count() >= 2 {
-            return Some(intent.chars().take(40).collect());
+        }
+        for marker in STRONG {
+            if let Some(start) = sentence.find(marker) {
+                let rest = sentence[start + marker.len()..].trim();
+                if rest.chars().count() >= 2 {
+                    return Some((rest.chars().take(40).collect(), "high"));
+                }
+            }
+        }
+        for marker in WEAK {
+            if let Some(start) = sentence.find(marker) {
+                let rest = sentence[start..].trim();
+                if rest.chars().count() >= 2 {
+                    return Some((rest.chars().take(40).collect(), "low"));
+                }
+            }
         }
     }
     None
@@ -700,4 +775,23 @@ fn omit_unchanged(s: &Session, observation: &Value) -> Value {
         }
     }
     view
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_intent;
+
+    #[test]
+    fn strong_and_weak_intents_are_distinguished() {
+        assert_eq!(
+            extract_intent("我要去公告栏"),
+            Some(("去公告栏".into(), "high"))
+        );
+        assert_eq!(
+            extract_intent("去公告栏看看"),
+            Some(("去公告栏看看".into(), "low"))
+        );
+        assert_eq!(extract_intent("看到公告栏"), None);
+        assert_eq!(extract_intent("听说咖啡店不错"), None);
+    }
 }

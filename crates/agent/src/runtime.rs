@@ -672,9 +672,12 @@ impl ResidentRuntime {
                 s.behavior.survival_priority_rounds.saturating_sub(1);
             s.behavior.speech_guard_rounds = s.behavior.speech_guard_rounds.saturating_sub(1);
             if world.features().goal_registration_guard {
-                let has_intent = body.get("intent_without_goal").is_some()
-                    || body["goal_enforcement"]["intent_without_goal"].is_array();
-                s.behavior.goal_intent_rounds = if has_intent {
+                let hints = body["intent_without_goal"]
+                    .as_array()
+                    .or_else(|| body["goal_enforcement"]["intent_without_goal"].as_array());
+                let strong = hints
+                    .is_some_and(|hints| hints.iter().any(|hint| hint["confidence"] == "high"));
+                s.behavior.goal_intent_rounds = if strong {
                     s.behavior.goal_intent_rounds.saturating_add(1)
                 } else {
                     0

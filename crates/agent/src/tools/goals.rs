@@ -7,7 +7,20 @@ use crate::{
 use kernel::World;
 use protocol::{ActionStatus, InteractionStatus};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
+
+#[derive(Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum GoalConditionInput {
+    Action {
+        verb: String,
+        locale: String,
+    },
+    Interaction {
+        #[serde(default)]
+        interaction_id: Option<String>,
+    },
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,7 +30,7 @@ pub(super) struct GoalUpdate {
     title: String,
     /// 新目标必填；更新时省略即沿用原条件。
     #[serde(default)]
-    condition: Option<GoalCondition>,
+    condition: Option<GoalConditionInput>,
     #[serde(default)]
     status: Option<GoalStatus>,
     #[serde(default)]
@@ -138,17 +151,56 @@ pub(crate) fn completion_evidence(
 fn resolve_condition(
     world: &World,
     session: &Session,
-    given: Option<GoalCondition>,
+    given: Option<GoalConditionInput>,
     previous: Option<&Goal>,
-) -> Result<GoalCondition, String> {
-    let condition = match (given, previous) {
-        (Some(condition), Some(old)) if condition != old.condition => {
-            return Err("同一目标的完成条件不能替换；请先结束原目标，再建立新目标".into())
+) -> Result<(GoalCondition, bool), String> {
+    let (condition, auto_filled) = match (given, previous) {
+        (Some(GoalConditionInput::Action { verb, locale }), _) => {
+            (GoalCondition::Action { verb, locale }, false)
         }
-        (Some(condition), _) => condition,
-        (None, Some(old)) => old.condition.clone(),
+        (
+            Some(GoalConditionInput::Interaction {
+                interaction_id: Some(interaction_id),
+            }),
+            _,
+        ) if !interaction_id.is_empty() => (GoalCondition::Interaction { interaction_id }, false),
+        (Some(GoalConditionInput::Interaction { .. }), _) => {
+            let candidates: Vec<_> = world
+                .interactions()
+                .for_actor(&session.actor_id)
+                .into_iter()
+                .filter(|item| {
+                    matches!(
+                        item.status,
+                        InteractionStatus::Offered
+                            | InteractionStatus::Running
+                            | InteractionStatus::Succeeded
+                    )
+                })
+                .collect();
+            match candidates.as_slice() {
+                [only] => (
+                    GoalCondition::Interaction {
+                        interaction_id: only.id.clone(),
+                    },
+                    true,
+                ),
+                [] => return Err("当前没有待处理或已接受的互动可以登记".into()),
+                many => {
+                    let ids: Vec<_> = many.iter().map(|item| item.id.clone()).collect();
+                    return Err(format!(
+                        "当前有多个待处理邀请，请指定 interaction_id：{}",
+                        json!(ids)
+                    ));
+                }
+            }
+        }
+        (None, Some(old)) => (old.condition.clone(), false),
         (None, None) => return Err("新目标必须给出完成条件 condition".into()),
     };
+    if previous.is_some_and(|old| old.condition != condition) {
+        return Err("同一目标的完成条件不能替换；请先结束原目标，再建立新目标".into());
+    }
     match &condition {
         GoalCondition::Interaction { interaction_id }
             if world
@@ -156,17 +208,18 @@ fn resolve_condition(
                 .of(&session.actor_id, interaction_id)
                 .is_none() =>
         {
-            Err("互动目标必须引用自己发起或收到的真实邀请".into())
+            return Err("互动目标必须引用自己发起或收到的真实邀请".into())
         }
         GoalCondition::Action { verb, locale }
             if !world.topo.is_dwell(locale)
                 || !(world.affordances.is_verb(verb)
                     || kernel::intent::BuiltinVerb::parse(verb).is_some()) =>
         {
-            Err("目标动作或地点不存在".into())
+            return Err("目标动作或地点不存在".into())
         }
-        _ => Ok(condition),
+        _ => {}
     }
+    Ok((condition, auto_filled))
 }
 
 fn check_transition(
@@ -240,7 +293,8 @@ pub(super) fn set_goal(
         None if compact => previous.map_or(GoalStatus::Active, |goal| goal.status),
         None => return Err("目标必须给出 status".into()),
     };
-    let condition = resolve_condition(world, session, args.condition.clone(), previous)?;
+    let (condition, auto_filled) =
+        resolve_condition(world, session, args.condition.clone(), previous)?;
     check_transition(session, &args, previous, status)?;
     let created_at = previous.map_or(world.minutes(), |g| g.created_at);
     let evidence = if status == GoalStatus::Completed {
@@ -271,6 +325,8 @@ pub(super) fn set_goal(
         updated_at: world.minutes(),
         due_clock,
         evidence,
+        source: "set_goal".into(),
+        auto_filled: auto_filled || previous.is_some_and(|goal| goal.auto_filled),
     };
     let value = crate::context::view::goal_view(&goal);
     let closed = !goal.status.is_open() || goal.status == GoalStatus::Paused;

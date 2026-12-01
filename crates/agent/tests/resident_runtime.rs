@@ -546,6 +546,86 @@ fn three_empty_rounds_create_one_stagnation_review() {
 }
 
 #[test]
+fn set_goal_auto_fills_a_single_pending_interaction() {
+    use agent::session::{GoalCondition, Session};
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    w.enable_agent("r1").unwrap();
+    w.enable_agent("r2").unwrap();
+    let revision = w.actor("r1").unwrap().actions.revision;
+    w.interact(
+        "r1",
+        "invite-one",
+        revision,
+        &protocol::InteractionCommand::Offer {
+            partner_id: "r2".into(),
+            interaction: protocol::InteractionKind::Talk,
+            message: "聊聊".into(),
+        },
+    )
+    .unwrap();
+    let mut s = Session::new(1, "r1", "先登记目标");
+    call_value(
+        &mut w,
+        &mut s,
+        "set_goal",
+        json!({
+            "id": "talk-goal",
+            "title": "和小禾聊聊",
+            "condition": {"kind":"interaction"},
+            "status": "active"
+        }),
+    )
+    .unwrap();
+    let goal = &s.goals["talk-goal"];
+    assert!(matches!(
+        &goal.condition,
+        GoalCondition::Interaction { interaction_id } if interaction_id == "invite-one"
+    ));
+    assert!(goal.auto_filled);
+}
+
+#[test]
+fn set_goal_refuses_to_guess_between_multiple_interactions() {
+    use agent::session::Session;
+    let mut w = world();
+    for (id, name) in [("r2", "小禾"), ("r3", "阿岚")] {
+        w.spawn(id, name, "loc_a").unwrap();
+        w.enable_agent(id).unwrap();
+    }
+    w.enable_agent("r1").unwrap();
+    for (id, partner) in [("invite-one", "r2"), ("invite-two", "r3")] {
+        let revision = w.actor("r1").unwrap().actions.revision;
+        w.interact(
+            "r1",
+            id,
+            revision,
+            &protocol::InteractionCommand::Offer {
+                partner_id: partner.into(),
+                interaction: protocol::InteractionKind::Talk,
+                message: "聊聊".into(),
+            },
+        )
+        .unwrap();
+    }
+    let mut s = Session::new(1, "r1", "先登记目标");
+    let error = call_value(
+        &mut w,
+        &mut s,
+        "set_goal",
+        json!({
+            "id": "talk-goal",
+            "title": "找人聊聊",
+            "condition": {"kind":"interaction"},
+            "status": "active"
+        }),
+    )
+    .unwrap_err();
+    assert!(error.message.contains("多个"));
+    assert!(s.goals.is_empty());
+}
+
+#[test]
 fn repeated_model_failures_pause_the_town_after_bounded_retries() {
     let mut w = world();
     let mut r = runtime(&mut w, Limits::default());
