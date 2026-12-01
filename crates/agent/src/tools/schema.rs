@@ -473,12 +473,28 @@ pub(super) fn set_goal() -> Value {
     )
 }
 pub(super) fn set_goal_compact() -> Value {
+    let plan_step = object(
+        json!({
+            "id": {"type":"string","minLength":1,"maxLength":GOAL_ID_BYTES},
+            "title": text(GOAL_STEP_CHARS),
+            "status": {"type":"string","enum":["pending","active","done","failed","skipped"]},
+            "depends_on": {"type":"integer","minimum":0},
+            "locale": {"type":"string"},
+            "verb": {"type":"string"},
+            "action_id": {"type":"string"},
+            "minutes": {"type":"number","minimum":0},
+            "fallback": text(GOAL_STEP_CHARS)
+        }),
+        &["id", "title"],
+    );
     object(
         json!({
             "title": text(GOAL_TITLE_CHARS),
             "condition": condition(),
             "commitment": string(GOAL_TEXT_CHARS),
             "next_steps": strings(GOAL_STEPS_MAX, GOAL_STEP_CHARS),
+            "plan_steps": {"type":"array","maxItems":GOAL_STEPS_MAX,"items":plan_step},
+            "reason": string(GOAL_TEXT_CHARS),
             "due_clock": {"type":"string","maxLength":16,"description":"可选；约定时刻，如 D2 14:00"}
         }),
         &["title", "condition"],
