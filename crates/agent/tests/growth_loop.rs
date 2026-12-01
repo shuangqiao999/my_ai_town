@@ -52,6 +52,150 @@ fn post_call(importance: f64) -> agent::conversation::ToolCall {
 }
 
 #[test]
+fn reflection_growth_queues_consolidation_without_repeating() {
+    let (mut w, mut r) = prepared();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_consolidation_v2: true,
+        ..Default::default()
+    });
+    r.set_action_reflection("r1", true);
+    let q = request(&mut r, &mut w);
+    assert_eq!(q.stamp.kind, protocol::RequestKind::Reflection);
+    let through = q
+        .messages
+        .iter()
+        .find_map(|message| {
+            serde_json::from_str::<serde_json::Value>(&message.content)
+                .ok()?
+                .pointer("/reflection_task/through")?
+                .as_u64()
+        })
+        .unwrap();
+    reply(
+        &mut r,
+        &mut w,
+        &q,
+        "reflect",
+        json!({
+            "through_event": through,
+            "summary": "整理",
+            "notes": [],
+            "memory_writes": [{"text": "先看清再行动", "importance": 0.5, "tags": []}]
+        }),
+    );
+    assert!(r.session("r1").unwrap().in_flight.is_some());
+    let consolidation = request(&mut r, &mut w);
+    assert_eq!(
+        consolidation.stamp.kind,
+        protocol::RequestKind::ConsolidationV2
+    );
+    assert!(r.poll(&mut w, true).is_empty(), "同一批不应重复排队");
+}
+
+#[test]
+fn post_lesson_queues_consolidation_and_clears_after_reply() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_post_review_v2: true,
+        growth_pending_lessons: true,
+        growth_consolidation_v2: true,
+        ..Default::default()
+    });
+    let mut r = reviewing_runtime(&mut w);
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "先去乙地",
+        vec![tool_call(
+            "draft-move",
+            "run_actions",
+            json!({"actions":[{"intent":{"verb":"前往","locale":"loc_b"}}]})
+        )]
+    ));
+    let review = request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&review.messages.last().unwrap().content).unwrap();
+    let confirm = body["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect::<Vec<_>>();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &review,
+        "",
+        vec![reflection_call(confirm, false)]
+    ));
+    w.step(3.0);
+    assert!(r.poll(&mut w, true).is_empty());
+    let post = request(&mut r, &mut w);
+    assert_eq!(post.stamp.kind, protocol::RequestKind::PostActionReviewV2);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &post,
+        "",
+        vec![tool_call(
+            "post-v2",
+            "submit_post_review_v2",
+            json!({
+                "outcome_record": {
+                    "summary": "到了乙地",
+                    "prediction_accuracy": "accurate",
+                    "goal_progress": "advanced",
+                    "goal_note": "按计划推进",
+                    "unexpected_effects": [],
+                    "lesson": "先确认状态再行动",
+                    "confidence_delta": 0.05,
+                    "failure_attribution": {"kind":"none","explanation":""},
+                    "lesson_effectiveness": [],
+                    "misapplication_signal": null
+                },
+                "memory_candidate": {"text":"", "importance":0.0, "tags":[]}
+            })
+        )]
+    ));
+    assert!(r.session("r1").unwrap().needs_consolidation_v2);
+    let consolidation = request(&mut r, &mut w);
+    assert_eq!(
+        consolidation.stamp.kind,
+        protocol::RequestKind::ConsolidationV2
+    );
+    let body: serde_json::Value =
+        serde_json::from_str(&consolidation.messages.last().unwrap().content).unwrap();
+    assert_eq!(body["pending_lessons"].as_array().unwrap().len(), 1);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "consolidation",
+            "submit_consolidation_v2",
+            json!({
+                "consolidation_record": {
+                    "period_summary": "整理",
+                    "new_lessons": [],
+                    "lesson_revisions": [],
+                    "meta_lessons": [],
+                    "usage_updates": []
+                }
+            })
+        )]
+    ));
+    let s = r.session("r1").unwrap();
+    assert!(s.pending_lessons.is_empty());
+    assert!(!s.needs_consolidation_v2);
+    assert_eq!(s.lessons.len(), 1);
+}
+
+#[test]
 fn survival_neglect_does_not_start_meta_learning() {
     let mut w = world();
     w.set_features(protocol::FeatureFlags {

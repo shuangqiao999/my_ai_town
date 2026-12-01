@@ -410,6 +410,13 @@ impl ResidentRuntime {
                 self.wake_for_chat_turn(world, &mut session);
             }
             if running
+                && session.in_flight.is_none()
+                && session.pending.is_empty()
+                && session.pause_reason().is_none()
+            {
+                self.advance_consolidation(world, &mut session);
+            }
+            if running
                 && wants_request(world, &session)
                 && in_flight < self.state.limits.max_concurrent
                 && self.awake(world, &mut session)
@@ -425,6 +432,14 @@ impl ResidentRuntime {
                 }
             }
             self.state.sessions.insert(actor, session);
+        }
+        if running && !self.queued_growth_requests.is_empty() {
+            let queued = std::mem::take(&mut self.queued_growth_requests);
+            let (consolidations, rest): (Vec<_>, Vec<_>) = queued
+                .into_iter()
+                .partition(|request| request.stamp.kind == RequestKind::ConsolidationV2);
+            self.queued_growth_requests = rest;
+            requests.extend(consolidations);
         }
         requests
     }

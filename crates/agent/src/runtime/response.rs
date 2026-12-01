@@ -486,6 +486,9 @@ impl ResidentRuntime {
                 &format!("outcome:{}", kernel::clock_string(at)),
                 at,
             );
+            if world.features().growth_consolidation_v2 {
+                s.needs_consolidation_v2 = true;
+            }
         }
         let guard = crate::worldview::WorldviewGuard {
             anchors: s.worldview_anchors.clone(),
@@ -602,6 +605,9 @@ impl ResidentRuntime {
             && !parsed.outcome_record.lesson.trim().is_empty()
         {
             s.add_pending_lesson(&parsed.outcome_record.lesson, &outcome_id, at);
+            if world.features().growth_consolidation_v2 {
+                s.needs_consolidation_v2 = true;
+            }
         }
         let guard = crate::worldview::WorldviewGuard {
             anchors: s.worldview_anchors.clone(),
@@ -1511,31 +1517,38 @@ impl ResidentRuntime {
         self.finish_growth_chain(world, s);
     }
 
-    fn finish_growth_chain(&mut self, world: &World, s: &mut Session) {
-        if world.features().growth_consolidation_v2 && s.needs_consolidation_v2 {
-            if self.begin_consolidation_v2(world, s) {
+    pub(super) fn advance_consolidation(&mut self, world: &World, s: &mut Session) -> bool {
+        if !world.features().growth_consolidation_v2 || !s.needs_consolidation_v2 {
+            return false;
+        }
+        if self.begin_consolidation_v2(world, s) {
+            s.needs_consolidation_v2 = false;
+            s.consolidation_retries = 0;
+        } else {
+            s.consolidation_retries = s.consolidation_retries.saturating_add(1);
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_retry",
+                    json!({"attempt": s.consolidation_retries}),
+                ),
+            );
+            if s.consolidation_retries >= 3 {
                 s.needs_consolidation_v2 = false;
                 s.consolidation_retries = 0;
-            } else {
-                s.consolidation_retries = s.consolidation_retries.saturating_add(1);
                 self.record(
                     world,
                     s,
-                    Trace::new(
-                        "consolidation_retry",
-                        json!({"attempt": s.consolidation_retries}),
-                    ),
+                    Trace::new("growth_gave_up", json!({"kind": "consolidation"})),
                 );
-                if s.consolidation_retries >= 3 {
-                    s.needs_consolidation_v2 = false;
-                    s.consolidation_retries = 0;
-                    self.record(
-                        world,
-                        s,
-                        Trace::new("growth_gave_up", json!({"kind": "consolidation"})),
-                    );
-                }
             }
+        }
+        true
+    }
+
+    fn finish_growth_chain(&mut self, world: &World, s: &mut Session) {
+        if self.advance_consolidation(world, s) {
             return;
         }
         if world.features().growth_lesson_lifecycle
