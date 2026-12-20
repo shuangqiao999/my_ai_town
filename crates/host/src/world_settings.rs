@@ -1,6 +1,6 @@
 //! 每个运行世界的设定，随世界存档保存。地图包只定义场景与资源。
 use crate::HostError;
-use protocol::{PrefabSetupPlan, PrefabSetupState, PrefabSetupStep};
+use protocol::{PrefabSetupPlan, PrefabSetupState, PrefabSetupStep, WorldBehavior};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
@@ -28,6 +28,9 @@ pub fn valid_speed(speed: f64) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct WorldSettings {
     pub worldview: String,
+    /// 结构化世界行为倾向；旧存档缺省时按默认行为。
+    #[serde(default, skip_serializing_if = "WorldBehavior::is_default")]
+    pub behavior: WorldBehavior,
     pub revision: u64,
     /// 冻结的开局计划与已提交游标；完成标记保留，迟到页面不能再开一局。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,6 +51,7 @@ impl Default for WorldSettings {
     fn default() -> Self {
         Self {
             worldview: String::new(),
+            behavior: WorldBehavior::default(),
             revision: 0,
             prefab_setup: None,
             recording: recording_on(),

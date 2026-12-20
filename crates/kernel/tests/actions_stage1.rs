@@ -145,6 +145,17 @@ fn later_action_batches_are_registered_with_stable_ids() {
         "promise",
         "ally",
         "betray",
+        "insult",
+        "provoke",
+        "challenge",
+        "extort",
+        "manipulate",
+        "befriend",
+        "apologize",
+        "comfort",
+        "reconcile",
+        "confess_love",
+        "embrace",
     ] {
         let def = ActionDef::by_id(id).unwrap_or_else(|| panic!("missing {id}"));
         assert!(!def.verb.is_empty() && !def.description.is_empty());
@@ -170,4 +181,57 @@ fn rescue_cures_an_injury() {
         .active_conditions()
         .iter()
         .all(|c| c.kind != BodyConditionKind::Injury));
+}
+
+#[test]
+fn human_social_actions_change_relationships_and_states() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        relationships: true,
+        emotions: true,
+        conflicts: true,
+        ..Default::default()
+    });
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    w.spawn("r3", "阿岚", "loc_a").unwrap();
+    let affinity = |w: &World, from: &str, to: &str| {
+        w.relationship_views(from)
+            .into_iter()
+            .find(|rel| rel.actor_id == to)
+            .map_or(0.0, |rel| rel.affinity)
+    };
+    let run = |w: &mut World, action_id: &str, recipient: &str, params: &[(&str, &str)]| {
+        let revision = w.actor("r1").unwrap().actions.revision;
+        let mut draft = action("");
+        draft.action_id = Some(action_id.into());
+        draft.recipient = Some(recipient.into());
+        for (key, value) in params {
+            draft.params.insert((*key).into(), (*value).into());
+        }
+        w.run_actions("r1", action_id, revision, &[draft]).unwrap();
+        common::finish(w, "r1", action_id);
+    };
+    run(&mut w, "insult", "r2", &[("words", "你什么都做不好")]);
+    assert!(affinity(&w, "r2", "r1") <= -8.0);
+    assert!(w
+        .states("r2")
+        .iter()
+        .any(|state| state.kind == StateKind::Wary));
+    let after_insult = affinity(&w, "r2", "r1");
+    run(&mut w, "apologize", "r2", &[("words", "对不起")]);
+    assert!(affinity(&w, "r2", "r1") > after_insult);
+    let before_love = affinity(&w, "r1", "r2");
+    run(&mut w, "confess_love", "r2", &[("words", "我很喜欢你")]);
+    assert!(affinity(&w, "r1", "r2") > before_love);
+    let before_plot = affinity(&w, "r2", "r3");
+    run(
+        &mut w,
+        "manipulate",
+        "r2",
+        &[("about", "r3"), ("words", "他在背后说你坏话")],
+    );
+    assert!(affinity(&w, "r2", "r3") < before_plot - 8.0);
+    let before_extort = affinity(&w, "r2", "r1");
+    run(&mut w, "extort", "r2", &[("demand", "把食物交出来")]);
+    assert!(affinity(&w, "r2", "r1") < before_extort);
 }

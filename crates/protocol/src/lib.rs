@@ -11,6 +11,9 @@
 mod weather;
 pub use weather::*;
 
+mod world_behavior;
+pub use world_behavior::*;
+
 mod features;
 pub use features::*;
 

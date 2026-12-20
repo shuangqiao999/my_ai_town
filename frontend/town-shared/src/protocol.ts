@@ -1307,6 +1307,19 @@ export interface AgentUsage {
   residents: ResidentUsage[]
 }
 /** 世界级生理开关：关掉的一项数值冻结，不限制活动，不进入村民观察。 */
+/** 世界行为倾向：禁止 / 默认 / 允许 / 鼓励。 */
+export type WorldTendency = 'forbid' | 'default' | 'allow' | 'encourage'
+/** 世界风险态度；不改变身体与世界机制。 */
+export type WorldRisk = 'self_first' | 'balanced' | 'bold'
+/** 结构化世界行为规则，和世界观文本一起保存。 */
+export interface WorldBehavior {
+  conflict: WorldTendency
+  insult: WorldTendency
+  property: WorldTendency
+  deception: WorldTendency
+  romance: WorldTendency
+  risk: WorldRisk
+}
 export interface PhysiologySwitches {
   fullness: boolean
   energy: boolean
@@ -1356,6 +1369,7 @@ export interface WorldSettingsState {
   world_id: string
   revision: number
   worldview: string
+  behavior: WorldBehavior
   ready: boolean
   mock: boolean
   provider: string
@@ -1916,6 +1930,7 @@ export type ClientMsg =
       world_id: string
       expected_revision: number
       text: string
+      behavior?: WorldBehavior
     }
   | {
       type: 'set_physiology'

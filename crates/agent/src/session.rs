@@ -501,7 +501,14 @@ pub struct Session {
     pub input: crate::context::input::InputState,
     pub id: u64,
     pub actor_id: String,
+    /// 角色人设；世界行为规则单独存放在 `worldview`，不再拼进这里。
     pub instructions: String,
+    /// 玩家设定的世界行为规则文本；所有人共享，旧会话为空时按世界设定回填。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worldview: String,
+    /// 结构化世界行为倾向；决定冲突、辱骂、财产、权谋、亲密等动作的权重与门控。
+    #[serde(default, skip_serializing_if = "protocol::WorldBehavior::is_default")]
+    pub world_behavior: protocol::WorldBehavior,
     /// 世界观身份锚点；旧会话没有就按空锚点读入。
     #[serde(default)]
     pub worldview_anchors: crate::worldview::IdentityAnchors,
@@ -659,6 +666,8 @@ impl Session {
             id,
             actor_id: actor_id.into(),
             instructions: instructions.into(),
+            worldview: String::new(),
+            world_behavior: Default::default(),
             worldview_anchors: Default::default(),
             goals: BTreeMap::new(),
             messages: vec![],
@@ -740,6 +749,8 @@ impl Session {
             id: self.id,
             actor_id: self.actor_id.clone(),
             instructions: self.instructions.clone(),
+            worldview: self.worldview.clone(),
+            world_behavior: self.world_behavior,
             worldview_anchors: self.worldview_anchors.clone(),
             goals: self.goals.clone(),
             messages: self.messages.clone(),

@@ -148,7 +148,7 @@ impl Runtime {
         use PrefabSetupStep::*;
         match step {
             Worldview { text } => {
-                let next = self.check_worldview(self.world_settings.revision, &text)?;
+                let next = self.check_worldview(self.world_settings.revision, &text, None)?;
                 self.apply_worldview(next)?;
             }
             Physiology { switches } => self

@@ -17,7 +17,6 @@ use host::{
     config,
     llm::LlmTarget,
     population::Population,
-    world_settings::instructions,
     HostError,
 };
 use kernel::{Event, World};
@@ -41,6 +40,7 @@ impl ResidentDriver {
         world: &mut World,
         population: &Population,
         common: &str,
+        behavior: protocol::WorldBehavior,
         mode: &Mode,
         settings: &Settings,
         growth_rules: &agent::growth::GrowthRules,
@@ -67,6 +67,7 @@ impl ResidentDriver {
             world,
             population,
             common,
+            behavior,
             target,
             mock,
             growth_rules,
@@ -81,6 +82,7 @@ impl ResidentDriver {
         world: &mut World,
         population: &Population,
         common: &str,
+        behavior: protocol::WorldBehavior,
         target: LlmTarget,
         mock: Option<Duration>,
         growth_rules: &agent::growth::GrowthRules,
@@ -106,10 +108,12 @@ impl ResidentDriver {
             }
         }
         for resident in population.residents.values() {
-            runtime.register(
+            runtime.register_with_worldview(
                 world,
                 &resident.id,
-                &instructions(&resident.persona, common),
+                &resident.persona,
+                common,
+                behavior,
             )?;
             let enabled = mock.is_none()
                 && resident.model_binding.as_ref().is_some_and(|choice| {
@@ -310,11 +314,12 @@ impl ResidentDriver {
         world: &mut World,
         id: &str,
         persona: &str,
-        common: &str,
+        worldview: &str,
+        behavior: protocol::WorldBehavior,
     ) -> Result<(), HostError> {
         Ok(self
             .runtime
-            .register(world, id, &instructions(persona, common))?)
+            .register_with_worldview(world, id, persona, worldview, behavior)?)
     }
     /// 设置页面换模型后立即生效，已在途的请求仍用旧目标。
     pub fn set_target(

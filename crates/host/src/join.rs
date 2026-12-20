@@ -559,7 +559,13 @@ impl Runtime {
             .map_err(|e| JoinError::Failed(format!("设置需求参数失败：{e}")))?;
         let common = self.world_settings.worldview.clone();
         self.driver
-            .set_persona(&mut self.world, &plan.id, &plan.persona, &common)
+            .set_persona(
+                &mut self.world,
+                &plan.id,
+                &plan.persona,
+                &common,
+                self.world_settings.behavior,
+            )
             .map_err(|e| JoinError::Failed(format!("登记 Agent 会话失败：{e}")))?;
         let provider = req
             .model

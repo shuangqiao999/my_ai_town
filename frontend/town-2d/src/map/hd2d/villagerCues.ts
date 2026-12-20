@@ -41,7 +41,7 @@ export interface Cue {
 /** 换了姿势的停留：名册里是停留，按动作词摆坐、躺的姿势 */
 const POSED_STAYS = new Set(['坐下', '躺下'])
 /** 亲近的几种互动（名册里的动作词） */
-const TOUCHES = new Set(['牵手', '依偎', '拥抱'])
+const TOUCHES = new Set(['牵手', '依偎', '拥抱', '安慰'])
 
 /** 台词多旧以内还算刚说的（游戏分钟）：和聊天气泡一样；治愈、复活多久以内还演一下 */
 const FRESH_SPEECH = 2

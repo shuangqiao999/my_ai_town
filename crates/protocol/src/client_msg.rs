@@ -98,6 +98,9 @@ pub enum ClientMsg {
         world_id: String,
         expected_revision: u64,
         text: String,
+        /// 可选的结构化行为倾向；旧客户端省略时保留当前值。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        behavior: Option<crate::WorldBehavior>,
     },
     /// 保存世界级生理开关；回执与世界观相同（WorldSettingsSaved），随后广播世界设定和名册。
     SetPhysiology {

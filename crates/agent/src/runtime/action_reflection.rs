@@ -33,6 +33,105 @@ fn caution_blocks(caution: f64, reflection: &crate::action_reflection::Reflectio
     !(motive_ok || target_ok)
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct DraftCategories {
+    conflict: bool,
+    property: bool,
+    insult: bool,
+    deception: bool,
+}
+
+fn action_category(id: &str, verb: &str) -> DraftCategories {
+    let mut categories = DraftCategories::default();
+    match id {
+        "push" | "strike" | "threaten" | "feint" | "provoke" | "challenge" | "extort" => {
+            categories.conflict = true
+        }
+        "snatch" | "rob" | "steal" | "loot" => {
+            categories.property = true;
+            if id == "rob" {
+                categories.conflict = true;
+            }
+        }
+        "insult" => categories.insult = true,
+        "deceive" | "manipulate" | "spread_rumor" | "betray" | "bribe" => {
+            categories.deception = true
+        }
+        _ => {}
+    }
+    if id.is_empty() {
+        if verb.contains("推搡")
+            || verb.contains("殴打")
+            || verb.contains("袭击")
+            || verb.contains("威胁")
+            || verb.contains("挑战")
+            || verb.contains("挑衅")
+            || verb.contains("勒索")
+        {
+            categories.conflict = true;
+        }
+        if verb.contains("抢") || verb.contains("偷") || verb.contains("搜身") {
+            categories.property = true;
+            if verb == "抢" {
+                categories.conflict = true;
+            }
+        }
+        if verb.contains("辱骂") {
+            categories.insult = true;
+        }
+        if verb.contains("欺骗") || verb.contains("挑拨") || verb.contains("背叛") {
+            categories.deception = true;
+        }
+    }
+    categories
+}
+
+fn calls_categories(calls: &[ToolCall]) -> DraftCategories {
+    let mut all = DraftCategories::default();
+    for call in calls {
+        match call.name.as_str() {
+            "run_actions" => {
+                for action in call.arguments["actions"].as_array().into_iter().flatten() {
+                    let id = action["action_id"].as_str().unwrap_or_default();
+                    let verb = action["intent"]["verb"].as_str().unwrap_or_default();
+                    let categories = action_category(id, verb);
+                    all.conflict |= categories.conflict;
+                    all.property |= categories.property;
+                    all.insult |= categories.insult;
+                    all.deception |= categories.deception;
+                }
+            }
+            "mode_action" => {}
+            name => {
+                let id = if name == "insult"
+                    || name == "provoke"
+                    || name == "challenge"
+                    || name == "extort"
+                    || name == "manipulate"
+                {
+                    name
+                } else {
+                    ""
+                };
+                let categories = action_category(id, "");
+                all.conflict |= categories.conflict;
+                all.property |= categories.property;
+                all.insult |= categories.insult;
+                all.deception |= categories.deception;
+            }
+        }
+    }
+    all
+}
+
+fn worldview_permits_conflict(behavior: &protocol::WorldBehavior, calls: &[ToolCall]) -> bool {
+    let categories = calls_categories(calls);
+    (categories.conflict && behavior.conflict_actively_allowed())
+        || (categories.property && behavior.property_actively_allowed())
+        || (categories.insult && behavior.insult_actively_allowed())
+        || (categories.deception && behavior.deception_actively_allowed())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum EnvironmentRisk {
     Mild,
@@ -249,6 +348,8 @@ pub(super) struct PendingActionReflection {
     offered_lessons: std::collections::BTreeMap<String, protocol::LessonView>,
     /// 本次观察下条件明确命中的教训（且确实注入过），供事后判断“该用未用”。
     pub(super) applicable_lessons: Vec<String>,
+    /// 起草时的世界行为倾向；高风险门控与风险基线按它判断。
+    pub(super) world_behavior: protocol::WorldBehavior,
 }
 
 pub(super) enum Resolution {
@@ -388,6 +489,12 @@ impl ResidentRuntime {
             .filter_map(|index| reply.calls.get(*index))
             .map(|call| json!({"name":call.name,"arguments":call.arguments}))
             .collect();
+        let draft_categories = calls_categories(
+            &reviewable
+                .iter()
+                .filter_map(|index| reply.calls.get(*index).cloned())
+                .collect::<Vec<_>>(),
+        );
         let kept_calls: Vec<Value> = reply
             .calls
             .iter()
@@ -409,28 +516,23 @@ impl ResidentRuntime {
                 precheck.push(format!("{}：{}", condition.kind.label(), condition.source));
             }
         }
-        let risk = if draft_calls.iter().any(|call| {
+        let other_high = draft_calls.iter().any(|call| {
             call["name"] == "mode_action"
                 || call["name"] == "offer_invitation"
                 || call["name"] == "reply_invitation"
-                || (call["name"] == "run_actions"
-                    && call["arguments"]["actions"]
-                        .as_array()
-                        .is_some_and(|actions| {
-                            actions.iter().any(|action| {
-                                matches!(
-                                    action["action_id"].as_str(),
-                                    Some("snatch" | "strike" | "threaten" | "betray")
-                                )
-                            })
-                        }))
-        }) {
-            "high"
-        } else {
-            "medium"
-        };
+        });
+        let conflict_active = s.world_behavior.conflict_actively_allowed();
+        let property_active = s.world_behavior.property_actively_allowed();
+        let insult_active = s.world_behavior.insult_actively_allowed();
+        let deception_active = s.world_behavior.deception_actively_allowed();
+        let high_risk = other_high
+            || (draft_categories.conflict && !conflict_active)
+            || (draft_categories.property && !property_active)
+            || (draft_categories.insult && !insult_active)
+            || (draft_categories.deception && !deception_active);
+        let risk = if high_risk { "high" } else { "medium" };
         let available_actions = if world.features().actions_core {
-            crate::action_pool::available_actions(&observation)
+            crate::action_pool::available_actions(&observation, &s.world_behavior)
         } else {
             Vec::new()
         };
@@ -670,6 +772,11 @@ impl ResidentRuntime {
             system.push_str("\n\n");
             system.push_str(prompts::SURVIVAL_PRE_THREAT_RULE);
         }
+        let world_rules = prompts::world_rules_block(&s.worldview, s.world_behavior);
+        if !world_rules.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&world_rules);
+        }
         let messages = vec![
             Message::text(Role::System, system),
             Message::text(Role::User, body.to_string()),
@@ -762,6 +869,7 @@ impl ResidentRuntime {
                 needs_before,
                 offered_lessons,
                 applicable_lessons,
+                world_behavior: s.world_behavior,
             },
         );
         self.queued_action_reflections.push(request);
@@ -870,7 +978,9 @@ impl ResidentRuntime {
                     };
                 }
             }
-            if caution_blocks(personality.caution, &parsed.reflection) {
+            if caution_blocks(personality.caution, &parsed.reflection)
+                && !worldview_permits_conflict(&pending.world_behavior, &pending.draft.calls)
+            {
                 if allow_gate_retry && !pending.environment_retried {
                     return Resolution::RetryEnvironment;
                 }

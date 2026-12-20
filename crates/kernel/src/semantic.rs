@@ -19,6 +19,17 @@ pub(crate) fn is_semantic(id: &str) -> bool {
             | "sprint"
             | "deceive"
             | "hide"
+            | "insult"
+            | "provoke"
+            | "challenge"
+            | "extort"
+            | "manipulate"
+            | "befriend"
+            | "apologize"
+            | "comfort"
+            | "reconcile"
+            | "confess_love"
+            | "embrace"
             | "threaten"
             | "eavesdrop"
             | "peek"
@@ -200,8 +211,33 @@ pub(crate) fn check(w: &World, actor_id: &str, draft: &ActionDraft) -> Result<In
             let target = target(draft).ok_or(KernelError::action("背叛缺少 target"))?;
             target_here(w, actor_id, target)?;
             if w.alliance_with(actor_id, target).is_none() {
-                return Err(KernelError::action("你们没有联盟，无法背叛"));
+                return Err(KernelError::action("你们没有结盟，无法背叛"));
             }
+        }
+        "insult" | "provoke" | "challenge" => {
+            let target = target(draft).ok_or(KernelError::action("对方缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if param(draft, "words").is_none_or(|v| v.trim().is_empty()) {
+                return Err(KernelError::action("需要写明挑衅或辱骂的话（words）"));
+            }
+        }
+        "extort" => {
+            let target = target(draft).ok_or(KernelError::action("勒索缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if param(draft, "demand").is_none_or(|v| v.trim().is_empty()) {
+                return Err(KernelError::action("勒索缺少要求（demand）"));
+            }
+        }
+        "manipulate" => {
+            let target = target(draft).ok_or(KernelError::action("挑拨缺少 target"))?;
+            target_here(w, actor_id, target)?;
+            if param(draft, "about").is_none_or(|v| v.trim().is_empty()) {
+                return Err(KernelError::action("挑拨缺少对象（about）"));
+            }
+        }
+        "befriend" | "apologize" | "comfort" | "reconcile" | "confess_love" | "embrace" => {
+            let target = target(draft).ok_or(KernelError::action("缺少 target"))?;
+            target_here(w, actor_id, target)?;
         }
         "set_trap" | "sabotage" | "barricade" | "ignite" | "mark" => {
             // 这些动作的 target 是物、地点或口令，不是眼前的人。
@@ -664,8 +700,338 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
             let target = target(draft)
                 .ok_or(KernelError::action("背叛缺少 target"))?
                 .to_owned();
-            let method = param(draft, "method").unwrap_or("毁约");
+            let method = param(draft, "method").unwrap_or("违约");
             w.betray_alliance(actor_id, &target, method)
+        }
+        "insult" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("辱骂缺少 target"))?
+                .to_owned();
+            let words = param(draft, "words").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, -10.0, -14.0, 3.0);
+            w.adjust_emotions_with_reason(&target, -6.0, 5.0, 0.0, "被辱骂");
+            w.add_grievance(&target, actor_id, 6.0, "被辱骂");
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Wary,
+                    format!("{me}辱骂"),
+                    minutes,
+                    Some(30.0),
+                    Some(actor_id.into()),
+                ),
+            )?;
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            w.onlookers(
+                &locale,
+                &[actor_id, &target],
+                &format!("听见{me}辱骂{target_name}"),
+                true,
+            );
+            w.notify(&target, format!("{me}辱骂你：{words}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}辱骂{target_name}：{words}"),
+            );
+            w.record_culture_with_actors(
+                "violence",
+                2.0,
+                Some(format!("{me}当众辱骂{target_name}")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("辱骂了{target_name}")])
+        }
+        "provoke" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("挑衅缺少 target"))?
+                .to_owned();
+            let words = param(draft, "words").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, -6.0, -8.0, 2.0);
+            w.adjust_emotions_with_reason(&target, -3.0, 4.0, 0.0, "被挑衅");
+            w.add_grievance(&target, actor_id, 4.0, "被挑衅");
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Wary,
+                    format!("{me}挑衅"),
+                    minutes,
+                    Some(20.0),
+                    Some(actor_id.into()),
+                ),
+            )?;
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            w.onlookers(
+                &locale,
+                &[actor_id, &target],
+                &format!("{me}当众挑衅{target_name}"),
+                true,
+            );
+            w.notify(&target, format!("{me}挑衅你：{words}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}挑衅{target_name}：{words}"),
+            );
+            w.record_culture_with_actors(
+                "violence",
+                2.0,
+                Some(format!("{me}当众挑衅{target_name}")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("挑衅了{target_name}")])
+        }
+        "challenge" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("挑战缺少 target"))?
+                .to_owned();
+            let words = param(draft, "words").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, -8.0, -10.0, 4.0);
+            w.adjust_emotions_with_reason(&target, -2.0, 5.0, 0.0, "被挑战");
+            w.add_grievance(&target, actor_id, 5.0, "被挑战");
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Wary,
+                    format!("{me}挑战"),
+                    minutes,
+                    Some(30.0),
+                    Some(actor_id.into()),
+                ),
+            )?;
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            w.onlookers(
+                &locale,
+                &[actor_id, &target],
+                &format!("{me}向{target_name}发起挑战"),
+                true,
+            );
+            w.notify(&target, format!("{me}向你发起挑战：{words}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}向{target_name}发起挑战"),
+            );
+            w.record_culture_with_actors(
+                "violence",
+                2.0,
+                Some(format!("{me}向{target_name}发起挑战")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("向{target_name}发起挑战")])
+        }
+        "extort" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("勒索缺少 target"))?
+                .to_owned();
+            let demand = param(draft, "demand").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, -14.0, -18.0, 10.0);
+            w.adjust_emotions_with_reason(&target, -5.0, 8.0, 0.0, "被勒索");
+            w.add_grievance(&target, actor_id, 10.0, "被勒索");
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Wary,
+                    format!("{me}勒索"),
+                    minutes,
+                    Some(60.0),
+                    Some(actor_id.into()),
+                ),
+            )?;
+            let locale = actor_ref(w, actor_id)?.locus.locale.clone();
+            w.onlookers(
+                &locale,
+                &[actor_id, &target],
+                &format!("{me}当众勒索{target_name}"),
+                true,
+            );
+            w.notify(&target, format!("{me}勒索你：{demand}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}勒索{target_name}：{demand}"),
+            );
+            w.record_culture_with_actors(
+                "violence",
+                4.0,
+                Some(format!("{me}当众勒索{target_name}")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("向{target_name}勒索：{demand}")])
+        }
+        "manipulate" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("挑拨缺少 target"))?
+                .to_owned();
+            let about = param(draft, "about").unwrap_or_default();
+            let about_id = w
+                .actor(about)
+                .map(|a| a.id.clone())
+                .or_else(|| {
+                    w.actor_ids()
+                        .into_iter()
+                        .find(|id| w.actors[id].name == about)
+                })
+                .filter(|id| id != &target && id != actor_id)
+                .ok_or_else(|| KernelError::action("挑拨对象不存在或不能是双方"))?;
+            let target_name = actor_ref(w, &target)?.name.clone();
+            let about_name = actor_ref(w, &about_id)?.name.clone();
+            w.adjust_relationship(&target, &about_id, -12.0, -15.0, 2.0);
+            w.adjust_relationship(&target, actor_id, 2.0, 1.0, 0.0);
+            w.apply_state(
+                &target,
+                CharacterState::new(
+                    StateKind::Wary,
+                    format!("{me}挑拨"),
+                    minutes,
+                    Some(60.0),
+                    Some(about_id.clone()),
+                ),
+            )?;
+            w.notify(&target, format!("{me}暗中告诉你一些关于{about_name}的话"));
+            w.actor_mut(actor_id)
+                .journal
+                .record(minutes, format!("向{target_name}挑拨{about_name}"));
+            w.record_culture_with_actors(
+                "scheme",
+                2.0,
+                Some(format!("{me}暗中挑拨{target_name}与{about_name}")),
+                vec![me.clone(), target_name.clone(), about_name.clone()],
+            );
+            Ok(vec![format!("向{target_name}挑拨了{about_name}")])
+        }
+        "befriend" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("结交缺少 target"))?
+                .to_owned();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, 5.0, 6.0, 0.0);
+            w.adjust_relationship(actor_id, &target, 3.0, 3.0, 0.0);
+            w.adjust_emotions_with_reason(&target, 2.0, -1.0, 0.0, "被示好");
+            w.adjust_emotions_with_reason(actor_id, 2.0, 0.0, 0.0, "主动结交");
+            w.notify(&target, format!("{me}主动向你示好"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}向{target_name}示好"),
+            );
+            w.record_culture_with_actors(
+                "care",
+                1.0,
+                Some(format!("{me}主动向{target_name}示好")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("向{target_name}示好")])
+        }
+        "apologize" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("道歉缺少 target"))?
+                .to_owned();
+            let words = param(draft, "words").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, 6.0, 8.0, -1.0);
+            w.adjust_relationship(actor_id, &target, 2.0, 2.0, 0.0);
+            w.adjust_emotions_with_reason(&target, 2.0, -3.0, 0.0, "被道歉");
+            w.notify(&target, format!("{me}向你道歉：{words}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}向{target_name}道歉"),
+            );
+            w.record_culture_with_actors(
+                "harmony",
+                1.0,
+                Some(format!("{me}向{target_name}道歉")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("向{target_name}道歉")])
+        }
+        "comfort" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("安慰缺少 target"))?
+                .to_owned();
+            let words = param(draft, "words").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, 4.0, 6.0, 0.0);
+            w.adjust_relationship(actor_id, &target, 2.0, 2.0, 0.0);
+            w.adjust_emotions_with_reason(&target, 4.0, -5.0, -3.0, "被安慰");
+            w.notify(&target, format!("{me}安慰你：{words}"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}安慰{target_name}"),
+            );
+            w.record_culture_with_actors(
+                "care",
+                1.0,
+                Some(format!("{me}安慰{target_name}")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("安慰了{target_name}")])
+        }
+        "reconcile" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("和解缺少 target"))?
+                .to_owned();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, 8.0, 10.0, -3.0);
+            w.adjust_relationship(actor_id, &target, 5.0, 6.0, -2.0);
+            w.add_grievance(&target, actor_id, -15.0, "和解");
+            w.adjust_emotions_with_reason(&target, 3.0, -4.0, 0.0, "和解");
+            w.adjust_emotions_with_reason(actor_id, 2.0, -3.0, 0.0, "主动和解");
+            w.notify(&target, format!("{me}向你提出和解"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}与{target_name}和解"),
+            );
+            w.record_culture_with_actors(
+                "harmony",
+                2.0,
+                Some(format!("{me}与{target_name}和解")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("与{target_name}和解")])
+        }
+        "confess_love" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("表白缺少 target"))?
+                .to_owned();
+            let words = param(draft, "words").unwrap_or_default();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(actor_id, &target, 10.0, 8.0, 0.0);
+            w.adjust_relationship(&target, actor_id, 4.0, 4.0, 0.0);
+            w.adjust_emotions_with_reason(actor_id, 5.0, 3.0, 0.0, "表白");
+            w.adjust_emotions_with_reason(&target, 2.0, 2.0, 0.0, "被表白");
+            w.notify(&target, format!("{me}向你表白：{words}"));
+            w.actor_mut(actor_id)
+                .journal
+                .record(minutes, format!("向{target_name}表白：{words}"));
+            w.record_culture_with_actors(
+                "courtship",
+                2.0,
+                Some(format!("{me}向{target_name}表白")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("向{target_name}表白")])
+        }
+        "embrace" => {
+            let target = target(draft)
+                .ok_or(KernelError::action("拥抱缺少 target"))?
+                .to_owned();
+            let target_name = actor_ref(w, &target)?.name.clone();
+            w.adjust_relationship(&target, actor_id, 5.0, 4.0, 0.0);
+            w.adjust_relationship(actor_id, &target, 5.0, 4.0, 0.0);
+            w.adjust_emotions_with_reason(&target, 3.0, -3.0, 0.0, "被拥抱");
+            w.adjust_emotions_with_reason(actor_id, 3.0, -3.0, 0.0, "拥抱");
+            w.notify(&target, format!("{me}拥抱了你"));
+            w.log(
+                EventInfo::about(actor_id, &me),
+                format!("{me}拥抱{target_name}"),
+            );
+            w.record_culture_with_actors(
+                "courtship",
+                1.0,
+                Some(format!("{me}拥抱{target_name}")),
+                vec![me.clone(), target_name.clone()],
+            );
+            Ok(vec![format!("拥抱了{target_name}")])
         }
         "accept_social" => {
             let id = param(draft, "offer_id").unwrap_or_default();

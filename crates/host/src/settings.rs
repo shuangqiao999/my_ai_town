@@ -283,8 +283,11 @@ impl Runtime {
     ) -> Outcome {
         let result = self.with_resident(Some(resident), |rt, id| {
             let common = rt.world_settings.worldview.clone();
-            config::check_no_secret(&text)
-                .and_then(|()| rt.driver.set_persona(&mut rt.world, id, &text, &common))?;
+            let behavior = rt.world_settings.behavior;
+            config::check_no_secret(&text).and_then(|()| {
+                rt.driver
+                    .set_persona(&mut rt.world, id, &text, &common, behavior)
+            })?;
             rt.population.residents.get_mut(id).unwrap().persona = text;
             Ok(id.to_string())
         });

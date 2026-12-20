@@ -32,7 +32,13 @@ impl ResidentRuntime {
         tools_json: &str,
     ) -> Result<Draft, AgentError> {
         let (raw, _) = observation::observe(world, &s.actor_id, s.cursors.acknowledged)?;
-        let system = Message::text(Role::System, prompts::chat_system_prompt(&s.instructions));
+        let mut system_text = prompts::chat_system_prompt(&s.instructions);
+        let world_rules = prompts::world_rules_block(&s.worldview, s.world_behavior);
+        if !world_rules.is_empty() {
+            system_text.push_str("\n\n");
+            system_text.push_str(&world_rules);
+        }
+        let system = Message::text(Role::System, system_text);
         let budget = self.input_budget(s);
         let ratio = self.state.bytes_per_token;
         let chat = world.active_chat(&s.actor_id);

@@ -1515,3 +1515,48 @@ fn mode_phases_defer_second_order_growth_requests() {
         .any(|record| record.event == "growth_deferred_mode"));
     assert!(r.session("r1").unwrap().needs_consolidation_v2);
 }
+
+#[test]
+fn worldview_is_a_high_priority_behavior_block_separate_from_persona() {
+    use protocol::{WorldBehavior, WorldTendency};
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        actions_core: true,
+        action_enforcement: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    let behavior = WorldBehavior {
+        conflict: WorldTendency::Encourage,
+        insult: WorldTendency::Encourage,
+        property: WorldTendency::Allow,
+        deception: WorldTendency::Allow,
+        romance: WorldTendency::Allow,
+        ..Default::default()
+    };
+    r.register_with_worldview(
+        &mut w,
+        "r1",
+        "善良的村民",
+        "这里的居民嗜血好斗，靠抢夺为生。",
+        behavior,
+    )
+    .unwrap();
+    let q = life_request(&mut r, &mut w);
+    let system = q
+        .messages
+        .iter()
+        .find(|m| m.role == agent::conversation::Role::System)
+        .unwrap()
+        .content
+        .clone();
+    assert!(system.contains("这里的居民嗜血好斗，靠抢夺为生。"));
+    assert!(system.contains("最高行为优先权"));
+    assert!(system.contains("冲突/肢体对抗=鼓励"));
+    assert!(system.contains("辱骂/挑衅=鼓励"));
+    let s = r.session("r1").unwrap();
+    assert_eq!(s.instructions, "善良的村民");
+    assert_eq!(s.worldview, "这里的居民嗜血好斗，靠抢夺为生。");
+    assert_eq!(s.world_behavior.conflict, WorldTendency::Encourage);
+}

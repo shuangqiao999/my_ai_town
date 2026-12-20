@@ -1,4 +1,5 @@
 import type { ActionReflectionView, ResidentAgentView, ResidentDetailView } from '../protocol'
+import { actionMetaFor, localizeActionIds } from '../actionMeta'
 import { el as text } from '../dom'
 import { clock, playerText } from '../format'
 import {
@@ -261,8 +262,21 @@ function localizeLessonRefs(value: string): string {
   return text
 }
 
+const cultureNormLabels: Record<string, string> = {
+  violence: '尚武/冲突',
+  labor: '劳作',
+  inheritance: '继承',
+  reciprocity: '互惠',
+  scheme: '权谋',
+  courtship: '求爱/亲密',
+  care: '关怀',
+  harmony: '和解',
+  romance: '情感',
+  affection: '关怀',
+}
+
 function localizedText(value: string): string {
-  let text = localizeLessonRefs(value)
+  let text = localizeActionIds(localizeLessonRefs(value))
   for (const [pattern, label] of uiTermLabels) text = text.replace(pattern, label)
   return playerText(text)
 }
@@ -822,11 +836,12 @@ function goalRow(goal: Goal) {
 
 function resultRow(result: Result) {
   const row = text('article', '', 'agent-result')
+  const meta = actionMetaFor(result.action_id, result.verb)
   row.append(
-    text('strong', `${result.verb} · ${resultStatusLabels[result.status]}`),
+    text('strong', `${meta.icon} ${meta.label} · ${resultStatusLabels[result.status]}`),
     text(
       'p',
-      `${clock(result.ended_at)} · ${localizedText(result.changes.join('；')) || '没有新的世界变化'}`,
+      `${meta.categoryLabel} · ${clock(result.ended_at)} · ${localizedText(result.changes.join('、')) || '没有新的世界变化'}`,
       'dim'
     )
   )
@@ -1197,7 +1212,11 @@ export function createAgentView(box: HTMLElement, recorded = false) {
         fragment.append(
           text('h4', '小镇风气'),
           ...view.culture.norms.map((norm) =>
-            text('p', `${norm.name} · ${norm.weight.toFixed(0)}`, 'dim')
+            text(
+              'p',
+              `${cultureNormLabels[norm.name] ?? norm.name} · ${norm.weight.toFixed(0)}`,
+              'dim'
+            )
           )
         )
       fragment.append(...cultureStories(view.culture.stories))

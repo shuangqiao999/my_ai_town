@@ -329,6 +329,12 @@ impl ResidentRuntime {
     ) -> bool {
         let request_id = s.last_request_id;
         let tools_json = serde_json::to_string(&tools).expect("工具定义可序列化");
+        let mut system = system;
+        let world_rules = prompts::world_rules_block(&s.worldview, s.world_behavior);
+        if !world_rules.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&world_rules);
+        }
         let messages = vec![
             Message::text(Role::System, system),
             Message::text(Role::User, body.to_string()),

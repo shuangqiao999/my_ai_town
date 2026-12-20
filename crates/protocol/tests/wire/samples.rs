@@ -845,6 +845,7 @@ pub fn server_samples() -> Vec<ServerMsg> {
                 strangers: true,
                 world_id: "w1".into(),
                 worldview: "小镇".into(),
+                behavior: Default::default(),
             },
         },
         ServerMsg::PrefabSetupSaved {
@@ -2075,6 +2076,7 @@ pub fn client_samples() -> Vec<ClientMsg> {
             world_id: "w1".into(),
             expected_revision: 1,
             text: "小镇".into(),
+            behavior: None,
         },
         ClientMsg::SetMiracles {
             request_id: "r1".into(),

@@ -81,8 +81,12 @@ impl ResidentRuntime {
         world: &World,
         actor: &str,
         instructions: &str,
+        worldview: &str,
+        world_behavior: protocol::WorldBehavior,
     ) -> Result<(), AgentError> {
         let mut candidate = Session::new(0, actor, instructions);
+        candidate.worldview = worldview.into();
+        candidate.world_behavior = world_behavior;
         let system = self.system_message(world, &mut candidate)?;
         let (raw, _) =
             observation::observe(world, actor, resident(world, actor)?.journal.cursor())?;
@@ -305,6 +309,11 @@ impl ResidentRuntime {
                 prompt.push_str(&brief);
             }
         }
+        let world_rules = prompts::world_rules_block(&s.worldview, s.world_behavior);
+        if !world_rules.is_empty() {
+            prompt.push_str("\n\n");
+            prompt.push_str(&world_rules);
+        }
         Ok(Message::text(Role::System, prompt))
     }
 
@@ -437,7 +446,10 @@ impl ResidentRuntime {
         if world.features().actions_core {
             body.insert(
                 "available_actions".into(),
-                json!(crate::action_pool::available_actions(&observation)),
+                json!(crate::action_pool::available_actions(
+                    &observation,
+                    &s.world_behavior
+                )),
             );
         }
         if let Some(source) = s.input.summary_source {

@@ -48,12 +48,13 @@ fn worldview_reaches_existing_and_new_residents_survives_restart_and_reset_requi
     assert_eq!(state(&mut ws), pending);
     let saved = town.saved(|_| true);
     for resident in [id, b["resident_id"].as_str().unwrap()] {
-        let instructions = saved["resident_agent"]["runtime"]["sessions"][resident]["instructions"]
-            .as_str()
-            .unwrap();
-        assert!(instructions.contains("人们只通过公告交换消息"));
-        assert!(!instructions.contains("初始世界"));
-        assert!(!instructions.contains("不会生效"));
+        let session = &saved["resident_agent"]["runtime"]["sessions"][resident];
+        let worldview = session["worldview"].as_str().unwrap_or_default();
+        let instructions = session["instructions"].as_str().unwrap_or_default();
+        assert!(worldview.contains("新的世界：人们只通过公告交换消息。"));
+        assert!(!worldview.contains("初始世界"));
+        assert!(!worldview.contains("不会生效"));
+        assert!(!instructions.contains("新的世界"), "{instructions}");
     }
     let current = state(&mut ws);
     drop(ws);
@@ -73,7 +74,7 @@ fn worldview_reaches_existing_and_new_residents_survives_restart_and_reset_requi
         .with_file_name("world.json.before-prefab-setup-v1");
     assert_eq!(std::fs::read(backup.join("world.json")).unwrap(), original);
     assert_eq!(state(&mut ws), current);
-    let migrated = town.saved(|v| v["schema_version"] == 9);
+    let migrated = town.saved(|v| v["schema_version"] == 10);
     assert!(migrated["world_settings"].get("prefab_setup").is_none());
     assert_eq!(
         migrated["world_settings"]["worldview"],
@@ -98,4 +99,47 @@ fn worldview_reaches_existing_and_new_residents_survives_restart_and_reset_requi
     assert_eq!(fresh["revision"], 0);
     assert_ne!(fresh["world_id"], current["world_id"]);
     assert_eq!(save(&mut ws, &current, "迟到的保存")["ok"], false);
+}
+
+#[test]
+fn world_behavior_saves_and_reaches_existing_and_new_residents() {
+    let mut town = Town::new();
+    town.setup = false;
+    let mut ws = town.start();
+    let s = state(&mut ws);
+    let saved = reply(
+        &mut ws,
+        json!({
+            "type": "set_worldview",
+            "request_id": "save-behavior",
+            "world_id": s["world_id"],
+            "expected_revision": s["revision"],
+            "text": "这里的人崇尚争斗与权谋。",
+            "behavior": {
+                "conflict": "encourage",
+                "insult": "allow",
+                "property": "allow",
+                "deception": "encourage",
+                "romance": "allow",
+                "risk": "bold"
+            }
+        }),
+        "world_settings_saved",
+    );
+    assert_eq!(saved["ok"], true, "{saved}");
+    let after = state(&mut ws);
+    assert_eq!(after["behavior"]["conflict"], "encourage");
+    assert_eq!(after["behavior"]["risk"], "bold");
+    let a = join(&mut ws, "tpl_a", None);
+    assert_eq!(a["ok"], true);
+    send(
+        &mut ws,
+        json!({"type": "set_speed", "request_id": "save-behavior-sessions", "speed": 0}),
+    );
+    let disk = town.saved(|_| true);
+    assert_eq!(disk["world_settings"]["behavior"]["conflict"], "encourage");
+    let session =
+        &disk["resident_agent"]["runtime"]["sessions"][a["resident_id"].as_str().unwrap()];
+    assert_eq!(session["world_behavior"]["conflict"], "encourage");
+    assert_eq!(session["world_behavior"]["risk"], "bold");
 }

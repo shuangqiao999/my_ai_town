@@ -1,6 +1,7 @@
 import { placeAbove, type LabelRect } from './labelLayout'
 import type { At, ResidentRegistration, RosterMember, VerbKind } from 'town-shared/protocol'
 import type { ResidentEntry } from 'town-shared/gameMap'
+import { actionMetaFor } from 'town-shared/actionMeta'
 import { agentStopped, isWaiting } from 'town-shared/display'
 import { residentOffsets, type Room } from './residentLayout'
 import { ThoughtBubbles } from './bubbles'
@@ -278,12 +279,13 @@ export class ResidentLayer {
         ? '需要救助'
         : conditions
     const status = special || member.verb
-    // 停留不写在名字下面，只在多人名单里写
+    // 停留不写在名字下面，只在多人名单里写；语义动作按动作元数据换成对应图标和中文词
+    const meta = actionMetaFor(undefined, member.verb)
     v.verb.textContent = special
       ? special
       : member.verb_kind === 'stay'
         ? ''
-        : `${VERB_ICONS[member.verb_kind]} ${member.verb}`
+        : `${meta.category === 'other' ? VERB_ICONS[member.verb_kind] : meta.icon} ${meta.category === 'other' ? member.verb : meta.label}`
     this.details.set(member.id, {
       id: member.id,
       name: member.name,

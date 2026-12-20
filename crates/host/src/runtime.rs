@@ -308,8 +308,9 @@ impl Runtime {
                 request_id,
                 expected_revision,
                 text,
+                behavior,
                 ..
-            } => self.save_worldview(request_id, expected_revision, &text),
+            } => self.save_worldview(request_id, expected_revision, &text, behavior),
             SetPhysiology {
                 request_id,
                 expected_revision,

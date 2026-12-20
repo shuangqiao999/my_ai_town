@@ -9,7 +9,7 @@ use crate::fnv::fnv1a;
 use crate::HostError;
 use serde_json::Value;
 
-pub(super) const SCHEMA_VERSION: u32 = 9;
+pub(super) const SCHEMA_VERSION: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Backup {
@@ -28,6 +28,8 @@ pub(super) enum Backup {
     LessonHistory,
     /// 道具目录等内容变化，旧 world_key 仍在兼容表里；接受前完整保留原档。
     Content,
+    /// 世界行为规则新增前完整保留原档。
+    WorldBehavior,
 }
 
 impl Backup {
@@ -42,6 +44,7 @@ impl Backup {
             Backup::History => ".before-history-v1",
             Backup::DepartedPossession => ".before-departed-possession-v1",
             Backup::Content => ".before-content-upgrade",
+            Backup::WorldBehavior => ".before-world-behavior-v1",
         }
     }
     pub(super) fn label(&self) -> &'static str {
@@ -55,6 +58,7 @@ impl Backup {
             Backup::History => "历史拆成流水前的原始存档",
             Backup::DepartedPossession => "离场附身修复前的原始存档",
             Backup::Content => "场景内容升级前的原始存档",
+            Backup::WorldBehavior => "世界行为规则新增前的原始存档",
         }
     }
     /// 备份目录里附带的说明文件名；内容是兼容标识表本身。
@@ -68,7 +72,8 @@ impl Backup {
             | Backup::DepartedPossession
             | Backup::PrefabSetup
             | Backup::LessonHistory
-            | Backup::Content => None,
+            | Backup::Content
+            | Backup::WorldBehavior => None,
         }
     }
 }
@@ -143,6 +148,10 @@ pub(super) fn migrate(mut value: Value) -> Result<Migration, HostError> {
     if from_version < 9 {
         backups.push(Backup::LessonHistory);
         value["schema_version"] = Value::from(9);
+    }
+    if from_version < 10 {
+        backups.push(Backup::WorldBehavior);
+        value["schema_version"] = Value::from(10);
     }
     let file: SaveFile = serde_json::from_value(value)
         .map_err(|e| HostError::Save(format!("存档格式不兼容，原文件已保留：{e}")))?;

@@ -5,7 +5,8 @@ use host::{
     HostError,
 };
 use protocol::{
-    AgentState, GameModeChoice, Life, PhysiologySwitches, ServerMsg, WorldSettingsView,
+    AgentState, GameModeChoice, Life, PhysiologySwitches, ServerMsg, WorldBehavior,
+    WorldSettingsView,
 };
 
 impl Runtime {
@@ -15,9 +16,10 @@ impl Runtime {
         request_id: String,
         expected_revision: u64,
         text: &str,
+        behavior: Option<WorldBehavior>,
     ) -> Outcome {
         let result = self
-            .check_worldview(expected_revision, text)
+            .check_worldview(expected_revision, text, behavior)
             .map_err(|e| e.to_string())
             .and_then(|next| {
                 self.transact(|rt| rt.apply_worldview(next))
@@ -229,6 +231,7 @@ impl Runtime {
         &self,
         revision: u64,
         text: &str,
+        behavior: Option<WorldBehavior>,
     ) -> Result<WorldSettings, HostError> {
         if revision != self.world_settings.revision {
             return Err(HostError::Rejected(
@@ -241,6 +244,9 @@ impl Runtime {
         }
         let mut next = self.world_settings.clone();
         next.worldview = text.into();
+        if let Some(behavior) = behavior {
+            next.behavior = behavior;
+        }
         next.validate()?;
         for r in self.population.residents.values() {
             if instructions_chars(&r.persona, text) > INSTRUCTIONS_MAX_CHARS {
@@ -263,8 +269,13 @@ impl Runtime {
                 &r.id,
                 "世界观已修改，请重新观察和安排",
             );
-            self.driver
-                .set_persona(&mut self.world, &r.id, &r.persona, &next.worldview)?;
+            self.driver.set_persona(
+                &mut self.world,
+                &r.id,
+                &r.persona,
+                &next.worldview,
+                next.behavior,
+            )?;
         }
         self.world_settings = next;
         Ok(())
@@ -288,6 +299,7 @@ impl Runtime {
             revision: self.world_settings.revision,
             world_id: self.population.world_id.clone(),
             worldview: self.world_settings.worldview.clone(),
+            behavior: self.world_settings.behavior,
         };
         ServerMsg::WorldSettings { state }
     }

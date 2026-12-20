@@ -6,7 +6,10 @@ import type {
   PhysiologySwitches,
   ReelView,
   ServerMsg,
+  WorldBehavior,
+  WorldRisk,
   WorldSettingsState,
+  WorldTendency,
 } from './protocol'
 import { $, button, el, query } from './dom'
 import { newId } from './ids'
@@ -15,6 +18,58 @@ import type { createModelSession } from './models/session'
 import { isTouch } from './platform'
 
 export const DEFAULT_WORLDVIEW = '这是一个宁静的小镇。居民相互认识，各自安排日常生活。'
+
+const DEFAULT_BEHAVIOR: WorldBehavior = {
+  conflict: 'default',
+  insult: 'default',
+  property: 'default',
+  deception: 'default',
+  romance: 'default',
+  risk: 'balanced',
+}
+const TENDENCY_OPTIONS: [WorldTendency, string][] = [
+  ['forbid', '禁止'],
+  ['default', '默认'],
+  ['allow', '允许'],
+  ['encourage', '鼓励'],
+]
+const RISK_OPTIONS: [WorldRisk, string][] = [
+  ['self_first', '自保优先'],
+  ['balanced', '平衡'],
+  ['bold', '冒险'],
+]
+const BEHAVIOR_FIELDS: { key: keyof WorldBehavior; label: string }[] = [
+  { key: 'conflict', label: '冲突/肢体对抗' },
+  { key: 'insult', label: '辱骂/挑衅' },
+  { key: 'property', label: '抢夺/偷窃/勒索财物' },
+  { key: 'deception', label: '权谋/欺骗/挑拨/背叛' },
+  { key: 'romance', label: '爱情/亲密/和解' },
+]
+const TENDENCY_LABELS: Record<string, string> = Object.fromEntries(TENDENCY_OPTIONS)
+const RISK_LABELS: Record<string, string> = Object.fromEntries(RISK_OPTIONS)
+
+function normalizeBehavior(value?: Partial<WorldBehavior> | null): WorldBehavior {
+  return {
+    conflict: value?.conflict ?? DEFAULT_BEHAVIOR.conflict,
+    insult: value?.insult ?? DEFAULT_BEHAVIOR.insult,
+    property: value?.property ?? DEFAULT_BEHAVIOR.property,
+    deception: value?.deception ?? DEFAULT_BEHAVIOR.deception,
+    romance: value?.romance ?? DEFAULT_BEHAVIOR.romance,
+    risk: value?.risk ?? DEFAULT_BEHAVIOR.risk,
+  }
+}
+
+function sameBehavior(a: WorldBehavior, b: WorldBehavior): boolean {
+  return BEHAVIOR_FIELDS.every(({ key }) => a[key] === b[key]) && a.risk === b.risk
+}
+
+function behaviorSummary(behavior: WorldBehavior): string {
+  const parts = BEHAVIOR_FIELDS.map(
+    ({ key, label }) => `${label}：${TENDENCY_LABELS[behavior[key]] ?? behavior[key]}`
+  )
+  parts.push(`风险态度：${RISK_LABELS[behavior.risk] ?? behavior.risk}`)
+  return parts.join(' · ')
+}
 
 /** 世界观面板在哪儿打开：电脑和手机都是地图左上角的「世界观」（菜单里也有） */
 export function townEntryHint() {
@@ -188,7 +243,7 @@ export function createWorldSettings(
     render()
     return root
   }
-  function save(text: string, revision: number, done: Done) {
+  function save(text: string, revision: number, done: Done, behavior?: WorldBehavior) {
     if (!text.trim()) {
       done(false, '请填写世界观')
       return
@@ -200,6 +255,7 @@ export function createWorldSettings(
         world_id: current.world_id,
         expected_revision: revision,
         text,
+        ...(behavior ? { behavior } : {}),
       }),
       done
     )
@@ -441,6 +497,7 @@ export function createWorldSettings(
       const edit = button('编辑', () => startEditing(), 'town-link')
       caption.append(el('h3', '世界观'), edit)
       const view = el('p', '', 'town-worldview-text')
+      const behaviorView = el('p', '', 'town-worldview-text town-hint')
       const form = el('div', '', 'town-worldview-form')
       const label = el('label', '世界观', 'nb-sr-only')
       const text = el('textarea')
@@ -449,6 +506,41 @@ export function createWorldSettings(
       text.maxLength = 6000
       text.spellcheck = false
       label.htmlFor = text.id
+      let draftBehavior: WorldBehavior = { ...DEFAULT_BEHAVIOR }
+      const selects: Partial<Record<keyof WorldBehavior, HTMLSelectElement>> = {}
+      const behaviorRows = BEHAVIOR_FIELDS.map(({ key, label }) => {
+        const row = el('label', '', 'physiology-row')
+        const textWrap = el('span', '', 'physiology-text')
+        textWrap.append(el('b', label))
+        const select = el('select')
+        for (const [value, text] of TENDENCY_OPTIONS) {
+          const option = el('option', text)
+          option.value = value
+          select.append(option)
+        }
+        select.onchange = () => {
+          draftBehavior = { ...draftBehavior, [key]: select.value as WorldTendency }
+          render()
+        }
+        selects[key] = select
+        row.append(textWrap, select)
+        return row
+      })
+      const riskRow = el('label', '', 'physiology-row')
+      const riskWrap = el('span', '', 'physiology-text')
+      riskWrap.append(el('b', '风险态度'))
+      const riskSelect = el('select')
+      for (const [value, text] of RISK_OPTIONS) {
+        const option = el('option', text)
+        option.value = value
+        riskSelect.append(option)
+      }
+      riskSelect.onchange = () => {
+        draftBehavior = { ...draftBehavior, risk: riskSelect.value as WorldRisk }
+        render()
+      }
+      selects.risk = riskSelect
+      riskRow.append(riskWrap, riskSelect)
       const actions = el('div', '', 'town-actions')
       const cancelButton = button('放弃', () => discard())
       const saveButton = button('保存', () => submitText(), 'primary')
@@ -458,42 +550,58 @@ export function createWorldSettings(
         text,
         el(
           'p',
-          '已有经历与记忆保留。世界观不会生成道具，也不会改写饥饿、疾病等生理机制。',
+          '世界观是最高行为规则，会覆盖角色人设、旧教训和默认礼貌；不会生成道具，也不会改写饥饿、疾病等生理与内核机制。',
           'town-hint'
         ),
+        el('p', '行为倾向（冲突/辱骂/抢夺/权谋/亲密等结构化规则）：', 'town-hint'),
+        ...behaviorRows,
+        riskRow,
         actions
       )
-      const note = el('p', '改了会暂停世界、取消旧安排，村民按新的背景重新想。', 'town-hint')
+      const note = el('p', '改了会暂停世界、取消旧安排，居民按新的世界规则重新想。', 'town-hint')
       const status = el('p', '', 'town-status')
       status.setAttribute('role', 'status')
-      root.append(caption, view, form, note, status)
+      root.append(caption, view, behaviorView, form, note, status)
       let base = '',
+        baseBehavior = { ...DEFAULT_BEHAVIOR },
         revision = -1,
         world = '',
         editing = false
-      const dirty = () => editing && text.value !== base
+      const dirty = () =>
+        editing && (text.value !== base || !sameBehavior(draftBehavior, baseBehavior))
       function render() {
         view.hidden = editing
+        behaviorView.hidden = editing
         form.hidden = !editing
         edit.hidden = editing
         const locked = !online || !state || !!pending
         edit.disabled = locked
         text.disabled = locked
-        saveButton.disabled = locked || !text.value.trim() || text.value === base
+        for (const select of Object.values(selects)) if (select) select.disabled = locked
+        for (const { key } of BEHAVIOR_FIELDS) {
+          const select = selects[key]
+          if (select) select.value = draftBehavior[key]
+        }
+        riskSelect.value = draftBehavior.risk
+        saveButton.disabled = locked || !text.value.trim() || !dirty()
         cancelButton.disabled = !!pending
       }
       function read() {
         const clean = text.value === base
         base = state?.worldview ?? ''
+        baseBehavior = normalizeBehavior(state?.behavior)
         revision = state?.revision ?? -1
         world = state?.world_id ?? ''
         if (!editing || clean) text.value = base
+        if (!editing) draftBehavior = { ...baseBehavior }
         view.textContent = base || '还没有写世界观'
+        behaviorView.textContent = behaviorSummary(baseBehavior)
         render()
       }
       function startEditing() {
         editing = true
         text.value = base
+        draftBehavior = { ...baseBehavior }
         status.textContent = ''
         render()
         text.focus()
@@ -506,14 +614,19 @@ export function createWorldSettings(
       }
       function submitText() {
         status.textContent = '正在保存…'
-        save(text.value, revision, (ok, message) => {
-          if (ok) {
-            editing = false
-            read()
-          }
-          status.textContent = message
-          render()
-        })
+        save(
+          text.value,
+          revision,
+          (ok, message) => {
+            if (ok) {
+              editing = false
+              read()
+            }
+            status.textContent = message
+            render()
+          },
+          { ...draftBehavior }
+        )
         render()
       }
       text.oninput = render
@@ -527,7 +640,11 @@ export function createWorldSettings(
         }
         if (state && revision !== state.revision) {
           if (!dirty()) read()
-          else if (state.worldview === base) revision = state.revision
+          else if (
+            state.worldview === base &&
+            sameBehavior(normalizeBehavior(state.behavior), baseBehavior)
+          )
+            revision = state.revision
           else if (!pending)
             status.textContent = '世界观在别处改过了；你的草稿还在，点「放弃」看新的。'
         }

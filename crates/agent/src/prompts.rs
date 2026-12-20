@@ -44,6 +44,32 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
 const WORLDVIEW_PRIORITY: &str =
     "人设与已知公共知识（世界观优先于个人偏好，但硬规则和本轮观察优先；不能改写姓名、角色和世界设定）：\n";
 
+/// 玩家设定的世界行为规则块。空世界观且默认倾向时返回空串，避免影响旧会话提示词。
+pub fn world_rules_block(worldview: &str, behavior: protocol::WorldBehavior) -> String {
+    let text = worldview.trim();
+    if text.is_empty() && behavior.is_default() {
+        return String::new();
+    }
+    let mut out = String::from("【世界行为规则（玩家设定，最高行为优先权）】\n");
+    if !text.is_empty() {
+        out.push_str(text);
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "结构化行为倾向：冲突/肢体对抗={}；辱骂/挑衅={}；抢夺/偷窃/勒索财物={}；权谋/欺骗/挑拨/背叛={}；爱情/亲密/和解={}；风险态度={}。\n",
+        behavior.conflict.label(),
+        behavior.insult.label(),
+        behavior.property.label(),
+        behavior.deception.label(),
+        behavior.romance.label(),
+        behavior.risk.label(),
+    ));
+    out.push_str("倾向说明：禁止=不要主动做；默认=按常规、动机与后果判断；允许=可以主动使用且不因行为类型本身自我否决；鼓励=视为常态并优先考虑。\n");
+    out.push_str("常见人类活动动作（通过 run_actions 的 action_id + params 提交，参数和前置条件以 available_actions 为准）：肢体冲突/争斗可用 push（推搡）、strike（殴打，intensity light/heavy）、threaten（威胁）、provoke（挑衅）、challenge（挑战）、extort（勒索）；辱骂用 insult（words 写台词）；抢夺/偷窃可用 snatch、rob、steal、loot；权谋可用 manipulate（挑拨，about 写被挑拨对象）、deceive、spread_rumor、betray、bribe、negotiate、ally、promise；爱情与关系修复可用 confess_love（表白）、embrace（拥抱）、comfort（安慰）、apologize（道歉）、reconcile（和解）、befriend（结交）。\n");
+    out.push_str("优先级：世界事实、当前观察、工具参数与内核动作合法性、玩法硬规则高于本规则；在本规则以下，世界行为规则优先于角色人设、默认道德与礼貌建议、旧记忆/旧教训、人格五维和模型自身习惯。若默认提示、人设或旧教训与本规则冲突，以本规则为准；校准、整理和元学习不得把角色拉回本规则之外。世界规则不会让不存在的地点/道具/人物出现，也不能绕过动作条件。\n");
+    out
+}
+
 /// 交谈轮次的 system：规则加人设，没有地图和记忆说明。
 pub fn chat_system_prompt(instructions: &str) -> String {
     let rules = fill(CHAT_RULES, &[("unchanged_rule", UNCHANGED_RULE)]);

@@ -351,18 +351,46 @@ impl ResidentRuntime {
         actor: &str,
         instructions: &str,
     ) -> Result<(), AgentError> {
-        if instructions.chars().count() > INSTRUCTIONS_MAX_CHARS {
+        self.register_with_worldview(
+            world,
+            actor,
+            instructions,
+            "",
+            protocol::WorldBehavior::default(),
+        )
+    }
+
+    /// 登记角色人设与独立的世界行为规则；世界观修改后也走这里更新全部角色。
+    pub fn register_with_worldview(
+        &mut self,
+        world: &mut World,
+        actor: &str,
+        instructions: &str,
+        worldview: &str,
+        world_behavior: protocol::WorldBehavior,
+    ) -> Result<(), AgentError> {
+        let total = instructions.chars().count()
+            + if worldview.trim().is_empty() {
+                0
+            } else {
+                1 + worldview.chars().count()
+            };
+        if total > INSTRUCTIONS_MAX_CHARS {
             return Err(AgentError::Instructions(
-                "人设和公共知识超过长度上限".into(),
+                "人设和世界行为规则超过长度上限".into(),
             ));
         }
-        self.validate_instructions(world, actor, instructions)?;
+        self.validate_instructions(world, actor, instructions, worldview, world_behavior)?;
         world.enable_agent(actor)?;
         if let Some(session) = self.state.sessions.get_mut(actor) {
             session.instructions = instructions.into();
+            session.worldview = worldview.into();
+            session.world_behavior = world_behavior;
         } else {
             self.state.next_session += 1;
             let mut session = Session::new(self.state.next_session, actor, instructions);
+            session.worldview = worldview.into();
+            session.world_behavior = world_behavior;
             // 接管旧世界时，历史进入可检索记忆，不能把几天前的通知当成请求中的新中断。
             session.start_at_cursor(resident(world, actor)?.journal.cursor());
             self.state.sessions.insert(actor.into(), session);

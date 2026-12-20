@@ -32,10 +32,13 @@ pub struct WorldSettingsView {
     /// 随存档保存，缺省为开；真的在录哪一卷看 `Recordings.live`。
     pub recording: bool,
     pub revision: u64,
-    /// 陌生环境：村民初来乍到，只知道到过的地方。随存档保存，缺省为关。
+    /// 陌生环境开关：只知到过的地方，旧存档没有这一项按关闭算。
     pub strangers: bool,
     pub world_id: String,
     pub worldview: String,
+    /// 结构化世界行为倾向；旧客户端/旧存档按默认值。
+    #[serde(default)]
+    pub behavior: crate::WorldBehavior,
 }
 
 /// Agent 轨迹日志（host 的 agent_trace.rs）：开关跟着这台设备，日志按小镇放在小镇目录的 logs/ 里。

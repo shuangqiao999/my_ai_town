@@ -337,6 +337,7 @@ fn start_driver(
         world,
         population,
         &world_settings.worldview,
+        world_settings.behavior,
         &args.mode,
         settings,
         growth_rules,

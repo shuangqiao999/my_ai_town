@@ -6,10 +6,10 @@ use serde_json::{json, Value};
 
 const BASE: &[&str] = &["goto", "stay", "look", "search"];
 const INVENTORY: &[&str] = &["pick_up", "drop", "store", "retrieve", "take"];
-const MAX_ACTIONS: usize = 15;
+const MAX_ACTIONS: usize = 24;
 
-/// 按当前场景挑 8–15 个动作。基础动作和背包操作常驻，道具、人物与状态只补最相关的。
-pub fn available_actions(observation: &Value) -> Vec<Value> {
+/// 按当前场景与世界观行为倾向裁剪到 8–24 个动作，避免动作表过长让模型跑偏。
+pub fn available_actions(observation: &Value, behavior: &protocol::WorldBehavior) -> Vec<Value> {
     let mut actions = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for id in BASE.iter().chain(["pick_up", "drop"].iter()) {
@@ -48,24 +48,57 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
     if let Some(person) = people.and_then(|list| list.first()) {
         let id = person["id"].as_str().unwrap_or_default();
         if !id.is_empty() {
-            for action_id in ["snatch", "strike", "deceive", "push"] {
-                if actions.len() >= MAX_ACTIONS {
+            let has_props = observation["visible_props"]
+                .as_array()
+                .is_some_and(|list| !list.is_empty());
+            let limit = if has_props {
+                MAX_ACTIONS.saturating_sub(2)
+            } else {
+                MAX_ACTIONS
+            };
+            let mut palette: Vec<&str> = Vec::new();
+            if behavior.conflict_allowed() {
+                palette.extend([
+                    "push",
+                    "strike",
+                    "threaten",
+                    "challenge",
+                    "provoke",
+                    "extort",
+                ]);
+            }
+            if behavior.property_allowed() {
+                palette.push("snatch");
+            }
+            if behavior.insult_allowed() {
+                palette.push("insult");
+            }
+            if behavior.deception_allowed() {
+                palette.extend(["deceive", "manipulate"]);
+            }
+            palette.extend(["negotiate", "ally", "promise"]);
+            palette.extend([
+                "confess_love",
+                "embrace",
+                "comfort",
+                "apologize",
+                "reconcile",
+            ]);
+            if behavior.romance.is_forbidden() {
+                palette.retain(|id| {
+                    !matches!(*id, "confess_love" | "embrace" | "comfort" | "reconcile")
+                });
+            }
+            palette.extend(["befriend"]);
+            if behavior.deception_allowed() {
+                palette.extend(["spread_rumor", "betray"]);
+            }
+            palette.push("probe");
+            for action_id in palette {
+                if actions.len() >= limit {
                     break;
                 }
                 if let Some(def) = ActionDef::by_id(action_id) {
-                    push_def(&mut actions, &mut seen, def, Some(id), None);
-                }
-            }
-            for action_id in ["negotiate", "ally", "promise"] {
-                if actions.len() >= MAX_ACTIONS {
-                    break;
-                }
-                if let Some(def) = ActionDef::by_id(action_id) {
-                    push_def(&mut actions, &mut seen, def, Some(id), None);
-                }
-            }
-            if actions.len() < MAX_ACTIONS {
-                if let Some(def) = ActionDef::by_id("probe") {
                     push_def(&mut actions, &mut seen, def, Some(id), None);
                 }
             }
@@ -139,6 +172,14 @@ pub fn available_actions(observation: &Value) -> Vec<Value> {
                 let Some(def) = ActionDef::by_verb(label) else {
                     continue;
                 };
+                let allowed = match def.action_id {
+                    "push" => behavior.conflict_allowed(),
+                    "rob" | "steal" | "loot" => behavior.property_allowed(),
+                    _ => true,
+                };
+                if !allowed {
+                    continue;
+                }
                 push_def(&mut actions, &mut seen, def, Some(id), None);
                 break;
             }
