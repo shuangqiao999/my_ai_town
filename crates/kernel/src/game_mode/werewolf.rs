@@ -485,7 +485,9 @@ impl Werewolf {
         text: String,
         heard: String,
     ) {
-        let a = &world.actors[&self.seats[i].id];
+        let Some(a) = world.actor(&self.seats[i].id) else {
+            return;
+        };
         let speech = EventSpeech {
             occasion,
             seat: Some(i as u32 + 1),

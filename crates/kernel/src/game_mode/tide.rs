@@ -68,6 +68,21 @@ const NEWS_KEPT: usize = 12;
 /// 第几圈公布时冲上来一只木箱（第二局第 3 天才来第一只，那时只剩两个人）。
 const CRATE_RINGS: [u32; 3] = [1, 2, 3];
 const BOAT_ID: &str = "tide-boat";
+/// 开局至少要在岛上、活着的居民数；不够就开不了局。
+const MIN_PLAYERS: usize = 4;
+/// 登船离场文案：写在船的道具定义里，`check_players` 也拿它核对日记，认定离岛的人真是登船走的。
+macro_rules! board_text {
+    () => {
+        "登上了船，离开了荒岛"
+    };
+}
+macro_rules! board_ticket_text {
+    () => {
+        "在船边打出信号弹，登上了船，离开了荒岛"
+    };
+}
+const BOARD_TEXT: &str = board_text!();
+const BOARD_TICKET_TEXT: &str = board_ticket_text!();
 
 /// 箱子里的东西。菜刀和道具库里的 core:kitchen_knife 第 1 版一字不差。
 const KNIFE: &str = r#"{"id":"core:kitchen_knife","version":1,"name":"菜刀","description":"一把厚背菜刀，刀口很利。","portable":true,
@@ -84,15 +99,27 @@ const BISCUITS: &str = r#"{"id":"tide:biscuits","version":2,"name":"压缩饼干
  "actions":[{"id":"eat","label":"吃压缩饼干","duration_minutes":5,"completion":"activity","consumes_item":true,"recipient":true,
   "on_complete":[{"kind":"restore","need":"fullness","amount":35.0}]}]}"#;
 /// 船沿用道具库里救援小船的图：画面按编号后半段找图。第 1 版谁先登上去带谁走，给没有船票的旧存档。
-const BOAT: &str = r#"{"id":"tide:island-rescue-boat","version":1,"name":"来接人的船","description":"最后一天靠岸的小船，只坐得下一个人。谁先登上去，船就带谁走。",
+const BOAT: &str = concat!(
+    r#"{"id":"tide:island-rescue-boat","version":1,"name":"来接人的船","description":"最后一天靠岸的小船，只坐得下一个人。谁先登上去，船就带谁走。",
  "actions":[{"id":"board","label":"登船","duration_minutes":10,"completion":"activity",
-  "on_complete":[{"kind":"depart","text":"登上了船，离开了荒岛"}]}]}"#;
+  "on_complete":[{"kind":"depart","text":"#,
+    "\"",
+    board_text!(),
+    "\"",
+    r#"}]}]}"#
+);
 /// 第 2 版只认信号弹：本体的物品前提开始、进行中、做完时都查，登船那 10 分钟里信号弹被拿走就登不上，
 /// 做完时打出去（用掉）。
-const TICKET_BOAT: &str = r#"{"id":"tide:island-rescue-boat","version":2,"name":"来接人的船","description":"最后一天靠岸的小船，只坐得下一个人。船上的人只认信号弹：随身带着信号弹、在船边打出去的人才登得上。",
+const TICKET_BOAT: &str = concat!(
+    r#"{"id":"tide:island-rescue-boat","version":2,"name":"来接人的船","description":"最后一天靠岸的小船，只坐得下一个人。船上的人只认信号弹：随身带着信号弹、在船边打出去的人才登得上。",
  "actions":[{"id":"board","label":"登船","duration_minutes":10,"completion":"activity",
   "requires":[{"item":"tide:flare","name":"信号弹","count":1,"consume":true}],
-  "on_complete":[{"kind":"depart","text":"在船边打出信号弹，登上了船，离开了荒岛"}]}]}"#;
+  "on_complete":[{"kind":"depart","text":"#,
+    "\"",
+    board_ticket_text!(),
+    "\"",
+    r#"}]}]}"#
+);
 /// 信号弹：船只认它，全岛只有一枚。自己没有动作，只能带着、给人、被人拿走。
 const FLARE: &str = r#"{"id":"tide:flare","version":1,"name":"信号弹","description":"一枚手持信号弹，全岛只有这一枚。船上的人只认它：随身带着、在船边打出去的人才登得上船。","portable":true,"actions":[]}"#;
 const FLARE_ID: &str = "tide:flare";
@@ -344,6 +371,12 @@ impl Tide {
         let mut tide = Self::plan(map, seed, world.minutes())
             .ok_or_else(|| KernelError::navigation("地图上找不到陆地，不能打开潮水圈"))?;
         tide.enlist(world);
+        if tide.players.len() < MIN_PLAYERS {
+            return Err(KernelError::action(format!(
+                "潮水圈要至少 {MIN_PLAYERS} 个村民（此刻在岛上、活着的居民），现在镇上只有 {} 个",
+                tide.players.len()
+            )));
+        }
         Ok(tide)
     }
 
@@ -970,6 +1003,19 @@ impl Tide {
         self.player(id).map_or_else(String::new, |p| p.name.clone())
     }
 
+    /// 这个人是不是真的登船走的：`depart` 离场时在日记里记下「离开了：{text}」，text 是船定义里那一句。
+    /// 别的离场（道具效果、定时事件等）没有这句，不能当成登船。
+    fn boarded(world: &World, id: &str) -> bool {
+        let Some(a) = world.actor(id) else {
+            return false;
+        };
+        a.journal.events.iter().rev().any(|e| {
+            e.text
+                .strip_prefix("离开了：")
+                .is_some_and(|rest| rest == BOARD_TEXT || rest == BOARD_TICKET_TEXT)
+        })
+    }
+
     /// 看一眼选手：谁倒下了、谁上了船，只剩一个人时船提前来。
     fn check_players(&mut self, world: &mut World, object: &str) {
         let now = world.minutes();
@@ -983,8 +1029,12 @@ impl Tide {
                     fallen.push((p.id.clone(), place, cause(a, wading)));
                 }
                 Some(a) if a.present() => {}
-                // 不在岛上了：船在的时候是登船走的，不然是被请出了这一局
-                _ if self.boat && boarded.is_none() && self.winner.is_none() => {
+                // 不在岛上了：船在、日记里记着登船离场才算登船；别的离场（道具效果、定时事件等）不算
+                _ if self.boat
+                    && boarded.is_none()
+                    && self.winner.is_none()
+                    && Self::boarded(world, &p.id) =>
+                {
                     boarded = Some(p.id.clone());
                 }
                 _ => fallen.push((p.id.clone(), String::new(), "离开了这一局".into())),
@@ -1061,6 +1111,16 @@ impl Tide {
                 &id,
                 &format!("{name}离船最近，被船带走了，是这一局唯一活着离开的人。"),
             );
+        } else {
+            // 没有活着的选手（旧存档里 0 人开出来的局）：这一局到此结束，不永远等下去
+            self.over = true;
+            let text = "【潮水】没有人等到船。".to_string();
+            self.say(
+                world.minutes(),
+                TideNewsKind::Boat,
+                text.replace("【潮水】", ""),
+            );
+            Self::announce(world, object, &text);
         }
     }
 }
@@ -1289,5 +1349,16 @@ impl Rules for Tide {
             return;
         }
         self.say(world.minutes(), TideNewsKind::Clash, text.to_string());
+    }
+
+    /// 关掉或换玩法时撤掉潮水冲上来的船、木箱和铁皮匣；背包里已经拿到的信号弹没有动作，留着。
+    fn close(&mut self, world: &mut World) {
+        let mut ids = vec![BOAT_ID.to_string(), FLARE_CASE_ID.to_string()];
+        ids.extend(CRATE_RINGS.iter().map(|k| format!("tide-crate-{k}")));
+        for id in ids {
+            if world.topo.prop(&id).is_some() {
+                let _ = world.remove_prop(&id);
+            }
+        }
     }
 }

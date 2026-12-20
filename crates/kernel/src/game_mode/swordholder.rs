@@ -405,7 +405,9 @@ impl Swordholder {
 
     /// 一段话记进世界日志：正文照旧是完整的一行，另带发言人、座号、场合和原话，动态据此归进「对话」。
     fn log_speech(&self, world: &mut World, i: usize, occasion: &str, text: String, heard: String) {
-        let a = &world.actors[&self.seats[i].id];
+        let Some(a) = world.actor(&self.seats[i].id) else {
+            return;
+        };
         let speech = EventSpeech {
             occasion: occasion.into(),
             seat: Some(i as u32 + 1),
@@ -597,7 +599,7 @@ impl Swordholder {
         let most = tally.values().map(Vec::len).max().unwrap_or(0);
         let top: Vec<usize> = tally
             .iter()
-            .filter(|(_, v)| v.len() == most)
+            .filter(|(_, v)| v.len() == most && most > 0)
             .map(|(t, _)| *t)
             .collect();
         let head = format!("{} 投票：{summary}", clock(world.minutes()));

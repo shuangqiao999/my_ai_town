@@ -94,7 +94,39 @@ fn id_of<R: Rules>(_: &R) -> &'static str {
     R::ID
 }
 
+/// 把玩法从世界里拿出来执行，结束时（包括半路 panic 展开）由 Drop 放回。
+/// 玩法方法一边读写世界一边改自己，所以执行期间世界里的 `game_mode` 是空的。
+struct Taken<'w> {
+    world: &'w mut World,
+    mode: Option<GameMode>,
+}
+
+impl Taken<'_> {
+    fn call<R>(&mut self, f: impl FnOnce(&mut GameMode, &mut World) -> R) -> R {
+        let mode = self.mode.as_mut().expect("guard 里始终持有玩法");
+        f(mode, self.world)
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        if let Some(mode) = self.mode.take() {
+            self.world.game_mode = Some(mode);
+        }
+    }
+}
+
 impl World {
+    /// 取出开着的玩法交给 `f`；执行完一定放回，没开玩法时为 None。
+    fn with_game_mode<R>(&mut self, f: impl FnOnce(&mut GameMode, &mut World) -> R) -> Option<R> {
+        let mode = self.game_mode.take()?;
+        let mut taken = Taken {
+            world: self,
+            mode: Some(mode),
+        };
+        Some(taken.call(f))
+    }
+
     /// 开着的玩法的名字；没开时为 None。
     pub fn game_mode(&self) -> Option<&'static str> {
         self.game_mode.as_ref().map(|g| each!(g, m => id_of(m)))
@@ -148,9 +180,16 @@ impl World {
     }
 
     fn close_game_mode(&mut self) {
-        if let Some(mut mode) = self.game_mode.take() {
-            each!(&mut mode, m => m.close(self));
-        }
+        let Some(mode) = self.game_mode.take() else {
+            return;
+        };
+        let mut taken = Taken {
+            world: self,
+            mode: Some(mode),
+        };
+        taken.call(|mode, world| each!(mode, m => m.close(world)));
+        // 关掉的玩法不再放回：Drop 时 mode 已经是 None
+        taken.mode = None;
     }
 
     pub(crate) fn game_mode_boundary(&self) -> f64 {
@@ -161,11 +200,7 @@ impl World {
 
     /// 结算时先把玩法从世界里拿出来，免得它一边读写世界一边改自己。
     pub(crate) fn advance_game_mode(&mut self) {
-        let Some(mut mode) = self.game_mode.take() else {
-            return;
-        };
-        each!(&mut mode, m => m.advance(self));
-        self.game_mode = Some(mode);
+        self.with_game_mode(|mode, world| each!(mode, m => m.advance(world)));
     }
 
     pub(crate) fn game_mode_rates(&self, a: &Actor, r: &mut Rates, trace: &mut Trace<'_>) {
@@ -201,21 +236,17 @@ impl World {
 
     /// 交一项玩法动作。和结算一样先把玩法拿出来，玩法可以一边读写世界一边改自己。
     pub fn game_mode_act(&mut self, actor: &str, action: &GameModeAction) -> Result<String> {
-        let Some(mut mode) = self.game_mode.take() else {
-            return Err(KernelError::action("现在没有开着的玩法"));
-        };
-        let result = each!(&mut mode, m => m.act(self, actor, action));
-        self.game_mode = Some(mode);
-        result
+        match self.with_game_mode(|mode, world| each!(mode, m => m.act(world, actor, action))) {
+            Some(result) => result,
+            None => Err(KernelError::action("现在没有开着的玩法")),
+        }
     }
 
     pub fn game_mode_control(&mut self, action: &GameModeAction) -> Result<String> {
-        let Some(mut mode) = self.game_mode.take() else {
-            return Err(KernelError::action("现在没有开着的玩法"));
-        };
-        let result = each!(&mut mode, m => m.control(self, action));
-        self.game_mode = Some(mode);
-        result
+        match self.with_game_mode(|mode, world| each!(mode, m => m.control(world, action))) {
+            Some(result) => result,
+            None => Err(KernelError::action("现在没有开着的玩法")),
+        }
     }
 
     pub fn game_mode_pending_group(&self, actor: &str) -> Option<String> {
@@ -226,10 +257,6 @@ impl World {
 
     /// 有人对人动了手：告诉开着的玩法（见 `Rules::clash`）。
     pub(crate) fn game_mode_clash(&mut self, actor: &str, target: &str, text: &str) {
-        let Some(mut mode) = self.game_mode.take() else {
-            return;
-        };
-        each!(&mut mode, m => m.clash(self, actor, target, text));
-        self.game_mode = Some(mode);
+        self.with_game_mode(|mode, world| each!(mode, m => m.clash(world, actor, target, text)));
     }
 }

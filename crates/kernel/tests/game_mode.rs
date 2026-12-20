@@ -18,9 +18,14 @@ const HOUR: f64 = 60.0;
 const DAY: f64 = 1440.0;
 const GOAL: [f64; 2] = [24.0, 18.0];
 
-/// 一座圆岛：最高处在 (24, 18)，离它约 14.6 米以外是海。甲站在最高处，乙站在离它 12 米的东岸。
+/// 一座圆岛：最高处在 (24, 18)，离它约 14.6 米以外是海。甲、丙、丁站在最高处，乙站在离它 12 米的东岸。
 fn island() -> World {
-    island_with(&[("a", "甲", "loc_a"), ("b", "乙", "loc_b")])
+    island_with(&[
+        ("a", "甲", "loc_a"),
+        ("b", "乙", "loc_b"),
+        ("c", "丙", "loc_a"),
+        ("d", "丁", "loc_a"),
+    ])
 }
 
 /// 同一座岛，住进这些人：loc_a 的落脚点在最高处，loc_b 的在东岸。
@@ -143,9 +148,10 @@ fn tide_rings_shrink_onto_the_high_ground_and_drain_whoever_stands_in_water() {
 
     // 第 2 天 08:00：第 1 圈已公布，所有人都收到公告，公告里写着还剩谁；第一只木箱冲上来。
     let events = w.step(25.0 * HOUR);
-    assert!(logs(&events).iter().any(
-        |t| t.starts_with("【潮水】第 1 圈已公布") && t.ends_with("岛上还剩 2 个人：甲、乙。")
-    ));
+    assert!(logs(&events)
+        .iter()
+        .any(|t| t.starts_with("【潮水】第 1 圈已公布")
+            && t.ends_with("岛上还剩 4 个人：甲、乙、丙、丁。")));
     let crate_lines = |events: &[Event]| {
         logs(events)
             .iter()
@@ -309,7 +315,15 @@ fn tide_wakes_a_sleeper_whose_spot_only_navigation_knows() {
               "action":{"id":"sleep","label":"在棚子里睡觉","duration_minutes":480,"completion":"sleep","rest":true,"during":[],"conditions":[]}}]
         }));
     }));
-    let mut w = island_on(topo, &[("a", "甲", "loc_a"), ("b", "乙", "loc_b")]);
+    let mut w = island_on(
+        topo,
+        &[
+            ("a", "甲", "loc_a"),
+            ("b", "乙", "loc_b"),
+            ("c", "丙", "loc_a"),
+            ("d", "丁", "loc_a"),
+        ],
+    );
     let mut map = (**w.walk_map.as_ref().unwrap()).clone();
     map.stations.remove("st_b");
     w.walk_map = Some(Arc::new(map));
@@ -357,11 +371,12 @@ const KNIFE: &str = r#"{"id":"core:kitchen_knife","version":1,"name":"菜刀","d
 
 #[test]
 fn tide_hands_the_boat_to_the_last_one_standing_and_keeps_the_fights_in_its_news() {
-    // 三个人都在最高处；只看健康和精力。
+    // 四个人都在最高处；只看健康和精力。
     let people = [
         ("a", "甲", "loc_a"),
         ("b", "乙", "loc_a"),
         ("c", "丙", "loc_a"),
+        ("d", "丁", "loc_a"),
     ];
     let mut w = island_with(&people);
     w.set_physiology(PhysiologySwitches {
@@ -384,8 +399,8 @@ fn tide_hands_the_boat_to_the_last_one_standing_and_keeps_the_fights_in_its_news
     assert!(context.goal.starts_with("只有一个人能活着离开"));
     assert!(context
         .goal
-        .ends_with("眼下岛上还活着 3 个人：甲、乙、丙。"));
-    assert_eq!(tide(&w).unwrap().players.len(), 3);
+        .ends_with("眼下岛上还活着 4 个人：甲、乙、丙、丁。"));
+    assert_eq!(tide(&w).unwrap().players.len(), 4);
 
     // 甲拿地上的菜刀刺死乙：战报里有这一刀，名册里写着乙怎么死的
     let knife: kernel::props::Definition = serde_json::from_str(KNIFE).unwrap();
@@ -427,8 +442,9 @@ fn tide_hands_the_boat_to_the_last_one_standing_and_keeps_the_fights_in_its_news
     assert_eq!(fell(&v, "b").as_deref(), Some("被甲杀死（胸口一处刀伤）"));
     assert!(v.winner.is_none());
 
-    // 甲又刺死丙：只剩甲，船提前开来接走他，这一局结束，读档后结果还在
+    // 甲又刺死丙、丁：只剩甲，船提前开来接走他，这一局结束，读档后结果还在
     stab(&mut w, "stab-c", "c");
+    stab(&mut w, "stab-d", "d");
     let events = w.step(5.0);
     assert!(logs(&events)
         .iter()
@@ -451,10 +467,11 @@ fn tide_boat_takes_only_whoever_carries_the_flare() {
         ("a", "甲", "loc_a"),
         ("b", "乙", "loc_a"),
         ("c", "丙", "loc_a"),
+        ("d", "丁", "loc_a"),
     ];
     let mut w = island_with(&people);
     let rest = |w: &mut World| {
-        for id in ["a", "b", "c"] {
+        for id in ["a", "b", "c", "d"] {
             w.adjust_body(
                 id,
                 NeedValues {
@@ -584,6 +601,130 @@ fn tide_boat_takes_only_whoever_carries_the_flare() {
     let mut restored = island_with(&people);
     restored.restore_snapshot(w.snapshot()).unwrap();
     assert_eq!(tide(&restored), tide(&w));
+}
+
+/// 潮水圈开局至少要 4 名在岛上、活着的居民：不够开不了，原来的世界不受影响。
+#[test]
+fn tide_requires_at_least_four_residents() {
+    let mut w = island_with(&[
+        ("a", "甲", "loc_a"),
+        ("b", "乙", "loc_b"),
+        ("c", "丙", "loc_a"),
+    ]);
+    let error = w
+        .set_game_mode(Some(&GameModeChoice::Tide { seed: Some(7) }))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("至少 4 个村民") && error.contains("只有 3 个"),
+        "{error}"
+    );
+    assert!(w.game_mode().is_none());
+    no_trace(&w);
+    let mut w = island();
+    w.set_game_mode(Some(&GameModeChoice::Tide { seed: Some(7) }))
+        .unwrap();
+    assert_eq!(w.game_mode(), Some("tide"));
+}
+
+/// 关掉潮水圈时撤掉它放进世界的船、木箱和铁皮匣；东西还没冲上来就关也不出错。
+#[test]
+fn tide_close_removes_its_props() {
+    let tide_props = |w: &World| -> Vec<String> {
+        w.topo
+            .props()
+            .iter()
+            .filter(|p| {
+                !p.withdrawn
+                    && (p.id == "tide-boat"
+                        || p.id == "tide-flare-case"
+                        || p.id.starts_with("tide-crate-"))
+            })
+            .map(|p| p.id.clone())
+            .collect()
+    };
+    let mut w = island();
+    w.set_game_mode(Some(&GameModeChoice::Tide { seed: Some(7) }))
+        .unwrap();
+    // 第 1 天就关：船、木箱、铁皮匣都还没冲上来
+    w.set_game_mode(None).unwrap();
+    assert!(w.game_mode().is_none());
+    no_trace(&w);
+
+    let mut w = island();
+    w.set_game_mode(Some(&GameModeChoice::Tide { seed: Some(7) }))
+        .unwrap();
+    // 第 4 天 12:00 最后一圈公布：三只木箱、铁皮匣和船都在岛上
+    w.step(3.0 * DAY + 12.0 * HOUR + 1.0 - w.minutes());
+    let before = tide_props(&w);
+    assert_eq!(before.len(), 5, "{before:?}");
+    assert!(before.contains(&"tide-boat".to_string()));
+    assert!(before.contains(&"tide-flare-case".to_string()));
+    w.set_game_mode(None).unwrap();
+    assert!(tide_props(&w).is_empty(), "{:?}", tide_props(&w));
+    assert!(w.game_mode().is_none());
+    no_trace(&w);
+}
+
+/// 船在岛上时，选手不是登船走的（比如乘别的带「离开」效果的道具离开），不算登船获胜，记离开这一局。
+#[test]
+fn tide_departing_by_other_means_is_not_boarding() {
+    let topo = common::topology(&common::two_places_json(|data| {
+        data["props"].as_array_mut().unwrap().push(json!({
+            "id":"ferry","name":"渡船","locale":"loc_a",
+            "verbs":[{"verb":"乘渡船离开","duration_minutes":1,
+              "action":{"id":"leave","label":"乘渡船离开","duration_minutes":1,"completion":"activity",
+                "on_complete":[{"kind":"depart","text":"乘渡船离开了荒岛"}]}}]
+        }));
+    }));
+    let people = [
+        ("a", "甲", "loc_a"),
+        ("b", "乙", "loc_b"),
+        ("c", "丙", "loc_a"),
+        ("d", "丁", "loc_a"),
+    ];
+    let mut w = island_on(topo, &people);
+    w.set_game_mode(Some(&GameModeChoice::Tide { seed: Some(7) }))
+        .unwrap();
+    // 第 4 天 12:00 最后一圈公布，船停在最高处
+    w.step(3.0 * DAY + 12.0 * HOUR + 1.0 - w.minutes());
+    for id in ["a", "b", "c", "d"] {
+        w.adjust_body(
+            id,
+            NeedValues {
+                fullness: None,
+                energy: Some(90.0),
+                water: None,
+                health: None,
+            },
+        )
+        .unwrap();
+    }
+    common::run(
+        &mut w,
+        "d",
+        "ferry",
+        json!({"prop_id":"ferry","intent":{"verb":"乘渡船离开"}}),
+    )
+    .unwrap();
+    common::finish(&mut w, "d", "ferry");
+    w.step(5.0);
+    assert!(w
+        .actor("d")
+        .unwrap()
+        .journal
+        .events_after(0)
+        .iter()
+        .any(|e| e.text == "离开了：乘渡船离开了荒岛"));
+    let v = tide(&w).unwrap();
+    assert!(v.winner.is_none(), "{:?}", v.winner);
+    assert_ne!(v.phase, TidePhase::Over);
+    let fell = v
+        .players
+        .iter()
+        .find(|p| p.id == "d")
+        .and_then(|p| p.fell.clone());
+    assert_eq!(fell.as_deref(), Some("离开了这一局"));
 }
 
 fn werewolf(w: &World) -> WerewolfView {
@@ -1253,4 +1394,89 @@ fn swordholder_night_elects_hands_over_and_ends_when_the_switch_is_pressed() {
 #[test]
 fn swordholder_night_fails_when_the_swordholder_never_presses() {
     play_swordholder(false);
+}
+
+/// 选民全弃票时没有人得票：不抽签选出新执剑人，现任留任。
+#[test]
+fn swordholder_all_abstain_keeps_the_incumbent() {
+    let names = [
+        "罗辑", "程心", "维德", "智子", "艾AA", "老秦", "林朵", "白杨", "小庄",
+    ];
+    let ids: Vec<String> = (1..=9).map(|n| format!("r{n}")).collect();
+    let people: Vec<(&str, &str, &str)> = ids
+        .iter()
+        .zip(names)
+        .map(|(id, name)| (id.as_str(), name, "loc_a"))
+        .collect();
+    let mut w = common::world_with(common::tiny_topology(), 7.0 * HOUR, &people);
+    w.set_physiology(PhysiologySwitches {
+        fullness: false,
+        energy: false,
+        water: false,
+        health: false,
+        weather: false,
+    });
+    w.set_game_mode(Some(&GameModeChoice::Swordholder {
+        seed: Some(5),
+        day_hours: Some(8),
+    }))
+    .unwrap();
+    w.step(1.6 * HOUR);
+    assert_eq!(swordholder(&w).phase, SwordholderPhase::Day);
+    let id_of = |seat: u32| ids[seat as usize - 1].clone();
+    let mut voted = false;
+    let mut revealed = false;
+    for _ in 0..800 {
+        let v = swordholder(&w);
+        if v.phase == SwordholderPhase::Vote {
+            let mut acted = false;
+            for seat in 5..=9u32 {
+                let id = id_of(seat);
+                if let Some(GameModeContext::Swordholder(c)) = w.game_mode_context(&id) {
+                    if c.actions.iter().any(|a| a == "abstain") {
+                        mode_act(&mut w, &id, "abstain", None, None);
+                        acted = true;
+                        voted = true;
+                    }
+                }
+            }
+            if acted {
+                continue;
+            }
+        }
+        if v.phase == SwordholderPhase::Speech {
+            let mut acted = false;
+            for seat in 1..=9u32 {
+                let id = id_of(seat);
+                if let Some(GameModeContext::Swordholder(c)) = w.game_mode_context(&id) {
+                    if c.actions.iter().any(|a| a == "speak") {
+                        mode_act(&mut w, &id, "speak", None, Some("我想说几句。"));
+                        acted = true;
+                        break;
+                    }
+                }
+            }
+            if acted {
+                continue;
+            }
+        }
+        if voted && v.phase == SwordholderPhase::Interval {
+            revealed = true;
+            break;
+        }
+        w.step(5.0);
+    }
+    assert!(revealed);
+    let v = swordholder(&w);
+    assert_eq!(v.elected, None);
+    assert_eq!((v.appointed, v.swordholder), (false, 1));
+    assert!(v.ballots.iter().all(|b| b.target.is_none()));
+    let Some(GameModeContext::Swordholder(c)) = w.game_mode_context("r5") else {
+        panic!("没有执剑人之夜的题面");
+    };
+    assert!(
+        c.history.iter().any(|h| h.contains("没有候选人能当选")),
+        "{:?}",
+        c.history
+    );
 }
