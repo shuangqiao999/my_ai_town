@@ -33,6 +33,189 @@ fn caution_blocks(caution: f64, reflection: &crate::action_reflection::Reflectio
     !(motive_ok || target_ok)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum EnvironmentRisk {
+    Mild,
+    Moderate,
+    Severe,
+}
+
+impl EnvironmentRisk {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Mild => "mild",
+            Self::Moderate => "moderate",
+            Self::Severe => "severe",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RiskFactor {
+    text: String,
+    severity: EnvironmentRisk,
+}
+
+/// 把天气、露天和饥渴/疲劳等环境状态整理成可审计的风险因子。
+fn environment_risk_factors(world: &World, actor: &str) -> Vec<RiskFactor> {
+    let mut factors = Vec::new();
+    if let Some(context) = world.weather_context(actor) {
+        if context.exposure == protocol::Exposure::Outdoor {
+            let (severity, text) = match context.weather.kind {
+                protocol::WeatherKind::LightRain => {
+                    (EnvironmentRisk::Mild, "小雨（露天）".to_string())
+                }
+                protocol::WeatherKind::Rain | protocol::WeatherKind::Snow => (
+                    EnvironmentRisk::Moderate,
+                    format!("{}（露天）", context.weather.kind.label()),
+                ),
+                protocol::WeatherKind::HeavyRain | protocol::WeatherKind::Thunderstorm => (
+                    EnvironmentRisk::Severe,
+                    format!("{}（露天）", context.weather.kind.label()),
+                ),
+                protocol::WeatherKind::Clear | protocol::WeatherKind::Overcast => {
+                    (EnvironmentRisk::Mild, String::new())
+                }
+            };
+            if !text.is_empty() {
+                factors.push(RiskFactor { text, severity });
+            }
+        }
+    }
+    if let Some(actor) = world.actor(actor) {
+        for state in actor.needs.states() {
+            let severity = match state.band {
+                protocol::NeedBand::Collapse => Some(EnvironmentRisk::Severe),
+                protocol::NeedBand::Urgent => Some(EnvironmentRisk::Moderate),
+                protocol::NeedBand::Mild | protocol::NeedBand::Steady => None,
+            };
+            if let Some(severity) = severity {
+                if !matches!(state.kind, protocol::Need::Health)
+                    || state.band == protocol::NeedBand::Collapse
+                {
+                    factors.push(RiskFactor {
+                        text: format!("{}：{}", state.need, state.value),
+                        severity,
+                    });
+                }
+            }
+        }
+    }
+    factors
+}
+
+fn draft_exposes_outdoors(pending: &PendingActionReflection, outdoors_now: bool) -> bool {
+    pending
+        .draft
+        .calls
+        .iter()
+        .any(|call| match call.name.as_str() {
+            "run_actions" => call
+                .arguments
+                .get("actions")
+                .and_then(Value::as_array)
+                .is_some_and(|actions| {
+                    actions.iter().any(|action| {
+                        let intent = &action["intent"];
+                        let verb = intent["verb"].as_str().unwrap_or_default();
+                        let locale = intent["locale"]
+                            .as_str()
+                            .is_some_and(|id| !id.trim().is_empty());
+                        let moving = verb.contains("前往")
+                            || verb.contains("去")
+                            || verb.contains("离开")
+                            || locale;
+                        let staying = outdoors_now
+                            && (verb.contains("停留")
+                                || intent["duration_minutes"]
+                                    .as_f64()
+                                    .is_some_and(|minutes| minutes > 0.0));
+                        moving || staying
+                    })
+                }),
+            "offer_invitation" | "reply_invitation" | "interact" => outdoors_now,
+            _ => false,
+        })
+}
+
+fn reflection_risk_rank(risk: protocol::ReflectionRisk) -> u8 {
+    match risk {
+        protocol::ReflectionRisk::None => 0,
+        protocol::ReflectionRisk::Low => 1,
+        protocol::ReflectionRisk::Medium => 2,
+        protocol::ReflectionRisk::High => 3,
+    }
+}
+
+/// 返回当前环境要求的最低反思风险；Mild 因子默认只提示，高谨慎度才进入门控。
+fn required_environment_risk(
+    factors: &[RiskFactor],
+    caution: f64,
+) -> Option<protocol::ReflectionRisk> {
+    let max = factors.iter().map(|factor| factor.severity).max()?;
+    let high_caution = caution > 0.65;
+    if max < EnvironmentRisk::Moderate && !high_caution {
+        return None;
+    }
+    Some(match (max, high_caution) {
+        (EnvironmentRisk::Severe, _) => protocol::ReflectionRisk::High,
+        (EnvironmentRisk::Moderate, true) => protocol::ReflectionRisk::High,
+        (EnvironmentRisk::Moderate, false) => protocol::ReflectionRisk::Medium,
+        (EnvironmentRisk::Mild, _) => protocol::ReflectionRisk::Medium,
+    })
+}
+
+fn environment_required_for_draft(
+    world: &World,
+    actor: &str,
+    pending: &PendingActionReflection,
+    reflection: &crate::action_reflection::ReflectionPart,
+    caution: f64,
+) -> Option<protocol::ReflectionRisk> {
+    if reflection.correction_needed || reflection.motive == "survival" {
+        return None;
+    }
+    let outdoors = world
+        .weather_context(actor)
+        .is_some_and(|context| context.exposure == protocol::Exposure::Outdoor);
+    if !draft_exposes_outdoors(pending, outdoors) {
+        return None;
+    }
+    let factors = environment_risk_factors(world, actor);
+    required_environment_risk(&factors, caution)
+}
+
+/// 环境风险重评仍未通过时的保守动作：优先前往最近的室内替代点，否则暂缓等待。
+fn environment_block_calls(
+    alternatives: &[protocol::IndoorAlternative],
+    reflection_id: u64,
+) -> Vec<ToolCall> {
+    if let Some(place) = alternatives
+        .iter()
+        .min_by(|a, b| a.minutes.total_cmp(&b.minutes))
+    {
+        vec![ToolCall {
+            id: format!("ar{reflection_id}_indoor"),
+            name: "run_actions".into(),
+            arguments: json!({"actions":[{"intent":{"verb":"前往","locale": place.locale}}]}),
+        }]
+    } else {
+        vec![ToolCall {
+            id: format!("ar{reflection_id}_blocked_wait"),
+            name: "wait_for".into(),
+            arguments: json!({"minutes":10,"reason":"环境风险未通过复评，暂缓行动"}),
+        }]
+    }
+}
+
+fn caution_block_calls(reflection_id: u64) -> Vec<ToolCall> {
+    vec![ToolCall {
+        id: format!("ar{reflection_id}_caution_wait"),
+        name: "wait_for".into(),
+        arguments: json!({"minutes":10,"reason":"高风险草案缺少充分动机，暂缓行动"}),
+    }]
+}
+
 /// 最后已知位置的过时门槛：社交主动性越高，越快把旧位置当成过时去重新找人。
 /// 默认 0.5 时系数为 1，保持原阈值。
 pub(super) fn last_seen_limit(
@@ -58,10 +241,14 @@ pub(super) struct PendingActionReflection {
     pub(super) survival_threats: Option<protocol::SurvivalThreatsView>,
     /// severe 威胁被忽略后已经追加过一次提示。
     pub(super) survival_retried: bool,
+    /// 环境风险未显式评估后已经追加过一次复评。
+    pub(super) environment_retried: bool,
     /// 起草时和行动前的身体值，供 Post 判断生存恶化。
     pub(super) needs_before: Option<super::growth::NeedSnapshot>,
     /// 这次请求真正注入过的教训快照；引用只认这份名单，未列出的引用丢弃。
     offered_lessons: std::collections::BTreeMap<String, protocol::LessonView>,
+    /// 本次观察下条件明确命中的教训（且确实注入过），供事后判断“该用未用”。
+    pub(super) applicable_lessons: Vec<String>,
 }
 
 pub(super) enum Resolution {
@@ -76,6 +263,13 @@ pub(super) enum Resolution {
         thought: String,
     },
     RetrySurvival,
+    RetryEnvironment,
+    Blocked {
+        view: ActionReflectionView,
+        calls: Vec<ToolCall>,
+        thought: String,
+        reason: &'static str,
+    },
 }
 
 impl ResidentRuntime {
@@ -89,7 +283,16 @@ impl ResidentRuntime {
         reply: &ModelReply,
         chat: bool,
     ) -> bool {
-        self.begin_action_reflection_with(world, s, original_stamp, request_id, reply, chat, false)
+        self.begin_action_reflection_with(
+            world,
+            s,
+            original_stamp,
+            request_id,
+            reply,
+            chat,
+            false,
+            false,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -102,6 +305,7 @@ impl ResidentRuntime {
         reply: &ModelReply,
         chat: bool,
         survival_retried: bool,
+        environment_retried: bool,
     ) -> bool {
         if !s.action_reflection || s.in_flight.is_some() {
             return false;
@@ -319,6 +523,32 @@ impl ResidentRuntime {
                 .iter()
                 .map(|lesson| (lesson.lesson_id.clone(), lesson.clone()))
                 .collect();
+        let applicable_lessons: Vec<String> =
+            if world.features().growth_lesson_injection && !offered_lessons.is_empty() {
+                s.applicable_lessons_for_context(
+                    &observation,
+                    crate::session::LessonContextKind::PreReflection,
+                    world.game_mode(),
+                )
+                .into_iter()
+                .filter(|lesson| offered_lessons.contains_key(&lesson.lesson_id))
+                .map(|lesson| lesson.lesson_id.clone())
+                .collect()
+            } else {
+                Vec::new()
+            };
+        let risk_factors: Vec<Value> = environment_risk_factors(world, &s.actor_id)
+            .into_iter()
+            .map(|factor| {
+                json!({
+                    "factor": factor.text,
+                    "severity": factor.severity.label()
+                })
+            })
+            .collect();
+        let environment_reminder = environment_retried.then_some(
+            "草案存在未充分评估的环境风险，或高风险草案缺少明确动机/目标合理性。请明确判断是否继续：环境风险在 risk_note 说明影响，必要时 correction_needed=true 改成室内、短时、延后或先处理需求；高风险草案需给出生存/资源/目标/关系动机或中高目标合理性，并让 risk 至少与风险程度相称。",
+        );
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -363,6 +593,8 @@ impl ResidentRuntime {
                 "survival_reminder": survival_retried.then_some(
                     "你忽略了 severe 生存威胁，请重新评估；仍可推迟，但必须说明理由。"
                 ),
+                "risk_factors": risk_factors.clone(),
+                "environment_reminder": environment_reminder,
                 "legal_actions": legal
             })
         } else {
@@ -395,6 +627,8 @@ impl ResidentRuntime {
                 "survival_reminder": survival_retried.then_some(
                     "你忽略了 severe 生存威胁，请重新评估；仍可推迟，但必须说明理由。"
                 ),
+                "risk_factors": risk_factors,
+                "environment_reminder": environment_reminder,
                 "legal_actions": legal
             })
         };
@@ -524,8 +758,10 @@ impl ResidentRuntime {
                 },
                 survival_threats,
                 survival_retried,
+                environment_retried,
                 needs_before,
                 offered_lessons,
+                applicable_lessons,
             },
         );
         self.queued_action_reflections.push(request);
@@ -542,6 +778,7 @@ impl ResidentRuntime {
         at: f64,
         reflection_id: u64,
         personality: protocol::PersonalityView,
+        allow_gate_retry: bool,
     ) -> Resolution {
         let fallback =
             |view: Option<ActionReflectionView>| fallback_resolution(pending, view, reflection_id);
@@ -564,6 +801,7 @@ impl ResidentRuntime {
             return fallback(None);
         };
         if world.features().survival_threats_pre_assessment
+            && allow_gate_retry
             && !pending.survival_retried
             && severe_ignored(
                 pending.survival_threats.as_ref(),
@@ -601,20 +839,52 @@ impl ResidentRuntime {
             view.lesson_usage_plan.clear();
         }
         if !parsed.reflection.correction_needed {
+            let thought = if parsed.internal_thought.trim().is_empty() {
+                pending.draft.thought.clone()
+            } else {
+                parsed.internal_thought.clone()
+            };
             if draft_has_invalid_action(pending) {
                 return fallback(Some(view));
             }
+            if let Some(required) = environment_required_for_draft(
+                world,
+                actor,
+                pending,
+                &parsed.reflection,
+                personality.caution,
+            ) {
+                if reflection_risk_rank(parsed.reflection.risk) < reflection_risk_rank(required) {
+                    if allow_gate_retry && !pending.environment_retried {
+                        return Resolution::RetryEnvironment;
+                    }
+                    let alternatives = world
+                        .weather_context(actor)
+                        .map(|context| context.indoor_alternatives)
+                        .unwrap_or_default();
+                    return Resolution::Blocked {
+                        view,
+                        calls: environment_block_calls(&alternatives, reflection_id),
+                        thought,
+                        reason: "environment_risk_blocked",
+                    };
+                }
+            }
             if caution_blocks(personality.caution, &parsed.reflection) {
-                return fallback(Some(view));
+                if allow_gate_retry && !pending.environment_retried {
+                    return Resolution::RetryEnvironment;
+                }
+                return Resolution::Blocked {
+                    view,
+                    calls: caution_block_calls(reflection_id),
+                    thought,
+                    reason: "caution_blocked",
+                };
             }
             return Resolution::Accepted {
                 view,
                 calls: pending.draft.calls.clone(),
-                thought: if parsed.internal_thought.trim().is_empty() {
-                    pending.draft.thought.clone()
-                } else {
-                    parsed.internal_thought.clone()
-                },
+                thought,
             };
         }
         if parsed.decision.confidence < confidence_min(personality.reflection_confidence)
@@ -870,6 +1140,45 @@ mod tests {
             0.8,
             &reflection_part(protocol::ReflectionRisk::Medium, "none", "none")
         ));
+    }
+
+    #[test]
+    fn environment_risk_gate_scales_with_severity_and_caution() {
+        let severe = vec![RiskFactor {
+            text: "雷暴（露天）".into(),
+            severity: EnvironmentRisk::Severe,
+        }];
+        assert_eq!(
+            required_environment_risk(&severe, 0.5),
+            Some(protocol::ReflectionRisk::High)
+        );
+        let mild = vec![RiskFactor {
+            text: "小雨（露天）".into(),
+            severity: EnvironmentRisk::Mild,
+        }];
+        assert_eq!(required_environment_risk(&mild, 0.5), None);
+        assert_eq!(
+            required_environment_risk(&mild, 0.8),
+            Some(protocol::ReflectionRisk::Medium)
+        );
+    }
+
+    #[test]
+    fn environment_block_prefers_indoor_then_wait() {
+        let calls = environment_block_calls(&[], 7);
+        assert_eq!(calls[0].name, "wait_for");
+        let alt = protocol::IndoorAlternative {
+            locale: "loc_in".into(),
+            name: "屋里".into(),
+            minutes: 2.0,
+        };
+        let calls = environment_block_calls(&[alt], 7);
+        assert_eq!(calls[0].name, "run_actions");
+        assert_eq!(
+            calls[0].arguments["actions"][0]["intent"]["locale"],
+            "loc_in"
+        );
+        assert_eq!(caution_block_calls(7)[0].name, "wait_for");
     }
 
     #[test]

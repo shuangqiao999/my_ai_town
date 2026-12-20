@@ -223,6 +223,7 @@ const uiTermLabels: [RegExp, string][] = [
 ]
 
 let activeLessonTitles = new Map<string, string>()
+let activeLessonMerges = new Map<string, string>()
 
 function setLessonTitles(view: ResidentDetailView) {
   activeLessonTitles = new Map(
@@ -231,10 +232,21 @@ function setLessonTitles(view: ResidentDetailView) {
       lesson.text,
     ])
   )
+  activeLessonMerges = new Map(Object.entries(view.lesson_merges ?? {}))
+}
+
+function canonicalLessonId(id: string): string {
+  let current = id
+  const seen = new Set<string>()
+  while (activeLessonMerges.has(current) && !seen.has(current)) {
+    seen.add(current)
+    current = activeLessonMerges.get(current) ?? current
+  }
+  return current
 }
 
 function lessonTitle(id: string): string {
-  return activeLessonTitles.get(id) ?? '一条教训'
+  return activeLessonTitles.get(canonicalLessonId(id)) ?? activeLessonTitles.get(id) ?? '一条教训'
 }
 
 function localizeLessonRefs(value: string): string {
@@ -406,10 +418,12 @@ function calibrationRow(c: Calibration): HTMLElement {
   return row
 }
 
-function lessonRow(lesson: Lesson): HTMLElement {
+function lessonRow(lesson: Lesson, merges: Record<string, string> = {}): HTMLElement {
   const row = text('article', '', 'agent-lesson')
   const conditions = lesson.applicable_when.map(conditionLabel)
   const counter = lesson.not_applicable_when.map(conditionLabel)
+  const mergedInto = merges[lesson.lesson_id]
+  const archived = lesson.status === 'retired' || lesson.status === 'rejected'
   row.append(
     text(
       'strong',
@@ -417,10 +431,13 @@ function lessonRow(lesson: Lesson): HTMLElement {
     ),
     text(
       'p',
-      `把握 ${Math.round(lesson.confidence * 100)}% · 引用 ${lesson.usage_stats.referenced} · 有用 ${lesson.usage_stats.helpful} · 不利 ${lesson.usage_stats.harmful}`,
+      `ID ${lesson.lesson_id} · 把握 ${Math.round(lesson.confidence * 100)}% · 引用 ${lesson.usage_stats.referenced} · 有用 ${lesson.usage_stats.helpful} · 不利 ${lesson.usage_stats.harmful}`,
       'dim'
     )
   )
+  if (!archived && lesson.parent_lesson_id)
+    row.append(text('p', `合并/拆分来源：《${lessonTitle(lesson.parent_lesson_id)}》`, 'dim'))
+  if (mergedInto) row.append(text('p', `已并入《${lessonTitle(mergedInto)}》`, 'dim'))
   if (conditions.length)
     row.append(text('p', `适用于：${conditions.map(playerText).join('、')}`, 'dim'))
   if (counter.length)
@@ -428,6 +445,30 @@ function lessonRow(lesson: Lesson): HTMLElement {
   if (lesson.speculative) row.append(text('p', '还只是推测', 'dim'))
   if (lesson.origin === 'meta') row.append(text('p', '元教训：关于如何学习和修正经验', 'dim'))
   return row
+}
+
+function lessonSection(view: ResidentDetailView, openSections: Set<string>): HTMLElement[] {
+  const merges = view.lesson_merges ?? {}
+  const lessons = view.lessons ?? []
+  const archived = lessons.filter(
+    (lesson) => lesson.status === 'retired' || lesson.status === 'rejected'
+  )
+  const active = lessons.filter(
+    (lesson) => lesson.status !== 'retired' && lesson.status !== 'rejected'
+  )
+  const nodes: HTMLElement[] = [text('h4', '结构化教训')]
+  if (!active.length) nodes.push(text('p', '当前没有在册的结构化教训', 'dim'))
+  for (const lesson of active) nodes.push(lessonRow(lesson, merges))
+  if (archived.length)
+    nodes.push(
+      fold(
+        `已退休 / 已合并（${archived.length} 条）`,
+        'lessons-archived',
+        archived.map((lesson) => lessonRow(lesson, merges)),
+        openSections
+      )
+    )
+  return nodes
 }
 
 function revisionRecordRow(record: RevisionRecord): HTMLElement {
@@ -1191,7 +1232,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
     if (view.owned_props || view.wallet)
       fragment.append(assetSection(view.owned_props ?? [], openSections))
     fragment.append(
-      ...section('结构化教训', view.lessons ?? [], '还没有结构化教训', lessonRow),
+      ...lessonSection(view, openSections),
       ...section('待审核修正', view.pending_revisions ?? [], '没有待审核的教训修正', (revision) =>
         text(
           'p',

@@ -10,9 +10,21 @@ use agent::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    sync::mpsc::{sync_channel, Receiver, SyncSender},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{sync_channel, Receiver, SyncSender},
+        Arc,
+    },
     time::{Duration, Instant},
 };
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WorkerPoolStats {
+    pub interactive_active: u64,
+    pub interactive_queued: u64,
+    pub growth_active: u64,
+    pub growth_queued: u64,
+}
 
 /// 旧存档还带着已删掉的工具协议字段（`protocol`），读入时忽略。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,8 +44,14 @@ pub struct WorkResult {
     pub latency_ms: u64,
 }
 /// 最多 `concurrency` 个请求同时在途、`concurrency` 个排队；满了由调用方按未发出处理。
+/// 交互决策使用独立线程池，成长反思使用保留的低优先级线程池，避免后者的长请求挤占前者。
 pub struct WorkerPool {
-    tasks: TaskPool,
+    interactive: TaskPool,
+    growth: Option<TaskPool>,
+    interactive_active: Arc<AtomicUsize>,
+    interactive_queued: Arc<AtomicUsize>,
+    growth_active: Arc<AtomicUsize>,
+    growth_queued: Arc<AtomicUsize>,
     finished: SyncSender<WorkResult>,
     pub results: Receiver<WorkResult>,
     /// 固定回复模式：等这么久后回一条固定回复，不连模型。
@@ -44,39 +62,96 @@ impl WorkerPool {
     pub fn new(concurrency: usize, mock_delay: Option<Duration>) -> Self {
         assert!((1..=16).contains(&concurrency));
         let (finished, results) = sync_channel(concurrency * 2);
+        let growth_workers = if concurrency >= 4 {
+            (concurrency / 4).max(1)
+        } else {
+            0
+        };
+        let interactive_workers = concurrency - growth_workers;
         Self {
-            tasks: TaskPool::new(concurrency, concurrency),
+            interactive: TaskPool::new(interactive_workers, concurrency),
+            growth: (growth_workers > 0).then(|| TaskPool::new(growth_workers, concurrency)),
+            interactive_active: Arc::new(AtomicUsize::new(0)),
+            interactive_queued: Arc::new(AtomicUsize::new(0)),
+            growth_active: Arc::new(AtomicUsize::new(0)),
+            growth_queued: Arc::new(AtomicUsize::new(0)),
             finished,
             results,
             mock_delay,
         }
     }
 
+    /// 交互池/成长池的当前在途与排队数，供消耗页和诊断观察成长池积压。
+    pub fn stats(&self) -> WorkerPoolStats {
+        let load = |value: &AtomicUsize| value.load(Ordering::Relaxed) as u64;
+        WorkerPoolStats {
+            interactive_active: load(&self.interactive_active),
+            interactive_queued: load(&self.interactive_queued),
+            growth_active: load(&self.growth_active),
+            growth_queued: load(&self.growth_queued),
+        }
+    }
+
     /// 排进队列；队列满或线程不可用时返回错误，请求没有发出。
     pub fn submit(&self, work: Work) -> Result<(), ModelError> {
+        let growth = growth_request(work.request.stamp.kind);
+        let (active, queued) = match (growth, &self.growth) {
+            (true, Some(_)) => (self.growth_active.clone(), self.growth_queued.clone()),
+            _ => (
+                self.interactive_active.clone(),
+                self.interactive_queued.clone(),
+            ),
+        };
         let finished = self.finished.clone();
         let mock_delay = self.mock_delay;
-        self.tasks
-            .submit(move || {
-                let start = Instant::now();
-                let reply = match mock_delay {
-                    Some(delay) => {
-                        std::thread::sleep(delay);
-                        Ok(mock_reply(&work.request))
-                    }
-                    None => complete(&work.target, &work.request),
-                };
-                // 主循环已经退出时没有人收结果，丢掉即可。
-                let _ = finished.send(WorkResult {
-                    actor: work.request.actor_id,
-                    id: work.request.stamp.id,
-                    epoch: work.request.stamp.epoch,
-                    reply,
-                    latency_ms: start.elapsed().as_millis() as u64,
-                });
-            })
-            .map_err(|_| ModelError::NotSent("模型队列已满或工作线程不可用".into()))
+        queued.fetch_add(1, Ordering::Relaxed);
+        let queued_for_job = queued.clone();
+        let active_for_job = active.clone();
+        let job = move || {
+            queued_for_job.fetch_sub(1, Ordering::Relaxed);
+            active_for_job.fetch_add(1, Ordering::Relaxed);
+            let start = Instant::now();
+            let reply = match mock_delay {
+                Some(delay) => {
+                    std::thread::sleep(delay);
+                    Ok(mock_reply(&work.request))
+                }
+                None => complete(&work.target, &work.request),
+            };
+            // 主循环已经退出时没有人收结果，丢掉即可。
+            let _ = finished.send(WorkResult {
+                actor: work.request.actor_id,
+                id: work.request.stamp.id,
+                epoch: work.request.stamp.epoch,
+                reply,
+                latency_ms: start.elapsed().as_millis() as u64,
+            });
+            active_for_job.fetch_sub(1, Ordering::Relaxed);
+        };
+        let pool = match (growth, &self.growth) {
+            (true, Some(pool)) => pool,
+            _ => &self.interactive,
+        };
+        let result = pool.submit(job);
+        if result.is_err() {
+            queued.fetch_sub(1, Ordering::Relaxed);
+        }
+        result.map_err(|_| ModelError::NotSent("模型队列已满或工作线程不可用".into()))
     }
+}
+
+/// 成长反思类请求放到低优先级池；生活决策、交谈与行动前自省优先走交互池。
+fn growth_request(kind: protocol::RequestKind) -> bool {
+    matches!(
+        kind,
+        protocol::RequestKind::PostActionReview
+            | protocol::RequestKind::PostActionReviewV2
+            | protocol::RequestKind::ConsolidationV2
+            | protocol::RequestKind::MetaLearningReview
+            | protocol::RequestKind::LessonLifecycle
+            | protocol::RequestKind::Calibration
+            | protocol::RequestKind::Reflection
+    )
 }
 
 /// 发一次村民请求：正文与解析在 agent::completion，这里只走 HTTP。
@@ -352,5 +427,21 @@ fn mock_reply(request: &AgentRequest) -> ModelReply {
             arguments,
         }],
         usage: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::growth_request;
+    use protocol::RequestKind;
+
+    #[test]
+    fn growth_requests_use_low_priority_pool() {
+        assert!(growth_request(RequestKind::PostActionReviewV2));
+        assert!(growth_request(RequestKind::ConsolidationV2));
+        assert!(growth_request(RequestKind::Calibration));
+        assert!(!growth_request(RequestKind::Life));
+        assert!(!growth_request(RequestKind::ActionReflection));
+        assert!(!growth_request(RequestKind::Chat));
     }
 }

@@ -70,7 +70,7 @@ impl GoalUpdate {
 }
 
 fn valid_plan(steps: &[PlanStep]) -> bool {
-    if steps.len() > GOAL_STEPS_MAX {
+    if steps.len() < GOAL_PLAN_STEPS_MIN || steps.len() > GOAL_PLAN_STEPS_MAX {
         return false;
     }
     let mut ids = std::collections::BTreeSet::new();
@@ -278,8 +278,15 @@ pub(super) fn set_goal(
     session: &mut Session,
     args: GoalUpdate,
 ) -> Result<Value, String> {
+    if let Some(steps) = &args.plan_steps {
+        if steps.len() < GOAL_PLAN_STEPS_MIN || steps.len() > GOAL_PLAN_STEPS_MAX {
+            return Err(format!(
+                "plan_steps 需要 {GOAL_PLAN_STEPS_MIN}–{GOAL_PLAN_STEPS_MAX} 步短计划；单步目标请省略 plan_steps，多步目标请压缩步骤"
+            ));
+        }
+    }
     if !args.within_limits() {
-        return Err("目标记录为空或超过长度上限".into());
+        return Err("目标记录为空或超过限制".into());
     }
     let compact = world.features().goal_registration_guard;
     let id = match args.id.clone() {

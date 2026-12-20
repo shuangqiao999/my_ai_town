@@ -401,6 +401,42 @@ fn repeated_thoughts_get_a_loop_reminder() {
 }
 
 #[test]
+fn same_place_lookup_guard_survives_wait_and_locks() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        action_enforcement: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    let observe = || vec![tool_call("observe", "observe", json!({}))];
+    for _ in 0..2 {
+        let q = life_request(&mut r, &mut w);
+        assert!(reply_with(&mut r, &mut w, &q, "先看看", observe()));
+    }
+    let q = life_request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(body["stuck_guard"]["message"]
+        .as_str()
+        .is_some_and(|text| text.contains("连续")));
+    assert!(reply_with(&mut r, &mut w, &q, "再看看", observe()));
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(&mut r, &mut w, &q, "还看看", observe()));
+    let s = r.session("r1").unwrap();
+    assert_eq!(s.behavior.same_place_lookup_rounds, 2);
+    assert!(s.behavior.lookup_locked());
+    assert!(s
+        .pending
+        .iter()
+        .any(|p| matches!(p, agent::session::PendingTool::Wait { .. })));
+    let trace = r.drain_trace();
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "lookup_guard" && record.data["forced_wait"] == true));
+}
+
+#[test]
 fn goal_registration_guard_forces_set_goal_after_unregistered_intent() {
     let mut w = world();
     w.set_features(protocol::FeatureFlags {

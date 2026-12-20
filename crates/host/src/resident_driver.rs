@@ -173,7 +173,7 @@ impl ResidentDriver {
             let epoch = request.stamp.epoch;
             let target = if self.mock {
                 Ok(self.target.clone())
-            } else if world.game_mode().is_some() && strategy_request(request.stamp.kind) {
+            } else if strategy_request(request.stamp.kind) {
                 match settings.strategy_target() {
                     Some(target) => Ok(target),
                     None => resident_target(&actor, population, settings),
@@ -259,6 +259,7 @@ impl ResidentDriver {
     pub fn usage_view(&self, world: &World) -> ServerMsg {
         let state = self.runtime.state();
         let residents = self.resident_rows(world);
+        let pool = self.pool.stats();
         let summary = protocol::UsageSummary {
             today_calls: residents.iter().map(|r| r.daily_calls).sum(),
             today_tokens: residents.iter().map(|r| r.daily_tokens).sum(),
@@ -273,6 +274,10 @@ impl ResidentDriver {
             total_calls: state.limits.total_calls,
             total_tokens: state.limits.total_tokens,
             in_flight: residents.iter().filter(|r| r.in_flight).count() as u64,
+            worker_interactive_active: pool.interactive_active,
+            worker_interactive_queued: pool.interactive_queued,
+            worker_growth_active: pool.growth_active,
+            worker_growth_queued: pool.growth_queued,
         };
         let requests = self
             .runtime
@@ -350,11 +355,20 @@ impl ResidentDriver {
     }
 }
 
-/// 玩法局里的生活决策与行动前自省算关键请求，可交给配置的策略模型。
+/// 规划、自省与成长反思交给配置的策略模型；日常对话与自动心声仍用居民自己的模型。
 fn strategy_request(kind: protocol::RequestKind) -> bool {
     matches!(
         kind,
-        protocol::RequestKind::Life | protocol::RequestKind::ActionReflection
+        protocol::RequestKind::Life
+            | protocol::RequestKind::ActionReflection
+            | protocol::RequestKind::PreActionReflectionV3
+            | protocol::RequestKind::PostActionReview
+            | protocol::RequestKind::PostActionReviewV2
+            | protocol::RequestKind::ConsolidationV2
+            | protocol::RequestKind::MetaLearningReview
+            | protocol::RequestKind::LessonLifecycle
+            | protocol::RequestKind::Calibration
+            | protocol::RequestKind::Reflection
     )
 }
 
@@ -394,10 +408,13 @@ mod tests {
     use protocol::RequestKind;
 
     #[test]
-    fn strategy_model_only_handles_play_decisions() {
+    fn strategy_model_handles_planning_and_reflection() {
         assert!(strategy_request(RequestKind::Life));
         assert!(strategy_request(RequestKind::ActionReflection));
+        assert!(strategy_request(RequestKind::PostActionReviewV2));
+        assert!(strategy_request(RequestKind::ConsolidationV2));
+        assert!(strategy_request(RequestKind::Calibration));
         assert!(!strategy_request(RequestKind::Chat));
-        assert!(!strategy_request(RequestKind::PostActionReviewV2));
+        assert!(!strategy_request(RequestKind::AutopilotThought));
     }
 }

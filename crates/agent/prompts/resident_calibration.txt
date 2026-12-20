@@ -9,6 +9,7 @@
 - 必须有证据支撑；证据不足则输出空 adjustments。
 - 人格成长是渐进的，不是重写。
 - 这些调整会真实影响行为：caution 高时高风险草案需要更明确的动机；trust_baseline 影响对新认识者的初始信任；exploration 影响空闲时催目标的快慢；social_initiative 影响多久把旧位置当过期；reflection_confidence 影响接受自省修正的把握门槛。默认都是 0.5。
+- lesson_unapplied 只列出达到累积阈值的“适用却没被采用”弱信号；若某条反复出现，说明问题可能在落地而不是没学会。相关维度（如 exploration、reflection_confidence）的调整要针对执行未落地，并在 reason 或 evidence 里点明，而不是继续空泛加数值；它是弱信号，不能单独作为降级教训的依据。
 
 输出方式：只输出一个 JSON 对象，不要 Markdown，不要解释。字段：
 - calibration_record：summary 第一人称校准小结；adjustments 数组，每项含 dimension、delta、reason、evidence，最多 3 条；personality_note 人格变化的一句话，没有则空字符串。

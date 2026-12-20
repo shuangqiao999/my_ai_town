@@ -3,5 +3,7 @@
   "lesson_lifecycle_periods": 3,
   "lesson_lifecycle_minutes": 1440,
   "meta_learning_max_per_period": 3,
-  "candidate_acceleration_minutes": 300
+  "candidate_acceleration_minutes": 300,
+  "unapplied_signal_min_count": 2,
+  "unapplied_signal_meta_min_count": 3
 }

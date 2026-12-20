@@ -125,17 +125,21 @@ pub const STALE_AFTER_NOTICE: &str = "请求期间收到重要通知，请先重
 pub const NO_ACTION_REMINDER: &str =
     "上一轮只有想法，没有提交任何动作。这一轮请直接提交前往、道具、停留或 wait_for；如果还想去某处，现在就出发，不要再只写打算。";
 
+/// 同一地点连续原地查看被硬门控打回后，重试前给出的提醒。
+pub const LOOKUP_GUARD_REMINDER: &str =
+    "你已经在同一地点连续原地查看/思考太多次，这一轮只提交查看类调用会被放行前拦下。请先移动、使用道具、与人交谈，或明确用 wait_for 表示等待。";
+
 /// 连续空动作与重复想法的硬规则。
-pub const ACTION_ENFORCEMENT_RULE: &str = "每一轮决策必须以一个具体动作结束：要么提交工具调用，要么明确用 wait_for 等下一轮观察。只写想法不提交动作，等于这一轮什么都没做。如果连续两轮想法得出同一个结论，第三轮必须提交对应动作，不再重新评估；距离、天气、消耗、风险在第一次已经考虑过，不要因为同一批理由反复推翻。连续空动作会被运行器记录并强制等待；重复同一个想法不会改变世界。";
+pub const ACTION_ENFORCEMENT_RULE: &str = "每一轮决策必须以一个具体动作结束：要么提交工具调用，要么明确用 wait_for 等下一轮观察。只写想法不提交动作，等于这一轮什么都没做。如果连续两轮想法得出同一个结论，第三轮必须提交对应动作，不再重新评估；距离、天气、消耗、风险在第一次已经考虑过，不要因为同一批理由反复推翻。连续空动作会被运行器记录并强制等待；同一地点连续多轮只查看、不移动也不交谈，会被运行器拦下并要求先移动、使用道具或交谈；重复同一个想法不会改变世界。";
 
 /// 想说话必须走邀请或交谈工具，不能只写台词。
 pub const SPEECH_INVITATION_RULE: &str = "想跟某人说话，必须先调用 offer_invitation，或在正在进行的交谈里用 interact 的 say，不能直接输出台词。直接输出台词，系统不会传递，对方听不到。如果你在 internal_thought 里想“我要跟他说……”，必须在 decision.calls 里提交 offer_invitation，message 字段填你要说的话。回复文字只写自己的心声，不加引号台词。";
 
 /// 目标登记守卫：持续行动必须落到 set_goal。
-pub const GOAL_REGISTRATION_RULE: &str = "当你要做一件有持续性的行动（去某地、完成某事、帮助某人），先用 set_goal 登记，再执行。set_goal 和 run_actions 放在同一回复的 calls 里，顺序是 set_goal 在前。不要只在 internal_thought 里说“我要去做”，那不会进入目标系统。登记目标和执行动作不需要分开两轮，一次回复可以带多个工具调用。若本轮出现 goal_enforcement，这一轮必须调用 set_goal。";
+pub const GOAL_REGISTRATION_RULE: &str = "当你要做一件有持续性的行动（去某地、完成某事、帮助某人），先用 set_goal 登记，再执行。set_goal 和 run_actions 放在同一回复的 calls 里，顺序是 set_goal 在前。不要只在 internal_thought 里说“我要去做”，那不会进入目标系统。登记目标和执行动作不需要分开两轮，一次回复可以带多个工具调用。多步目标在 plan_steps 里写 2–4 步短计划（每步一个可执行动作），之后按计划推进，不要每轮重新规划。若本轮出现 goal_enforcement，这一轮必须调用 set_goal。";
 
 /// 断点 1：持续行动先登记目标。只在 growth_intent_goal 开启时追加到生活请求。
-pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有持续性的行动（去某地、完成某事、帮助某人、看顾某处），先在同一回复里用 set_goal 登记，再执行 run_actions。调用顺序 set_goal 在前；不要只在想法里说“我要去做”。observation 的 intent_without_goal 是系统发现但还没登记目标的意图，看到它时优先补登记；不要为登记目标而登记没有实际动作的空目标。";
+pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有持续性的行动（去某地、完成某事、帮助某人、看顾某处），先在同一回复里用 set_goal 登记，再执行 run_actions。调用顺序 set_goal 在前；不要只在想法里说“我要去做”。多步目标在 plan_steps 里写 2–4 步短计划，一次只推进当前一步，做完再更新下一步。observation 的 intent_without_goal 是系统发现但还没登记目标的意图，看到它时优先补登记；不要为登记目标而登记没有实际动作的空目标。";
 
 /// 断点 3：当前在场和最后已知位置不是一回事。
 pub const LAST_SEEN_RULE: &str = "people_here 是当前在场的人；people_last_seen 是你最后看见某人的时间和地点，可能已经过时。不要假设某人还在最后已知位置。计划“去找某人”时先看 staleness_minutes；超过阈值就先询问、查看、检索或换目标，并在反思里给出 target_presence_confidence（0 到 1）。";

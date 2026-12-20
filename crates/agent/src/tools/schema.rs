@@ -464,7 +464,7 @@ pub(super) fn set_goal() -> Value {
             "condition": condition(),
             "status": enumeration(&goal_statuses()),
             "next_steps": strings(GOAL_STEPS_MAX, GOAL_STEP_CHARS),
-            "plan_steps": {"type":"array","maxItems":GOAL_STEPS_MAX,"items":plan_step},
+            "plan_steps": {"type":"array","minItems":GOAL_PLAN_STEPS_MIN,"maxItems":GOAL_PLAN_STEPS_MAX,"items":plan_step},
             "commitment": string(GOAL_TEXT_CHARS),
             "reason": string(GOAL_TEXT_CHARS),
             "due_clock": {"type":"string","maxLength":16,"description":"约定时刻，如 D2 14:00；省略沿用，空串清除"}
@@ -493,7 +493,7 @@ pub(super) fn set_goal_compact() -> Value {
             "condition": condition(),
             "commitment": string(GOAL_TEXT_CHARS),
             "next_steps": strings(GOAL_STEPS_MAX, GOAL_STEP_CHARS),
-            "plan_steps": {"type":"array","maxItems":GOAL_STEPS_MAX,"items":plan_step},
+            "plan_steps": {"type":"array","minItems":GOAL_PLAN_STEPS_MIN,"maxItems":GOAL_PLAN_STEPS_MAX,"items":plan_step},
             "reason": string(GOAL_TEXT_CHARS),
             "due_clock": {"type":"string","maxLength":16,"description":"可选；约定时刻，如 D2 14:00"}
         }),

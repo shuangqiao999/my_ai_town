@@ -561,6 +561,7 @@ impl ResidentRuntime {
             employments: world.employment_contracts(actor),
             leases: world.lease_contracts(actor),
             lessons: s.lessons.values().cloned().collect(),
+            lesson_merges: s.lesson_merges.clone(),
             pending_revisions: s.pending_revisions.clone(),
             pending_meta_lessons: s.pending_meta_lessons.clone(),
             revision_history: s.revision_history.clone(),

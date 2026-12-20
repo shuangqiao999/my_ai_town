@@ -345,6 +345,22 @@ impl ResidentRuntime {
             }
         }
         body.insert("observation".into(), observation.clone());
+        if let Some(context) = world.weather_context(&s.actor_id) {
+            let current = context.weather.kind;
+            if let Some(previous) = s.last_weather {
+                if previous != current {
+                    body.insert(
+                        "environment_change".into(),
+                        json!({
+                            "from": previous.label(),
+                            "to": current.label(),
+                            "hint": "天气变了，先判断原计划是否继续；小雨或降温时降低远距离户外社交优先级，必要时改室内、缩短或延后。"
+                        }),
+                    );
+                }
+            }
+            s.last_weather = Some(current);
+        }
         if world.features().strategy_layer {
             if let Some(duty) = world.game_mode_required_now(&s.actor_id) {
                 body.insert(
@@ -393,6 +409,12 @@ impl ResidentRuntime {
             }
             if let Some(message) = s.behavior.repeated_reminder(&self.behavior_rules) {
                 body.insert("thought_loop".into(), json!({"message":message}));
+            }
+            if let Some(message) = s.behavior.lookup_loop_reminder(&self.behavior_rules) {
+                body.insert(
+                    "stuck_guard".into(),
+                    json!({"message": message, "rounds": s.behavior.same_place_lookup_rounds}),
+                );
             }
         }
         if world.features().speech_invitation_guard && s.behavior.speech_guard_rounds > 0 {

@@ -1191,6 +1191,217 @@ fn structured_lesson(id: &str, text: &str) -> protocol::LessonView {
     }
 }
 
+fn eq_condition(field: &str, value: serde_json::Value) -> protocol::LessonConditionView {
+    serde_json::from_value(json!({
+        "kind": "situation",
+        "field": field,
+        "operator": "==",
+        "value": value
+    }))
+    .unwrap()
+}
+
+#[test]
+fn applicable_lesson_needs_all_conditions_and_respects_counterexamples() {
+    use agent::session::{LessonContextKind, Session};
+    let mut s = Session::new(1, "r1", "先观察再行动");
+    let mut lesson = structured_lesson("l1", "危险时先撤离");
+    lesson.status = protocol::LessonStatus::Supported;
+    lesson.applicable_when = vec![
+        eq_condition("locale", json!("loc_a")),
+        eq_condition("danger", json!(true)),
+    ];
+    lesson.not_applicable_when = vec![eq_condition("safe", json!(true))];
+    s.lessons.insert("l1".into(), lesson);
+    let matching = json!({"locale": "loc_a", "danger": true, "safe": false});
+    assert_eq!(
+        s.applicable_lessons_for_context(&matching, LessonContextKind::Main, None)
+            .len(),
+        1
+    );
+    let partial = json!({"locale": "loc_a", "danger": false, "safe": false});
+    assert!(s
+        .applicable_lessons_for_context(&partial, LessonContextKind::Main, None)
+        .is_empty());
+    let excluded = json!({"locale": "loc_a", "danger": true, "safe": true});
+    assert!(s
+        .applicable_lessons_for_context(&excluded, LessonContextKind::Main, None)
+        .is_empty());
+    let mut unknown = structured_lesson("l2", "未识别字段不猜");
+    unknown.status = protocol::LessonStatus::Supported;
+    unknown.applicable_when = vec![eq_condition("未出现字段", json!("x"))];
+    s.lessons.insert("l2".into(), unknown);
+    assert_eq!(
+        s.applicable_lessons_for_context(&matching, LessonContextKind::Main, None)
+            .len(),
+        1
+    );
+    s.note_lesson_unapplied(&["l1".into()]);
+    assert!(s.unapplied_lesson_summary(8, 2).is_empty());
+    s.note_lesson_unapplied(&["l1".into()]);
+    assert_eq!(s.unapplied_lesson_summary(8, 2).len(), 1);
+    assert!(s.record_lesson_effect("l1", protocol::LessonEffect::Helpful, "o1", 20.0));
+    assert!(s.unapplied_lesson_summary(8, 2).is_empty());
+}
+
+#[test]
+fn plan_steps_require_two_to_four_steps() {
+    use agent::session::Session;
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        goal_registration_guard: true,
+        ..Default::default()
+    });
+    let mut s = Session::new(1, "r1", "按计划走");
+    let step = |id: &str| json!({"id": id, "title": id});
+    let goal = |title: &str, steps: Option<Vec<serde_json::Value>>| {
+        let mut value = json!({
+            "title": title,
+            "condition": {"kind": "action", "verb": "前往", "locale": "loc_b"},
+            "status": "active"
+        });
+        if let Some(steps) = steps {
+            value["plan_steps"] = json!(steps);
+        }
+        value
+    };
+    assert!(call_value(
+        &mut w,
+        &mut s,
+        "set_goal",
+        goal("单步", Some(vec![step("a")]))
+    )
+    .is_err());
+    assert!(call_value(
+        &mut w,
+        &mut s,
+        "set_goal",
+        goal(
+            "太长",
+            Some((0..5).map(|i| step(&format!("s{i}"))).collect())
+        )
+    )
+    .is_err());
+    let ok = call_value(
+        &mut w,
+        &mut s,
+        "set_goal",
+        goal("刚好", Some(vec![step("a"), step("b")])),
+    );
+    assert!(ok.is_ok(), "{ok:?}");
+    assert!(call_value(&mut w, &mut s, "set_goal", goal("省略", None)).is_ok());
+}
+
+#[test]
+fn merged_lessons_keep_one_canonical_entry_and_redirect_counts() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察再行动");
+    let mut first = structured_lesson("l1", "光看不动，信息隔一层");
+    first.status = protocol::LessonStatus::Supported;
+    first.confidence = 0.35;
+    first.usage_stats.referenced = 2;
+    let mut second = structured_lesson("l2", "只看不走没有进展");
+    second.status = protocol::LessonStatus::Supported;
+    s.lessons.insert("l1".into(), first);
+    s.lessons.insert("l2".into(), second);
+    s.note_lesson_unapplied(&["l1".into()]);
+    let revision: protocol::LessonRevisionView = serde_json::from_value(json!({
+        "lesson_id": "l1",
+        "action": "merge",
+        "new_text": "看完就行动，别原地打转",
+        "merge_with": ["l2"],
+        "new_confidence": 0.4,
+        "evidence": ["outcome:1"]
+    }))
+    .unwrap();
+    let update: protocol::LessonUsageUpdateView = serde_json::from_value(json!({
+        "lesson_id": "l1",
+        "helpful": 1
+    }))
+    .unwrap();
+    s.apply_consolidation_v2(
+        "合并同义教训",
+        Vec::new(),
+        vec![revision],
+        Vec::new(),
+        vec![update],
+        10.0,
+    );
+    let canonical = s.canonical_lesson_id("l1");
+    assert_ne!(canonical, "l1");
+    assert_eq!(s.canonical_lesson_id("l2"), canonical);
+    assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Retired);
+    assert_eq!(s.lessons["l2"].status, protocol::LessonStatus::Retired);
+    assert_eq!(s.lessons[&canonical].confidence, 0.4);
+    assert_eq!(s.lessons[&canonical].usage_stats.referenced, 2);
+    assert_eq!(s.lessons[&canonical].usage_stats.helpful, 1);
+    assert_eq!(s.lesson_unapplied.get(&canonical), Some(&1));
+    s.note_lesson_reference(&["l1".into()], 11.0);
+    assert_eq!(s.lessons[&canonical].usage_stats.referenced, 3);
+    assert_eq!(s.lessons["l1"].usage_stats.referenced, 2);
+    assert_eq!(s.lesson_usage_feedback.last().unwrap().lesson_id, canonical);
+    assert_eq!(
+        s.revision_history
+            .last()
+            .unwrap()
+            .after
+            .as_ref()
+            .unwrap()
+            .confidence,
+        0.4
+    );
+}
+
+#[test]
+fn nested_merges_flatten_alias_to_latest_canonical() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察再行动");
+    for (id, text) in [
+        ("l1", "光看不动"),
+        ("l2", "只看不走"),
+        ("l3", "原地打转没进展"),
+    ] {
+        let mut lesson = structured_lesson(id, text);
+        lesson.status = protocol::LessonStatus::Supported;
+        s.lessons.insert(id.into(), lesson);
+    }
+    let merge = |lesson_id: &str, with: &str, text: &str| {
+        serde_json::from_value::<protocol::LessonRevisionView>(json!({
+            "lesson_id": lesson_id,
+            "action": "merge",
+            "new_text": text,
+            "merge_with": [with],
+            "new_confidence": 0.4,
+            "evidence": ["outcome:1"]
+        }))
+        .unwrap()
+    };
+    s.apply_consolidation_v2(
+        "第一次合并",
+        Vec::new(),
+        vec![merge("l1", "l2", "看完要行动")],
+        Vec::new(),
+        Vec::new(),
+        10.0,
+    );
+    let first = s.canonical_lesson_id("l1");
+    assert_ne!(first, "l1");
+    s.apply_consolidation_v2(
+        "第二次合并",
+        Vec::new(),
+        vec![merge(&first, "l3", "看完立刻行动或交谈")],
+        Vec::new(),
+        Vec::new(),
+        20.0,
+    );
+    let latest = s.canonical_lesson_id("l1");
+    assert_ne!(latest, first);
+    assert_eq!(s.canonical_lesson_id("l2"), latest);
+    assert_eq!(s.canonical_lesson_id("l3"), latest);
+    assert_eq!(s.canonical_lesson_id(&first), latest);
+    assert_eq!(s.lesson_merges.get("l1"), Some(&latest));
+}
+
 #[test]
 fn lesson_effects_and_misapplication_update_structured_state() {
     use agent::session::Session;

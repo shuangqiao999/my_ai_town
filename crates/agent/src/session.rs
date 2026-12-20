@@ -377,6 +377,12 @@ pub struct Streaks {
     /// 上一条因漏交玩法选择而要求重试的回合说明；同一回合只重试一次。只在内存里。
     #[serde(skip)]
     pub mode_duty_retry: Option<String>,
+    /// 原地查看硬门控是否已经要求过一次重试；只有真实行动才清掉。只在内存里。
+    #[serde(skip)]
+    pub lookup_guard_retry: bool,
+    /// 本次醒来行动前自省触发的重评重试次数；防止同一唤醒反复重试放大调用量。
+    #[serde(skip)]
+    pub reflection_retries: u32,
 }
 
 /// 折叠后的历史与精确计数的前缀。
@@ -573,6 +579,12 @@ pub struct Session {
     /// 结构化教训的作用域：创建时开着的玩法；无记录表示通用经验（旧存档同此）。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lesson_modes: BTreeMap<String, String>,
+    /// 适用却没被引用的教训次数（弱负反馈）；供校准与整理参考，有界。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lesson_unapplied: BTreeMap<String, u32>,
+    /// 合并后旧教训 ID 到唯一规范条目的映射；旧条目停止计数，只保留来源关系。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lesson_merges: BTreeMap<String, String>,
     /// 二阶学习产出，等待 Consolidation 审核。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_revisions: Vec<protocol::LessonRevisionView>,
@@ -611,6 +623,9 @@ pub struct Session {
     /// 行动失败后下一次生活请求要明确重规划的原因；发出一次后清掉。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replan_note: Option<String>,
+    /// 上一次生活请求时的天气；天气变化时在下一轮注入 environment_change 提醒计划复评。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_weather: Option<protocol::WeatherKind>,
     /// 刚完成一次带成长字段的整理，需要紧接着做人格校准。
     #[serde(default)]
     pub needs_calibration: bool,
@@ -677,6 +692,8 @@ impl Session {
             last_seen: BTreeMap::new(),
             lessons: BTreeMap::new(),
             lesson_modes: BTreeMap::new(),
+            lesson_unapplied: BTreeMap::new(),
+            lesson_merges: BTreeMap::new(),
             pending_revisions: Vec::new(),
             pending_meta_lessons: Vec::new(),
             pending_meta_learning: Vec::new(),
@@ -694,6 +711,7 @@ impl Session {
             stagnation_reviews: Vec::new(),
             mental_models: BTreeMap::new(),
             replan_note: None,
+            last_weather: None,
             needs_calibration: false,
             needs_consolidation_v2: false,
             consolidation_retries: 0,
@@ -771,6 +789,8 @@ impl Session {
             last_seen: self.last_seen.clone(),
             lessons: self.lessons.clone(),
             lesson_modes: self.lesson_modes.clone(),
+            lesson_unapplied: self.lesson_unapplied.clone(),
+            lesson_merges: self.lesson_merges.clone(),
             pending_revisions: self.pending_revisions.clone(),
             pending_meta_lessons: self.pending_meta_lessons.clone(),
             pending_meta_learning: self.pending_meta_learning.clone(),
@@ -788,6 +808,7 @@ impl Session {
             stagnation_reviews: self.stagnation_reviews.clone(),
             mental_models: self.mental_models.clone(),
             replan_note: self.replan_note.clone(),
+            last_weather: self.last_weather,
             needs_calibration: self.needs_calibration,
             needs_consolidation_v2: self.needs_consolidation_v2,
             consolidation_retries: self.consolidation_retries,
@@ -842,7 +863,14 @@ impl Session {
         push_bounded(&mut self.stagnation_reviews, review, 5);
     }
 
-    pub fn queue_lesson_revision(&mut self, revision: protocol::LessonRevisionView) {
+    pub fn queue_lesson_revision(&mut self, mut revision: protocol::LessonRevisionView) {
+        revision.lesson_id = self.canonical_lesson_id(&revision.lesson_id);
+        revision.merge_with = revision
+            .merge_with
+            .iter()
+            .map(|id| self.canonical_lesson_id(id))
+            .filter(|id| id != &revision.lesson_id)
+            .collect();
         push_bounded(&mut self.pending_revisions, revision, 8);
     }
 
@@ -961,7 +989,7 @@ impl Session {
         new_lessons: Vec<protocol::LessonView>,
         revisions: Vec<protocol::LessonRevisionView>,
         meta_lessons: Vec<protocol::LessonView>,
-        usage_updates: Vec<protocol::LessonUsageUpdateView>,
+        mut usage_updates: Vec<protocol::LessonUsageUpdateView>,
         at: f64,
     ) -> protocol::ConsolidationRecordView {
         for lesson in new_lessons.iter() {
@@ -981,6 +1009,9 @@ impl Session {
         let mut history = Vec::new();
         for revision in pending {
             history.push(self.apply_lesson_revision(revision, at));
+        }
+        for update in &mut usage_updates {
+            update.lesson_id = self.canonical_lesson_id(&update.lesson_id);
         }
         for update in &usage_updates {
             let Some(lesson) = self.lessons.get_mut(&update.lesson_id) else {
@@ -1219,7 +1250,8 @@ impl Session {
     }
 
     pub fn add_lesson_evidence(&mut self, lesson_id: &str, outcome_id: &str, tick: f64, at: f64) {
-        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
+        let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return;
         };
         push_evidence(
@@ -1240,7 +1272,8 @@ impl Session {
         tick: f64,
         at: f64,
     ) {
-        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
+        let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return;
         };
         push_evidence(
@@ -1295,7 +1328,7 @@ impl Session {
                     item.verdict
                 });
             self.push_lesson_usage(protocol::LessonUsageRecordView {
-                lesson_id: lesson.lesson_id.clone(),
+                lesson_id: self.canonical_lesson_id(&lesson.lesson_id),
                 source: protocol::LessonUsageSource::Pre,
                 verdict,
                 usage: usage(&lesson.lesson_id),
@@ -1317,6 +1350,7 @@ impl Session {
         note: &str,
         request_id: u64,
     ) {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
         let verdict = self
             .lesson_usage_feedback
             .iter()
@@ -1330,7 +1364,7 @@ impl Session {
                 record.verdict
             });
         self.push_lesson_usage(protocol::LessonUsageRecordView {
-            lesson_id: lesson_id.into(),
+            lesson_id,
             source: protocol::LessonUsageSource::Post,
             verdict,
             usage: None,
@@ -1357,7 +1391,7 @@ impl Session {
             None
         };
         self.push_lesson_usage(protocol::LessonUsageRecordView {
-            lesson_id: update.lesson_id.clone(),
+            lesson_id: self.canonical_lesson_id(&update.lesson_id),
             source: protocol::LessonUsageSource::Consolidation,
             verdict: protocol::LessonApplicabilityVerdict::Uncertain,
             usage: None,
@@ -1416,9 +1450,18 @@ impl Session {
 
     fn apply_lesson_revision(
         &mut self,
-        revision: protocol::LessonRevisionView,
+        mut revision: protocol::LessonRevisionView,
         at: f64,
     ) -> protocol::LessonRevisionRecordView {
+        revision.lesson_id = self.canonical_lesson_id(&revision.lesson_id);
+        let target_id = revision.lesson_id.clone();
+        let mut seen_merge = BTreeSet::new();
+        revision.merge_with = revision
+            .merge_with
+            .iter()
+            .map(|id| self.canonical_lesson_id(id))
+            .filter(|id| *id != target_id && seen_merge.insert(id.clone()))
+            .collect();
         let before = self.lessons.get(&revision.lesson_id).map(snapshot_lesson);
         let error = self.revision_allowed(&revision).err();
         if let Some(reason) = error {
@@ -1448,6 +1491,7 @@ impl Session {
         lesson.updated_at = at;
         lesson.generation = lesson.generation.saturating_add(1);
         lesson.speculative = revision.evidence.is_empty();
+        let mut merged_into: Option<String> = None;
         match revision.action {
             protocol::LessonRevisionAction::Refine => {
                 if let Some(text) = revision
@@ -1512,6 +1556,44 @@ impl Session {
                 }
             }
             protocol::LessonRevisionAction::Merge => {
+                let mut merged_from = vec![lesson.lesson_id.clone()];
+                for id in &revision.merge_with {
+                    if self.lessons.contains_key(id) && !merged_from.contains(id) {
+                        merged_from.push(id.clone());
+                    }
+                }
+                let mut inherited_usage = protocol::LessonUsageStatsView::default();
+                let mut parent_mode = self.lesson_modes.get(&lesson.lesson_id).cloned();
+                let mut unapplied_total = 0u32;
+                for old_id in &merged_from {
+                    if let Some(other) = self.lessons.get(old_id) {
+                        inherited_usage.referenced = inherited_usage
+                            .referenced
+                            .saturating_add(other.usage_stats.referenced);
+                        inherited_usage.helpful = inherited_usage
+                            .helpful
+                            .saturating_add(other.usage_stats.helpful);
+                        inherited_usage.neutral = inherited_usage
+                            .neutral
+                            .saturating_add(other.usage_stats.neutral);
+                        inherited_usage.harmful = inherited_usage
+                            .harmful
+                            .saturating_add(other.usage_stats.harmful);
+                        inherited_usage.last_referenced_at = match (
+                            inherited_usage.last_referenced_at,
+                            other.usage_stats.last_referenced_at,
+                        ) {
+                            (Some(a), Some(b)) => Some(a.max(b)),
+                            (a, b) => a.or(b),
+                        };
+                    }
+                    if parent_mode.is_none() {
+                        parent_mode = self.lesson_modes.get(old_id).cloned();
+                    }
+                    unapplied_total = unapplied_total
+                        .saturating_add(self.lesson_unapplied.remove(old_id).unwrap_or(0));
+                    self.lesson_modes.remove(old_id);
+                }
                 for id in &revision.merge_with {
                     if let Some(other) = self.lessons.get_mut(id) {
                         other.status = protocol::LessonStatus::Retired;
@@ -1525,7 +1607,6 @@ impl Session {
                     .filter(|text| !text.trim().is_empty())
                     .unwrap_or_else(|| lesson.text.clone());
                 let id = self.unique_lesson_id(&format!("{}:merged", lesson.lesson_id));
-                let parent_mode = self.lesson_modes.get(&lesson.lesson_id).cloned();
                 self.lessons.insert(
                     id.clone(),
                     protocol::LessonView {
@@ -1539,7 +1620,7 @@ impl Session {
                             .clamp(0.0, 1.0),
                         evidence_for: Vec::new(),
                         evidence_against: Vec::new(),
-                        usage_stats: Default::default(),
+                        usage_stats: inherited_usage,
                         status: protocol::LessonStatus::Candidate,
                         created_at: at,
                         updated_at: at,
@@ -1549,9 +1630,22 @@ impl Session {
                         speculative: revision.evidence.is_empty(),
                     },
                 );
-                if let Some(mode) = parent_mode {
-                    self.lesson_modes.insert(id, mode);
+                for target in self.lesson_merges.values_mut() {
+                    if merged_from.contains(target) {
+                        *target = id.clone();
+                    }
                 }
+                for old_id in &merged_from {
+                    self.lesson_merges.insert(old_id.clone(), id.clone());
+                }
+                if unapplied_total > 0 {
+                    self.lesson_unapplied
+                        .insert(id.clone(), unapplied_total.min(99));
+                }
+                if let Some(mode) = parent_mode {
+                    self.lesson_modes.insert(id.clone(), mode);
+                }
+                merged_into = Some(id);
             }
             protocol::LessonRevisionAction::NoChange => {
                 lesson.speculative = true;
@@ -1572,7 +1666,8 @@ impl Session {
             self.meta_unstable_flags.remove(&lesson.lesson_id);
         }
         self.lessons.insert(lesson.lesson_id.clone(), lesson);
-        let after = self.lessons.get(&revision.lesson_id).map(snapshot_lesson);
+        let after_id = merged_into.as_deref().unwrap_or(&revision.lesson_id);
+        let after = self.lessons.get(after_id).map(snapshot_lesson);
         let record = revision_record(
             &revision,
             at,
@@ -1661,7 +1756,8 @@ impl Session {
         outcome_id: &str,
         at: f64,
     ) -> bool {
-        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
+        let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return false;
         };
         match effect {
@@ -1696,6 +1792,10 @@ impl Session {
             protocol::LessonEffect::Unknown => {}
         }
         lesson.updated_at = at;
+        let helpful = effect == protocol::LessonEffect::Helpful;
+        if helpful {
+            self.decay_lesson_unapplied(&lesson_id);
+        }
         true
     }
 
@@ -1707,7 +1807,8 @@ impl Session {
         counts_as_evidence: bool,
         at: f64,
     ) -> bool {
-        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
+        let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return false;
         };
         match effect {
@@ -1748,11 +1849,16 @@ impl Session {
             protocol::LessonEffect::Unknown => {}
         }
         lesson.updated_at = at;
+        let helpful = effect == protocol::LessonEffect::Helpful;
+        if helpful {
+            self.decay_lesson_unapplied(&lesson_id);
+        }
         true
     }
 
     pub fn mark_lesson_misapplied(&mut self, lesson_id: &str, outcome_id: &str, at: f64) -> bool {
-        let Some(lesson) = self.lessons.get_mut(lesson_id) else {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
+        let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return false;
         };
         if matches!(
@@ -1932,11 +2038,20 @@ impl Session {
         });
         let overflow = self.lessons.len().saturating_sub(LESSONS_MAX);
         for (rank, _, _, id) in order.into_iter().take(overflow) {
+            let target = self.lesson_merges.get(&id).cloned();
+            if let Some(target) = target {
+                for value in self.lesson_merges.values_mut() {
+                    if *value == id {
+                        *value = target.clone();
+                    }
+                }
+            }
             let Some(lesson) = self.lessons.remove(&id) else {
                 continue;
             };
             self.meta_unstable_flags.remove(&id);
             self.lesson_modes.remove(&id);
+            self.lesson_unapplied.remove(&id);
             let record = protocol::LessonRevisionRecordView {
                 sim_minutes: at,
                 clock: kernel::clock_string(at),
@@ -1962,6 +2077,141 @@ impl Session {
             .retain(|lesson| self.lessons.contains_key(&lesson.lesson_id));
         self.pending_revisions
             .retain(|revision| self.lessons.contains_key(&revision.lesson_id));
+        self.lesson_unapplied
+            .retain(|id, _| self.lessons.contains_key(id));
+        self.lesson_merges
+            .retain(|old, new| self.lessons.contains_key(old) && self.lessons.contains_key(new));
+    }
+
+    /// 合并后的规范教训 ID：旧条目一律指向唯一在册条目；链路里出现环时停在最后一个。
+    pub fn canonical_lesson_id(&self, lesson_id: &str) -> String {
+        let mut current = lesson_id;
+        let mut seen = BTreeSet::new();
+        while let Some(next) = self.lesson_merges.get(current) {
+            if !seen.insert(current) {
+                break;
+            }
+            current = next;
+        }
+        current.to_string()
+    }
+
+    /// 当前观察下条件明确命中的直接经验教训：用于“该用未用”的确定性判断。
+    pub fn applicable_lessons_for_context(
+        &self,
+        observation: &Value,
+        kind: LessonContextKind,
+        mode: Option<&str>,
+    ) -> Vec<&protocol::LessonView> {
+        let flat = flatten_observation(observation);
+        let mut lessons: Vec<&protocol::LessonView> = self
+            .lessons
+            .values()
+            .filter(|lesson| {
+                matches!(
+                    lesson.status,
+                    protocol::LessonStatus::Supported | protocol::LessonStatus::Candidate
+                ) && !lesson.speculative
+                    && lesson.origin != protocol::LessonOrigin::Meta
+            })
+            .filter(|lesson| {
+                self.lesson_modes
+                    .get(&lesson.lesson_id)
+                    .is_none_or(|scope| Some(scope.as_str()) == mode)
+            })
+            .filter(|lesson| kind != LessonContextKind::Main || !lesson.applicable_when.is_empty())
+            .filter(|lesson| {
+                !lesson
+                    .not_applicable_when
+                    .iter()
+                    .any(|condition| lesson_condition_matches(condition, &flat) == Some(true))
+            })
+            .filter(|lesson| {
+                !lesson.applicable_when.is_empty()
+                    && lesson
+                        .applicable_when
+                        .iter()
+                        .all(|condition| lesson_condition_matches(condition, &flat) == Some(true))
+            })
+            .collect();
+        lessons.sort_by(|a, b| {
+            b.confidence
+                .total_cmp(&a.confidence)
+                .then(b.updated_at.total_cmp(&a.updated_at))
+                .then(a.lesson_id.cmp(&b.lesson_id))
+        });
+        lessons
+    }
+
+    /// 记一次“教训适用却没被采用”的弱负反馈；只累加计数，由校准/整理决定后续处理。
+    pub fn note_lesson_unapplied(&mut self, lesson_ids: &[String]) {
+        for raw_id in lesson_ids {
+            let id = self.canonical_lesson_id(raw_id);
+            let Some(lesson) = self.lessons.get(&id) else {
+                continue;
+            };
+            if !matches!(
+                lesson.status,
+                protocol::LessonStatus::Supported | protocol::LessonStatus::Candidate
+            ) || lesson.speculative
+            {
+                continue;
+            }
+            let count = self.lesson_unapplied.entry(id).or_insert(0);
+            *count = count.saturating_add(1).min(99);
+        }
+        if self.lesson_unapplied.len() > 32 {
+            let mut ordered: Vec<(String, u32)> = self
+                .lesson_unapplied
+                .iter()
+                .map(|(id, count)| (id.clone(), *count))
+                .collect();
+            ordered.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            ordered.truncate(32);
+            self.lesson_unapplied = ordered.into_iter().collect();
+        }
+    }
+
+    fn decay_lesson_unapplied(&mut self, lesson_id: &str) {
+        let Some(remaining) = self
+            .lesson_unapplied
+            .get(lesson_id)
+            .copied()
+            .map(|count| count.saturating_sub(1))
+        else {
+            return;
+        };
+        if remaining == 0 {
+            self.lesson_unapplied.remove(lesson_id);
+        } else {
+            self.lesson_unapplied
+                .insert(lesson_id.to_string(), remaining);
+        }
+    }
+
+    /// 结构化教训的未应用摘要：只输出达到阈值的弱信号，避免单次无进展误导校准/整理。
+    pub fn unapplied_lesson_summary(&self, limit: usize, min_count: u32) -> Vec<Value> {
+        let mut rows: Vec<(u32, String, Value)> = self
+            .lesson_unapplied
+            .iter()
+            .filter(|(_, count)| **count >= min_count)
+            .filter_map(|(id, count)| {
+                let lesson = self.lessons.get(id)?;
+                Some((
+                    *count,
+                    id.clone(),
+                    serde_json::json!({
+                        "lesson_id": id,
+                        "text": lesson.text,
+                        "status": lesson.status,
+                        "count": count
+                    }),
+                ))
+            })
+            .collect();
+        rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        rows.truncate(limit);
+        rows.into_iter().map(|(_, _, row)| row).collect()
     }
 
     /// 记一条教训只在某个玩法里适用；离开该玩法后不再注入（None 清除作用域表示通用）。
@@ -1979,7 +2229,8 @@ impl Session {
 
     pub fn note_lesson_reference(&mut self, lesson_ids: &[String], at: f64) {
         for id in lesson_ids {
-            if let Some(lesson) = self.lessons.get_mut(id) {
+            let id = self.canonical_lesson_id(id);
+            if let Some(lesson) = self.lessons.get_mut(&id) {
                 lesson.usage_stats.referenced = lesson.usage_stats.referenced.saturating_add(1);
                 lesson.usage_stats.last_referenced_at = Some(at);
             }
@@ -2283,6 +2534,7 @@ impl Session {
         self.streaks.action_failures = 0;
         self.streaks.failures = Default::default();
         self.streaks.nudge = None;
+        self.streaks.reflection_retries = 0;
     }
     /// 安排被外部改变（接管、交还、世界设定变化）：结束等待、重新计唤醒，精确计数作废。
     pub(crate) fn restart_after_interruption(&mut self) {

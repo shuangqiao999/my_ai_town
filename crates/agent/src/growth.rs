@@ -25,6 +25,10 @@ pub struct GrowthRules {
     pub meta_learning_max_per_period: u32,
     /// Candidate 无第二证据、无反例时自动升级的等待分钟数。
     pub candidate_acceleration_minutes: f64,
+    /// “该用未用”弱信号进入校准/整理题面的最少累积次数。
+    pub unapplied_signal_min_count: u32,
+    /// 未应用信号进入元学习题面的更高阈值（需伴随失败/停滞证据）。
+    pub unapplied_signal_meta_min_count: u32,
 }
 
 impl Default for GrowthRules {
@@ -35,6 +39,8 @@ impl Default for GrowthRules {
             lesson_lifecycle_minutes: 1440.0,
             meta_learning_max_per_period: 3,
             candidate_acceleration_minutes: 300.0,
+            unapplied_signal_min_count: 2,
+            unapplied_signal_meta_min_count: 3,
         }
     }
 }
@@ -57,6 +63,15 @@ impl GrowthRules {
             || self.candidate_acceleration_minutes <= 0.0
         {
             return Err("candidate_acceleration_minutes 必须是正数".into());
+        }
+        if self.unapplied_signal_min_count == 0
+            || self.unapplied_signal_meta_min_count == 0
+            || self.unapplied_signal_meta_min_count < self.unapplied_signal_min_count
+        {
+            return Err(
+                "unapplied_signal_min_count 必须大于 0，且 unapplied_signal_meta_min_count 不低于它"
+                    .into(),
+            );
         }
         Ok(())
     }

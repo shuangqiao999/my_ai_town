@@ -331,6 +331,7 @@ fn detail_view() -> ResidentDetailView {
         employments: vec![],
         leases: vec![],
         lessons: vec![lesson_view("l1", "先确认再行动", LessonOrigin::Direct)],
+        lesson_merges: Default::default(),
         pending_revisions: vec![LessonRevisionView {
             lesson_id: "l1".into(),
             action: LessonRevisionAction::Weaken,
@@ -1236,6 +1237,10 @@ pub fn server_samples() -> Vec<ServerMsg> {
                 total_calls: 10_000,
                 total_tokens: 30_000_000,
                 in_flight: 1,
+                worker_interactive_active: 0,
+                worker_interactive_queued: 0,
+                worker_growth_active: 0,
+                worker_growth_queued: 0,
             },
             residents: vec![usage_row()],
             requests: vec![RequestView {

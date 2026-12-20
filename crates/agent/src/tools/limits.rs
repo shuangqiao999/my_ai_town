@@ -26,6 +26,9 @@ pub const GOAL_TITLE_CHARS: usize = 200;
 /// commitment 与 reason 共用。
 pub const GOAL_TEXT_CHARS: usize = 400;
 pub const GOAL_STEPS_MAX: usize = 8;
+/// 多步目标短计划的步数范围：避免把长篇计划塞进目标而拖慢每轮调度。
+pub const GOAL_PLAN_STEPS_MIN: usize = 2;
+pub const GOAL_PLAN_STEPS_MAX: usize = 4;
 pub const GOAL_STEP_CHARS: usize = 160;
 /// 同时进行或暂停的目标数上限。
 pub const OPEN_GOALS_MAX: usize = 8;

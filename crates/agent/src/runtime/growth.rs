@@ -46,6 +46,7 @@ pub(super) struct PendingPostReview {
     pub chat: bool,
     pub needs_before: Option<NeedSnapshot>,
     pub survival_threats: Option<protocol::SurvivalThreatsView>,
+    pub applicable_lessons: Vec<String>,
 }
 
 impl ResidentRuntime {
@@ -178,6 +179,10 @@ impl ResidentRuntime {
             "outcome_id": outcome_id,
             "recent_outcomes": s.outcome_records.iter().rev().take(6).collect::<Vec<_>>(),
             "structured_lessons": s.active_lessons(12),
+            "lesson_unapplied": s.unapplied_lesson_summary(
+                6,
+                self.growth_rules.unapplied_signal_meta_min_count,
+            ),
             "self_model": s.self_model,
             "personality": s.personality
         });
@@ -213,7 +218,7 @@ impl ResidentRuntime {
                 );
             }
         }
-        let body = consolidation_body(world, s);
+        let body = consolidation_body(world, s, &self.growth_rules);
         self.queue_growth_request(
             world,
             s,
@@ -238,7 +243,7 @@ impl ResidentRuntime {
         {
             return false;
         }
-        let mut body = consolidation_body(world, s);
+        let mut body = consolidation_body(world, s, &self.growth_rules);
         body["repair"] = json!({
             "instruction": "上一次整理结果不是合法完整的 consolidation_record。只输出一个合法的 submit_consolidation_v2 JSON；必须包含 period_summary、new_lessons、lesson_revisions、meta_lessons、usage_updates。不要输出旧字段 lessons。",
             "error": error.chars().take(600).collect::<String>(),
@@ -297,6 +302,10 @@ impl ResidentRuntime {
             "self_model": s.self_model,
             "outcome_records": s.outcome_records,
             "latest_consolidation": s.consolidation_records.last(),
+            "lesson_unapplied": s.unapplied_lesson_summary(
+                8,
+                self.growth_rules.unapplied_signal_min_count,
+            ),
             "pending_goal_adjustment": s.pending_goal_adjustment
         });
         self.queue_growth_request(
@@ -390,7 +399,7 @@ impl ResidentRuntime {
     }
 }
 
-fn consolidation_body(world: &World, s: &Session) -> Value {
+fn consolidation_body(world: &World, s: &Session, rules: &growth::GrowthRules) -> Value {
     let latest_v2 = s
         .consolidation_records
         .iter()
@@ -422,6 +431,7 @@ fn consolidation_body(world: &World, s: &Session) -> Value {
         "pending_revisions": s.pending_revisions,
         "pending_meta_lessons": s.pending_meta_lessons,
         "structured_lessons": s.active_lessons(20),
+        "lesson_unapplied": s.unapplied_lesson_summary(8, rules.unapplied_signal_min_count),
         "memory_candidates": s.memory_candidates,
         "recent_outcomes": s.outcome_records.iter().rev().take(8).collect::<Vec<_>>(),
         "self_model": s.self_model,

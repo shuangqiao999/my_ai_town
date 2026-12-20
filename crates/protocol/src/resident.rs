@@ -317,6 +317,9 @@ pub struct ResidentDetailView {
     pub leases: Vec<LeaseContractView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lessons: Vec<crate::LessonView>,
+    /// 合并后旧教训 ID 到规范条目的映射；旧条目仍保留在 lessons 里供折叠展示。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub lesson_merges: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_revisions: Vec<crate::LessonRevisionView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -800,6 +803,19 @@ pub struct UsageSummary {
     pub total_calls: u64,
     pub total_tokens: u64,
     pub in_flight: u64,
+    /// 交互池/成长池当前在途与排队数；旧数据或零值省略。
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub worker_interactive_active: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub worker_interactive_queued: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub worker_growth_active: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub worker_growth_queued: u64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 /// 一次模型请求的台账行。

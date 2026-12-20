@@ -231,6 +231,8 @@ impl ResidentRuntime {
             Ok(reply)
         });
         let personality = s.personality;
+        let allow_gate_retry =
+            s.streaks.reflection_retries < self.behavior_rules.max_reflection_retries_per_wake;
         let resolution = self.resolve_action_reflection(
             world,
             &s.actor_id,
@@ -239,18 +241,26 @@ impl ResidentRuntime {
             world.minutes(),
             round.id,
             personality,
+            allow_gate_retry,
         );
-        let (accepted, view, calls, thought, check_stamp) = match resolution {
+        let (accepted, view, calls, thought, check_stamp, block_reason) = match resolution {
             super::action_reflection::Resolution::Accepted {
                 view,
                 calls,
                 thought,
-            } => (true, Some(view), calls, thought, round.stamp.clone()),
+            } => (true, Some(view), calls, thought, round.stamp.clone(), None),
             super::action_reflection::Resolution::Fallback {
                 view,
                 calls,
                 thought,
-            } => (false, view, calls, thought, pending.original_stamp.clone()),
+            } => (
+                false,
+                view,
+                calls,
+                thought,
+                pending.original_stamp.clone(),
+                None,
+            ),
             super::action_reflection::Resolution::RetrySurvival => {
                 let chat = pending.kind == RequestKind::Chat;
                 let requeued = self.begin_action_reflection_with(
@@ -261,6 +271,7 @@ impl ResidentRuntime {
                     &pending.draft,
                     chat,
                     true,
+                    false,
                 );
                 self.ledger_close(
                     round.id,
@@ -274,6 +285,7 @@ impl ResidentRuntime {
                         .request(round.id),
                 );
                 if requeued {
+                    s.streaks.reflection_retries = s.streaks.reflection_retries.saturating_add(1);
                     return;
                 }
                 (
@@ -282,6 +294,76 @@ impl ResidentRuntime {
                     pending.draft.calls.clone(),
                     pending.draft.thought.clone(),
                     pending.original_stamp.clone(),
+                    None,
+                )
+            }
+            super::action_reflection::Resolution::RetryEnvironment => {
+                let chat = pending.kind == RequestKind::Chat;
+                let requeued = self.begin_action_reflection_with(
+                    world,
+                    s,
+                    &pending.original_stamp,
+                    round.id,
+                    &pending.draft,
+                    chat,
+                    false,
+                    true,
+                );
+                self.ledger_close(
+                    round.id,
+                    RequestStatus::FormatRetry,
+                    "环境风险未显式评估，追加一次复评",
+                );
+                self.record(
+                    world,
+                    s,
+                    Trace::new("environment_risk_retry", json!({"requeued": requeued}))
+                        .request(round.id),
+                );
+                if requeued {
+                    s.streaks.reflection_retries = s.streaks.reflection_retries.saturating_add(1);
+                    return;
+                }
+                (
+                    false,
+                    None,
+                    vec![ToolCall {
+                        id: format!("ar{}_blocked_wait", round.id),
+                        name: "wait_for".into(),
+                        arguments: json!({
+                            "minutes": 10,
+                            "reason": "环境风险复评未能发出，暂缓行动"
+                        }),
+                    }],
+                    pending.draft.thought.clone(),
+                    pending.original_stamp.clone(),
+                    Some("environment_risk_blocked"),
+                )
+            }
+            super::action_reflection::Resolution::Blocked {
+                view,
+                calls,
+                thought,
+                reason,
+            } => {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        reason,
+                        json!({
+                            "calls": calls.iter().map(|call| call.name.clone()).collect::<Vec<_>>()
+                        }),
+                    )
+                    .request(round.id),
+                );
+                (
+                    false,
+                    Some(view),
+                    calls,
+                    thought,
+                    round.stamp.clone(),
+                    Some(reason),
                 )
             }
         };
@@ -372,6 +454,17 @@ impl ResidentRuntime {
             return;
         }
         if let Some(view) = view.as_ref() {
+            if accepted && pending.environment_retried {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "environment_risk_accepted",
+                        json!({"risk": view.risk, "risk_note": view.risk_note}),
+                    )
+                    .request(round.id),
+                );
+            }
             if world.features().growth_pre_reflection_v3 {
                 let ids: Vec<String> = view
                     .referenced_lessons
@@ -453,6 +546,16 @@ impl ResidentRuntime {
                 status,
                 if accepted {
                     format!("发言前自省采纳：{}", outcome.names)
+                } else if let Some(reason) = block_reason {
+                    format!(
+                        "{}：{}",
+                        if reason == "caution_blocked" {
+                            "高风险草案复核未通过，改为暂缓"
+                        } else {
+                            "环境风险复核未通过，改为保守动作"
+                        },
+                        outcome.names
+                    )
                 } else {
                     format!("自省未采纳，按原草案发言：{}", outcome.names)
                 },
@@ -469,6 +572,7 @@ impl ResidentRuntime {
                         chat: true,
                         needs_before: pending.needs_before,
                         survival_threats: pending.survival_threats.clone(),
+                        applicable_lessons: pending.applicable_lessons.clone(),
                     };
                     self.store_pending_post_review(&s.actor_id, pending.clone());
                     self.begin_post_review(world, s, &pending, result);
@@ -510,6 +614,7 @@ impl ResidentRuntime {
                         chat: false,
                         needs_before: pending.needs_before,
                         survival_threats: pending.survival_threats.clone(),
+                        applicable_lessons: pending.applicable_lessons.clone(),
                     },
                 );
             }
@@ -521,6 +626,16 @@ impl ResidentRuntime {
         };
         let detail = if accepted {
             format!("行动前自省采纳：{}", outcome.names)
+        } else if let Some(reason) = block_reason {
+            format!(
+                "{}：{}",
+                if reason == "caution_blocked" {
+                    "高风险草案复核未通过，改为暂缓"
+                } else {
+                    "环境风险复核未通过，改为保守动作"
+                },
+                outcome.names
+            )
         } else {
             format!("自省未采纳，执行原草案：{}", outcome.names)
         };
@@ -577,7 +692,9 @@ impl ResidentRuntime {
             return;
         };
         let at = world.minutes();
-        s.push_outcome(parsed.outcome_view(at));
+        let outcome = parsed.outcome_view(at);
+        s.push_outcome(outcome.clone());
+        self.note_unapplied_lessons(world, s, round, &pending, &outcome);
         if world.features().growth_pending_lessons
             && !parsed.outcome_record.lesson.trim().is_empty()
         {
@@ -808,6 +925,9 @@ impl ResidentRuntime {
             s.survival_neglect_streak = 0;
         }
         s.push_outcome(view.clone());
+        if !survival_neglect {
+            self.note_unapplied_lessons(world, s, round, &pending, &view);
+        }
         if !survival_neglect && world.features().growth_meta_learning {
             let signals = super::misapplication::detect(
                 &pending.pre_view,
@@ -1508,7 +1628,7 @@ impl ResidentRuntime {
         world: &mut World,
         s: &mut Session,
         round: &RepliedRound,
-        reply: ModelReply,
+        mut reply: ModelReply,
     ) {
         s.streaks.model_failures = 0;
         s.input.rejections = 0;
@@ -1566,6 +1686,103 @@ impl ResidentRuntime {
                 }
                 None => {
                     s.streaks.mode_duty_retry = None;
+                }
+            }
+        }
+        if round.kind == RequestKind::Life && world.features().action_enforcement {
+            let progress = if s.behavior.stuck_episodes >= 2 {
+                crate::behavior::is_locked_progress_action(&reply.calls)
+            } else {
+                crate::behavior::has_progress_action(&reply.calls)
+            };
+            if progress {
+                s.behavior.clear_lookup_loop();
+                s.streaks.lookup_guard_retry = false;
+            } else {
+                let no_progress = crate::behavior::is_lookup_only_action(&reply.calls)
+                    || crate::behavior::is_wait_only_action(&reply.calls);
+                let locked = s.behavior.lookup_locked();
+                if no_progress && s.behavior.lookup_loop_blocked(&self.behavior_rules) {
+                    let rounds = s.behavior.same_place_lookup_rounds;
+                    let episodes = s.behavior.stuck_episodes;
+                    self.note_unapplied_for_current_observation(world, s, round, "lookup_guard");
+                    let can_retry = !s.streaks.lookup_guard_retry
+                        && !locked
+                        && s.wake_calls() < self.state.limits.calls_per_wake;
+                    if can_retry {
+                        s.streaks.lookup_guard_retry = true;
+                        s.behavior.note_blocked_thought(
+                            &reply.thought,
+                            self.behavior_rules.max_repeated_thoughts,
+                        );
+                        s.streaks.nudge = Some(prompts::LOOKUP_GUARD_REMINDER.into());
+                        s.messages.push(Message {
+                            role: Role::Assistant,
+                            content: reply.thought.clone(),
+                            calls: Vec::new(),
+                            call_id: None,
+                        });
+                        self.record(
+                            world,
+                            s,
+                            Trace::new(
+                                "lookup_guard",
+                                json!({"rounds": rounds, "episodes": episodes, "retry": true}),
+                            )
+                            .request(round.id),
+                        );
+                        self.ledger_close(
+                            round.id,
+                            RequestStatus::FormatRetry,
+                            "连续原地查看，要求先移动、做事或交谈",
+                        );
+                        return;
+                    }
+                    let episodes = s.behavior.note_lookup_stagnation();
+                    let call = ToolCall {
+                        id: format!("lookup-wait-{}", round.id),
+                        name: "wait_for".into(),
+                        arguments: json!({
+                            "minutes": 5,
+                            "reason": if episodes >= 2 {
+                                "连续原地查看且锁定后仍无行动，先等待；下一轮只接受移动、道具或交谈"
+                            } else {
+                                "连续原地查看被拦下，先等待；下一轮必须移动、做事或交谈"
+                            }
+                        }),
+                    };
+                    reply.calls = vec![call];
+                    if world.features().growth_meta_guard && episodes <= 2 {
+                        s.push_stagnation(protocol::StagnationReviewView {
+                            sim_minutes: world.minutes(),
+                            clock: kernel::clock_string(world.minutes()),
+                            rounds,
+                            summary: format!(
+                                "连续 {rounds} 轮无进展（第 {episodes} 次停滞），已强制等待并进入锁定。"
+                            ),
+                            questions: vec![
+                                "你反复查看的是想确认什么？还需要什么信息？".into(),
+                                "如果信息已经够了，下一步最小可行动作是什么？".into(),
+                                "如果你在等别人先动，别人不动你怎么办？".into(),
+                            ],
+                        });
+                    }
+                    s.streaks.lookup_guard_retry = true;
+                    self.record(
+                        world,
+                        s,
+                        Trace::new(
+                            "lookup_guard",
+                            json!({
+                                "rounds": rounds,
+                                "episodes": episodes,
+                                "retry": false,
+                                "forced_wait": true,
+                                "locked": true
+                            }),
+                        )
+                        .request(round.id),
+                    );
                 }
             }
         }
@@ -1814,6 +2031,123 @@ impl ResidentRuntime {
         tools::execute(&mut ctx, call)
     }
 
+    /// 当前观察下确定性适用的教训未被采用时记弱负反馈；只在停滞/失败等强信号处调用。
+    fn note_unapplied_for_current_observation(
+        &mut self,
+        world: &World,
+        s: &mut Session,
+        round: &RepliedRound,
+        reason: &str,
+    ) {
+        if !world.features().growth_lesson_injection {
+            return;
+        }
+        let Ok((raw, _)) = crate::observation::observe(world, &s.actor_id, s.cursors.acknowledged)
+        else {
+            return;
+        };
+        let mode = world.game_mode();
+        let offered: std::collections::BTreeSet<String> = s
+            .lessons_for_context(&raw, 6, crate::session::LessonContextKind::Main, mode)
+            .into_iter()
+            .map(|lesson| lesson.lesson_id.clone())
+            .collect();
+        let ids: Vec<String> = s
+            .applicable_lessons_for_context(&raw, crate::session::LessonContextKind::Main, mode)
+            .into_iter()
+            .filter(|lesson| offered.contains(&lesson.lesson_id))
+            .map(|lesson| lesson.lesson_id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        s.note_lesson_unapplied(&ids);
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "lesson_unapplied",
+                json!({"lesson_ids": ids, "reason": reason}),
+            )
+            .request(round.id),
+        );
+    }
+
+    /// 适用条件明确命中却没被引用，且结果停滞、失败或有害时，记一次弱负反馈。
+    fn note_unapplied_lessons(
+        &mut self,
+        world: &World,
+        s: &mut Session,
+        round: &RepliedRound,
+        pending: &super::growth::PendingPostReview,
+        outcome: &protocol::OutcomeRecordView,
+    ) {
+        if !world.features().growth_lesson_injection {
+            return;
+        }
+        let stalled = matches!(
+            outcome.goal_progress,
+            protocol::GoalProgress::Stalled | protocol::GoalProgress::Regressed
+        );
+        let failed = outcome
+            .failure_attribution
+            .as_ref()
+            .is_some_and(|failure| !matches!(failure.kind, protocol::FailureAttributionKind::None));
+        let referenced: std::collections::BTreeSet<&str> = pending
+            .pre_view
+            .referenced_lessons
+            .iter()
+            .map(|lesson| lesson.lesson_id.as_str())
+            .collect();
+        let mut applicable: std::collections::BTreeSet<String> =
+            pending.applicable_lessons.iter().cloned().collect();
+        for item in &pending.pre_view.lesson_applicability {
+            if matches!(
+                item.verdict,
+                protocol::LessonApplicabilityVerdict::Applicable
+                    | protocol::LessonApplicabilityVerdict::LowConfidenceApplicable
+            ) {
+                applicable.insert(item.lesson_id.clone());
+            }
+        }
+        let harmful = outcome.lesson_effectiveness.iter().any(|effect| {
+            effect.effect == protocol::LessonEffect::Harmful
+                && !referenced.contains(effect.lesson_id.as_str())
+                && applicable.contains(&effect.lesson_id)
+        });
+        if !stalled && !failed && !harmful {
+            return;
+        }
+        let ids: Vec<String> = applicable
+            .into_iter()
+            .filter(|id| !referenced.contains(id.as_str()))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        s.note_lesson_unapplied(&ids);
+        let reason = if stalled {
+            "stalled"
+        } else if failed {
+            "failed"
+        } else {
+            "harmful"
+        };
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "lesson_unapplied",
+                json!({
+                    "lesson_ids": ids,
+                    "reason": reason,
+                    "outcome": format!("outcome:{}", round.id)
+                }),
+            )
+            .request(round.id),
+        );
+    }
+
     /// 生活轮次收尾：计数过时或采纳；没有调用就是本次思考结束，搁置到有新情况。
     fn finish_life_round(
         &mut self,
@@ -1848,10 +2182,12 @@ impl ResidentRuntime {
             let calls = last_assistant
                 .as_ref()
                 .map_or(&[][..], |message| message.calls.as_slice());
+            let locale = world.actor(&s.actor_id).map(|a| a.locus.locale.clone());
             Some(s.behavior.note_life_reply(
                 thought,
                 calls,
                 self.behavior_rules.max_repeated_thoughts,
+                locale.as_deref(),
             ))
         } else {
             None

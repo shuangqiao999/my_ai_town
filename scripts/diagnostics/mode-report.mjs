@@ -30,6 +30,13 @@ const INTERESTING_TRACE = [
   'action_reflection_skipped',
   'no_action_reminder',
   'forced_wait',
+  'lookup_guard',
+  'survival_threat_retry',
+  'environment_risk_retry',
+  'environment_risk_accepted',
+  'environment_risk_blocked',
+  'caution_blocked',
+  'lesson_unapplied',
 ]
 
 function modeSummary(gameMode) {
@@ -82,6 +89,9 @@ function agentSummary(agent) {
   let helpful = 0
   let neutral = 0
   let harmful = 0
+  let stagnation = 0
+  let unapplied = 0
+  const unappliedByLesson = {}
   let dailyCalls = 0
   let dailyTokens = 0
   for (const session of sessions) {
@@ -91,6 +101,11 @@ function agentSummary(agent) {
     calibration += session.calibration_records?.length ?? 0
     lifecycle += session.lifecycle_records?.length ?? 0
     meta += session.meta_learning_records?.length ?? 0
+    stagnation += session.stagnation_reviews?.length ?? 0
+    for (const [id, count] of Object.entries(session.lesson_unapplied ?? {})) {
+      unapplied += count
+      unappliedByLesson[id] = (unappliedByLesson[id] ?? 0) + count
+    }
     for (const lesson of Object.values(session.lessons ?? {})) {
       lessons.total += 1
       const status = lesson.status ?? 'unknown'
@@ -120,6 +135,9 @@ function agentSummary(agent) {
     calibration,
     lifecycle,
     meta,
+    stagnation_reviews: stagnation,
+    lesson_unapplied: unapplied,
+    lesson_unapplied_by_lesson: unappliedByLesson,
     lessons: { ...lessons, helpful, neutral, harmful },
     requests: requests.length,
     requests_by_kind: byKind,
@@ -193,6 +211,8 @@ function numericSummary(r) {
     lessons: r.agents.lessons.total,
     lesson_helpful: r.agents.lessons.helpful,
     lesson_harmful: r.agents.lessons.harmful,
+    stagnation_reviews: r.agents.stagnation_reviews,
+    lesson_unapplied: r.agents.lesson_unapplied,
     requests: r.agents.requests,
     dead: r.actors.dead,
   }

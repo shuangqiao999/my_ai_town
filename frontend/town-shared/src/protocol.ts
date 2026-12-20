@@ -698,6 +698,7 @@ export interface ResidentDetailView {
   employments?: EmploymentContractView[]
   leases?: LeaseContractView[]
   lessons?: LessonView[]
+  lesson_merges?: Record<string, string>
   pending_revisions?: LessonRevisionView[]
   pending_meta_lessons?: LessonView[]
   revision_history?: LessonRevisionRecordView[]
@@ -1277,6 +1278,10 @@ export interface UsageSummary {
   total_calls: number
   total_tokens: number
   in_flight: number
+  worker_interactive_active?: number
+  worker_interactive_queued?: number
+  worker_growth_active?: number
+  worker_growth_queued?: number
 }
 /** 一次模型请求的台账行；只有村民的生活决策与记忆整理 */
 export interface RequestView {
