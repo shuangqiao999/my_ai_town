@@ -529,3 +529,20 @@ fn labor_and_restore_preserve_exhaustion_and_endings_across_time_steps() {
         }
     }
 }
+
+/// 霜灯镇：稳定策略要点、非强制回合，以及按当前消耗推算的到黎明物资缺口/富余。
+#[test]
+fn frostlight_strategy_hooks_give_brief_and_dawn_balance() {
+    let w = open(6);
+    assert!(w.game_mode_brief().unwrap().contains("风暴"));
+    assert!(w.game_mode_required_now("a").is_none());
+    assert!(!w.game_mode_defer_growth());
+    let Some(protocol::GameModeContext::Frostlight(context)) = w.game_mode_context("a") else {
+        panic!("expected frostlight context");
+    };
+    assert!(
+        context.resources.contains("按当前消耗到黎明"),
+        "{}",
+        context.resources
+    );
+}

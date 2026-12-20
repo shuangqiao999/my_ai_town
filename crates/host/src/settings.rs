@@ -115,6 +115,15 @@ impl Settings {
         )
     }
 
+    /// 玩法/关键请求用的策略模型；未配置、模型为空或服务不可用时返回 None（调用方回退居民模型）。
+    pub(crate) fn strategy_target(&self) -> Option<LlmTarget> {
+        let choice = self.providers.strategy.as_ref()?;
+        if choice.model.trim().is_empty() {
+            return None;
+        }
+        self.target(choice)
+    }
+
     /// 服务的显示名；配置里没写名字时用编号。
     pub(crate) fn provider_name(&self, id: &str) -> String {
         if id == builtin::PROVIDER {
@@ -432,7 +441,11 @@ impl Runtime {
             ));
             return Outcome::reply(config_saved(request_id, Err(error), ""));
         }
-        let file = config::ProvidersFile { active, providers };
+        let file = config::ProvidersFile {
+            active,
+            providers,
+            strategy: self.settings.providers.strategy.clone(),
+        };
         match self
             .settings
             .reload()

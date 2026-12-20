@@ -1295,6 +1295,30 @@ impl Swordholder {
 impl Rules for Swordholder {
     const ID: &'static str = "swordholder";
 
+    fn brief(&self, _world: &World) -> Option<String> {
+        Some(
+            "执剑人之夜：选民听完演说后投给更可信的候选人，候选人尽力拉票、回答提问；\
+现任执剑人没有选票，平票时由你指定接手人。轮到你时必须在截止前用 mode_action 交选择。\
+交接后水滴来袭，执剑人决定按不按开关：按下会把三体世界的坐标广播给全宇宙，两个世界一起毁灭；不按时威慑失败。"
+                .into(),
+        )
+    }
+
+    /// 轮到某人发言、投票、指定或按开关时，duty 会列出可交的动作。
+    fn required_now(&self, world: &World, actor: &str) -> Option<String> {
+        let i = self.seat_of(actor)?;
+        let (actions, now) = self.duty(world, i);
+        (!actions.is_empty()).then_some(now)
+    }
+
+    /// 集合、发言、投票、平票指定、交接、水滴来袭和结尾宣布都算有回合时限的阶段，成长请求先让路。
+    fn defer_growth(&self, _world: &World) -> bool {
+        !matches!(
+            self.phase,
+            Phase::Waiting | Phase::Day | Phase::Interval | Phase::Over
+        )
+    }
+
     fn boundary(&self, world: &World) -> f64 {
         if self.phase == Phase::Over {
             return f64::INFINITY;
@@ -1381,6 +1405,18 @@ impl Rules for Swordholder {
         world.actor(actor)?;
         let i = self.seat_of(actor)?;
         let (actions, now) = self.duty(world, i);
+        let now = match self.phase {
+            Phase::Speech
+            | Phase::Vote
+            | Phase::Tiebreak
+            | Phase::Handover
+            | Phase::Attack
+            | Phase::Aftermath => format!(
+                "{now}（本回合剩 {:.0} 分钟）",
+                (self.until - world.minutes()).max(0.0).ceil()
+            ),
+            _ => now,
+        };
         Some(GameModeContext::Swordholder(SwordholderContext {
             phase: self.phase_line(),
             me: format!("{} · {}", self.label(i), role_name(self.seats[i].role)),

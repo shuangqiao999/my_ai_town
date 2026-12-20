@@ -306,6 +306,7 @@ impl ResidentRuntime {
                     &observation,
                     10,
                     crate::session::LessonContextKind::PreReflection,
+                    world.game_mode(),
                 )
                 .into_iter()
                 .cloned()

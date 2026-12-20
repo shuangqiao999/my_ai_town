@@ -20,6 +20,7 @@ pub mod observation;
 pub mod prompts;
 pub mod runtime;
 pub mod session;
+pub mod strategy;
 pub mod tools;
 pub mod view;
 pub mod worldview;

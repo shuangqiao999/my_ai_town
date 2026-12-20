@@ -1728,7 +1728,7 @@ fn lessons_for_context_filters_status_conditions_and_quota() {
         s.lessons.insert(extra.lesson_id.clone(), extra);
     }
     let observation = json!({"locale":"loc_a","body":{"water":{"value":40.0}}});
-    let main = s.lessons_for_context(&observation, 6, LessonContextKind::Main);
+    let main = s.lessons_for_context(&observation, 6, LessonContextKind::Main, None);
     let main_ids: Vec<&str> = main.iter().map(|l| l.lesson_id.as_str()).collect();
     assert!(main_ids.contains(&"supported"));
     assert!(
@@ -1746,7 +1746,7 @@ fn lessons_for_context_filters_status_conditions_and_quota() {
             <= 2,
         "候选教训最多两条"
     );
-    let pre = s.lessons_for_context(&observation, 10, LessonContextKind::PreReflection);
+    let pre = s.lessons_for_context(&observation, 10, LessonContextKind::PreReflection, None);
     let pre_ids: Vec<&str> = pre.iter().map(|l| l.lesson_id.as_str()).collect();
     assert!(pre_ids.contains(&"meta"));
     assert!(pre_ids.contains(&"spec"));
@@ -2060,4 +2060,50 @@ fn closed_loop_injects_filtered_lessons_and_ignores_unreferenced_effects() {
         s.lessons["unconditional"].status,
         protocol::LessonStatus::Candidate
     );
+}
+
+#[test]
+fn lessons_are_scoped_to_their_mode() {
+    use agent::session::{LessonContextKind, Session};
+    let mut s = Session::new(1, "r1", "按玩法记教训");
+    let mut tidal = structured_lesson("tide-l", "潮水来时先往高处走");
+    tidal.status = protocol::LessonStatus::Supported;
+    s.lessons.insert("tide-l".into(), tidal);
+    s.note_lesson_mode("tide-l", Some("tide"));
+    let mut global = structured_lesson("global-l", "出门前先确认状态");
+    global.status = protocol::LessonStatus::Supported;
+    s.lessons.insert("global-l".into(), global);
+    let obs = json!({"locale":"loc_a"});
+    let ids = |mode: Option<&str>| -> Vec<String> {
+        s.lessons_for_context(&obs, 6, LessonContextKind::Main, mode)
+            .into_iter()
+            .map(|lesson| lesson.lesson_id.clone())
+            .collect()
+    };
+    let none = ids(None);
+    assert!(none.contains(&"global-l".to_string()), "{none:?}");
+    assert!(!none.contains(&"tide-l".to_string()), "{none:?}");
+    let tide = ids(Some("tide"));
+    assert!(tide.contains(&"tide-l".to_string()), "{tide:?}");
+    assert!(tide.contains(&"global-l".to_string()), "{tide:?}");
+    let werewolf = ids(Some("werewolf"));
+    assert!(!werewolf.contains(&"tide-l".to_string()), "{werewolf:?}");
+}
+
+#[test]
+fn situation_brief_reflects_world_settings() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        resources: true,
+        ..Default::default()
+    });
+    let brief = agent::strategy::situation_brief(&w, "r1").unwrap();
+    assert!(brief.contains("可采集"), "{brief}");
+    w.set_default_tuning(protocol::NeedsTuning {
+        restore_scale: 0.4,
+        ..kernel::default_tuning()
+    });
+    let brief = agent::strategy::situation_brief(&w, "r1").unwrap();
+    assert!(brief.contains("资源紧缺"), "{brief}");
+    assert!(brief.contains("可采集"), "{brief}");
 }

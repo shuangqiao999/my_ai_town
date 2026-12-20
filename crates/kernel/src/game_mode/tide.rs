@@ -726,6 +726,23 @@ impl Tide {
     }
 
     /// 这个人和水边、下一圈、船的关系，写给模型看；没有可说的时为 None。
+    /// 下一个潮水节点（第几圈的公布/开始涨/涨到）还有几分钟。
+    fn next_event_hint(&self, now: f64) -> String {
+        let next = (0..self.nodes())
+            .map(|i| (i, self.node_time(i)))
+            .find(|(_, at)| *at > now + 1e-9);
+        let Some((i, at)) = next else {
+            return String::new();
+        };
+        let ring = i / 3 + 1;
+        let what = match i % 3 {
+            0 => format!("第 {ring} 圈公布"),
+            1 => format!("第 {ring} 圈开始涨潮"),
+            _ => format!("第 {ring} 圈涨到"),
+        };
+        format!("距{what}还有 {:.0} 分钟。", (at - now).max(0.0).ceil())
+    }
+
     fn standing(&self, world: &World, a: &Actor) -> Option<String> {
         let view = self.shape(world.minutes());
         let here = outdoor_point(world, a)?;
@@ -1128,6 +1145,15 @@ impl Tide {
 impl Rules for Tide {
     const ID: &'static str = "tide";
 
+    fn brief(&self, _world: &World) -> Option<String> {
+        Some(
+            "只有一个人能活着离开：每一圈公布后先看清下一圈的位置和涨潮时间，提前走到圈内或高处；\
+泡在潮水里会更快耗精力且湿透。前几圈别急着为物资拼命，船来后再确认信号弹在谁手上、谁离船最近；\
+只剩你一个人时船会提前来接。"
+                .into(),
+        )
+    }
+
     /// 离下一个节点还有多久；涨潮时最多隔几分钟切一次，好及时判断谁被水追上；
     /// 平时也隔几分钟看一眼谁倒下了、谁上了船。分出结果后不再结算。
     fn boundary(&self, world: &World) -> f64 {
@@ -1335,10 +1361,14 @@ impl Rules for Tide {
         } else {
             String::new()
         };
+        let standing = self.standing(world, a).map(|text| {
+            let hint = self.next_event_hint(now);
+            format!("{text}{hint}")
+        });
         Some(GameModeContext::Tide(TideContext {
             goal,
             notice,
-            standing: self.standing(world, a),
+            standing,
             flare: self.flare_line(world, actor),
         }))
     }

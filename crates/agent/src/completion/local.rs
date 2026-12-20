@@ -474,6 +474,14 @@ fn decision_state(request: &AgentRequest) -> Option<Value> {
             if let Some(field) = value.get("structured_lessons") {
                 lessons = Some(field.clone());
             }
+            match value.get("mode_duty") {
+                Some(field) => {
+                    state.insert("mode_duty".into(), field.clone());
+                }
+                None => {
+                    state.remove("mode_duty");
+                }
+            }
             for key in ["goals", "goals_source", "pending_operations"] {
                 if let Some(field) = value.get(key) {
                     if key == "goals" {
@@ -642,7 +650,13 @@ fn decision_state(request: &AgentRequest) -> Option<Value> {
             put("structured_lessons", json!(compact));
         }
     }
-    for key in ["identity", "goals", "goals_source", "pending_operations"] {
+    for key in [
+        "identity",
+        "goals",
+        "goals_source",
+        "pending_operations",
+        "mode_duty",
+    ] {
         if let Some(value) = state.get(key) {
             put(key, value.clone());
         }

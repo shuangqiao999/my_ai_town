@@ -187,6 +187,7 @@ pub fn write(app: &Application, body: &Value) -> Result<Value, HostError> {
     let file = config::ProvidersFile {
         active: request.active,
         providers: request.providers,
+        strategy: existing.strategy.clone(),
     };
     store(
         &app.providers_path,

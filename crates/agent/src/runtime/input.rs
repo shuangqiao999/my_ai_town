@@ -297,6 +297,14 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::MAIN_LESSON_RULE);
         }
+        if world.features().strategy_layer {
+            if let Some(brief) = crate::strategy::strategy_brief(world, &s.actor_id) {
+                prompt.push_str("\n\n");
+                prompt.push_str(prompts::STRATEGY_SECTION);
+                prompt.push('\n');
+                prompt.push_str(&brief);
+            }
+        }
         Ok(Message::text(Role::System, prompt))
     }
 
@@ -337,6 +345,14 @@ impl ResidentRuntime {
             }
         }
         body.insert("observation".into(), observation.clone());
+        if world.features().strategy_layer {
+            if let Some(duty) = world.game_mode_required_now(&s.actor_id) {
+                body.insert(
+                    "mode_duty".into(),
+                    json!({"must": duty, "hint": prompts::MODE_DUTY_HINT}),
+                );
+            }
+        }
         if world.features().growth_intent_goal || world.features().goal_registration_guard {
             let hints = intent_hints(world, s);
             if !hints.is_empty() {
@@ -510,8 +526,12 @@ impl ResidentRuntime {
             body.insert("lessons".into(), json!(lessons));
         }
         if world.features().growth_lesson_injection {
-            let structured =
-                s.lessons_for_context(&raw_observation, 6, crate::session::LessonContextKind::Main);
+            let structured = s.lessons_for_context(
+                &raw_observation,
+                6,
+                crate::session::LessonContextKind::Main,
+                world.game_mode(),
+            );
             if !structured.is_empty() {
                 body.insert(
                     "structured_lessons".into(),

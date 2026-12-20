@@ -109,6 +109,7 @@ impl ResidentRuntime {
                     &observation,
                     12,
                     crate::session::LessonContextKind::PreReflection,
+                    world.game_mode(),
                 ) {
                     if !referenced.contains(lesson.lesson_id.as_str()) {
                         lessons.push(lesson);

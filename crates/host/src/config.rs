@@ -4,7 +4,7 @@
 //! 的扫描器与隔离导出测试）。文件不存在等于空配置；存在但损坏时读取报错、写入拒绝覆盖。
 
 use crate::{persistence::atomic_write, HostError};
-use protocol::{ActiveModelChoice, ProviderConfigMsg};
+use protocol::{ActiveModelChoice, ModelChoice, ProviderConfigMsg};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::BTreeMap, io, path::Path};
 
@@ -19,6 +19,9 @@ pub struct ProvidersFile {
     pub active: Option<ActiveModel>,
     #[serde(default)]
     pub providers: Vec<ProviderEntry>,
+    /// 玩法/关键请求可选的策略模型；未配置或服务不可用时回退居民自己绑定的模型。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<ModelChoice>,
 }
 
 pub type Credentials = BTreeMap<String, String>;

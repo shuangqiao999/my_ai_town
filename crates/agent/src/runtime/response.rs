@@ -1268,6 +1268,11 @@ impl ResidentRuntime {
             usage_updates,
             at,
         );
+        if let Some(mode) = world.game_mode() {
+            for lesson in record.new_lessons.iter().chain(record.meta_lessons.iter()) {
+                s.note_lesson_mode(&lesson.lesson_id, Some(mode));
+            }
+        }
         self.ledger_close(round.id, RequestStatus::Adopted, "结构化整理已应用");
         self.record(
             world,
@@ -1521,6 +1526,49 @@ impl ResidentRuntime {
             | RequestKind::LessonLifecycle
             | RequestKind::AutopilotThought => false,
         };
+        if round.kind == RequestKind::Life && world.features().strategy_layer {
+            match world.game_mode_required_now(&s.actor_id) {
+                Some(duty) => {
+                    let acted = reply.calls.iter().any(|call| call.name == "mode_action");
+                    if acted {
+                        s.streaks.mode_duty_retry = None;
+                    } else if s.streaks.mode_duty_retry.as_deref() != Some(duty.as_str()) {
+                        // 轮到你交玩法选择却没交：先不执行其它动作，立刻提醒重来一次。
+                        s.streaks.mode_duty_retry = Some(duty.clone());
+                        s.streaks.nudge = Some(prompts::MODE_DUTY_REMINDER.into());
+                        s.messages.push(Message {
+                            role: Role::Assistant,
+                            content: reply.thought.clone(),
+                            calls: Vec::new(),
+                            call_id: None,
+                        });
+                        self.record(
+                            world,
+                            s,
+                            Trace::new("mode_duty_missed", json!({"duty": duty, "retry": true}))
+                                .request(round.id),
+                        );
+                        self.ledger_close(
+                            round.id,
+                            RequestStatus::FormatRetry,
+                            "轮到时没有交玩法选择，要求重试",
+                        );
+                        s.restart_wake_count();
+                        return;
+                    } else {
+                        self.record(
+                            world,
+                            s,
+                            Trace::new("mode_duty_missed", json!({"duty": duty, "retry": false}))
+                                .request(round.id),
+                        );
+                    }
+                }
+                None => {
+                    s.streaks.mode_duty_retry = None;
+                }
+            }
+        }
         if round.kind == RequestKind::Life
             && world.features().speech_invitation_guard
             && !crate::behavior::has_speech_call(&reply.calls)
@@ -2006,6 +2054,16 @@ impl ResidentRuntime {
                     s,
                     Trace::new("second_order_deferred_survival", json!({})),
                 );
+            }
+            return;
+        }
+        if world.features().strategy_layer
+            && (world.game_mode_defer_growth()
+                || world.game_mode_required_now(&s.actor_id).is_some())
+        {
+            if s.second_order_deferred_at.is_none() {
+                s.second_order_deferred_at = Some(world.minutes());
+                self.record(world, s, Trace::new("growth_deferred_mode", json!({})));
             }
             return;
         }

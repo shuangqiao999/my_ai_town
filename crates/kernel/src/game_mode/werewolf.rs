@@ -1705,6 +1705,27 @@ impl Werewolf {
 impl Rules for Werewolf {
     const ID: &'static str = "werewolf";
 
+    fn brief(&self, _world: &World) -> Option<String> {
+        Some(
+            "按阵营目标行动：好人找狼人并在议事上投票放逐他们，狼人白天伪装成好人、夜里选人下手。\
+轮到你时必须在截止前用 mode_action 交选择，到点不交算跳过或弃票。发言给判断和理由，别复读；\
+投票按你怀疑的对象投，别随意弃票；夜里按自己的身份用技能。"
+                .into(),
+        )
+    }
+
+    /// 轮到某人发言、投票、遗言、开枪或夜里行动时，duty 会列出可交的动作。
+    fn required_now(&self, world: &World, actor: &str) -> Option<String> {
+        let i = self.seat_of(actor)?;
+        let (actions, now) = self.duty(i, world.minutes());
+        (!actions.is_empty()).then_some(now)
+    }
+
+    /// 点名、发言、投票、遗言、开枪、黄昏和夜里都算有回合时限的阶段，成长请求先让路。
+    fn defer_growth(&self, _world: &World) -> bool {
+        !matches!(self.phase, Phase::Waiting | Phase::Day | Phase::Over)
+    }
+
     fn boundary(&self, world: &World) -> f64 {
         (self.next_at() - world.minutes()).max(0.0)
     }
@@ -1814,6 +1835,13 @@ impl Rules for Werewolf {
             _ => "好人阵营：找出狼人，在议事上把他们全部投票放逐就赢；平民全灭或神职全灭就输。".into(),
         };
         let (actions, now) = self.duty(i, world.minutes());
+        let now = match self.phase {
+            Phase::Speech | Phase::Vote | Phase::LastWords | Phase::Shot => format!(
+                "{now}（本回合剩 {:.0} 分钟）",
+                (self.until - world.minutes()).max(0.0).ceil()
+            ),
+            _ => now,
+        };
         let known = if self.phase == Phase::Waiting {
             Vec::new()
         } else {

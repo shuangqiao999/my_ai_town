@@ -33,6 +33,18 @@ trait Rules {
     fn view(&self, world: &World) -> GameModeView;
     /// 给这个人的模型看的一栏；没有可说的时为 None
     fn context(&self, world: &World, actor: &str) -> Option<GameModeContext>;
+    /// 本玩法的稳定策略要点（不随回合变化，用来注入题目面）；没有就是 None
+    fn brief(&self, _world: &World) -> Option<String> {
+        None
+    }
+    /// 此刻轮到这个人的话，必须用 mode_action 交选择：返回一句说明；不要求时为 None
+    fn required_now(&self, _world: &World, _actor: &str) -> Option<String> {
+        None
+    }
+    /// 正处在有回合时限的阶段时，暂缓二阶段的成长请求，别用其它模型请求挡住回合
+    fn defer_growth(&self, _world: &World) -> bool {
+        false
+    }
     /// 世界此刻按正常速度的几倍走（1 是不改）：玩法里没什么要等的空档可以走快一点，
     /// 有期限的回合照常速。服务端把它乘在正常速度上；快进照旧按大家在不在忙来定。
     fn tempo(&self, _world: &World) -> f64 {
@@ -217,6 +229,27 @@ impl World {
         self.game_mode
             .as_ref()
             .and_then(|g| each!(g, m => m.context(self, actor)))
+    }
+
+    /// 本玩法的稳定策略要点；没开玩法时为 None
+    pub fn game_mode_brief(&self) -> Option<String> {
+        self.game_mode
+            .as_ref()
+            .and_then(|g| each!(g, m => m.brief(self)))
+    }
+
+    /// 此刻必须交的玩法选择说明；不用交或没开玩法时为 None
+    pub fn game_mode_required_now(&self, actor: &str) -> Option<String> {
+        self.game_mode
+            .as_ref()
+            .and_then(|g| each!(g, m => m.required_now(self, actor)))
+    }
+
+    /// 玩法关键回合期间是否暂缓二阶段成长请求
+    pub fn game_mode_defer_growth(&self) -> bool {
+        self.game_mode
+            .as_ref()
+            .is_some_and(|g| each!(g, m => m.defer_growth(self)))
     }
 
     /// 玩法要的速度倍数；没开玩法时是 1

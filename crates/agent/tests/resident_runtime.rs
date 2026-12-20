@@ -1338,3 +1338,144 @@ fn restoring_legacy_acknowledged_ahead_of_delivered_repairs_the_session() {
     assert_eq!(session.cursors.delivered, cursor);
     assert_eq!(session.cursors.acknowledged, cursor);
 }
+
+fn werewolf_room(strategy_layer: bool) -> kernel::World {
+    let mut w = world();
+    for n in 2..=9 {
+        w.spawn(&format!("r{n}"), &format!("居民{n}"), "loc_a")
+            .unwrap();
+    }
+    w.set_features(protocol::FeatureFlags {
+        strategy_layer,
+        ..Default::default()
+    });
+    w
+}
+
+#[test]
+fn strategy_layer_injects_mode_brief_and_retries_a_missed_mode_duty() {
+    use protocol::GameModeChoice;
+    let mut w = werewolf_room(true);
+    let mut r = runtime(&mut w, Limits::default());
+    w.set_game_mode(Some(&GameModeChoice::Werewolf {
+        seed: Some(7),
+        day_hours: Some(6),
+    }))
+    .unwrap();
+    let mut saw_duty = false;
+    for _ in 0..3000 {
+        w.step(1.0);
+        if w.game_mode_required_now("r1").is_some() {
+            saw_duty = true;
+            break;
+        }
+    }
+    assert!(saw_duty, "狼人杀该轮到 r1 一次");
+    let q = life_request(&mut r, &mut w);
+    let system = &q.messages[0].content;
+    assert!(system.contains("当前玩法与处境要点："), "{system}");
+    assert!(system.contains("按阵营目标行动"), "{system}");
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(body["mode_duty"]["must"].is_string(), "{body}");
+    // 轮到时没交 mode_action：先不执行，记一次漏交并重排请求。
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "先等等",
+        vec![tool_call(
+            "idle-1",
+            "wait_for",
+            json!({"minutes": 1, "reason": "等会儿"})
+        )]
+    ));
+    let trace = r.drain_trace();
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "mode_duty_missed"
+            && record.data["retry"].as_bool() == Some(true)));
+    let q2 = life_request(&mut r, &mut w);
+    let body2: serde_json::Value =
+        serde_json::from_str(&q2.messages.last().unwrap().content).unwrap();
+    assert!(
+        body2["reminder"]
+            .as_str()
+            .is_some_and(|text| text.contains("mode_action")),
+        "{body2}"
+    );
+    assert!(body2["mode_duty"]["must"].is_string(), "{body2}");
+    // 同一回合再漏一次只记录、不再重试，按普通回复收尾。
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q2,
+        "还是等等",
+        vec![tool_call(
+            "idle-2",
+            "wait_for",
+            json!({"minutes": 1, "reason": "再等等"})
+        )]
+    ));
+    let trace = r.drain_trace();
+    assert!(trace.iter().any(|record| record.event == "mode_duty_missed"
+        && record.data["retry"].as_bool() == Some(false)));
+}
+
+#[test]
+fn strategy_layer_off_keeps_mode_prompts_without_briefs_or_duty() {
+    use protocol::GameModeChoice;
+    let mut w = werewolf_room(false);
+    let mut r = runtime(&mut w, Limits::default());
+    w.set_game_mode(Some(&GameModeChoice::Werewolf {
+        seed: Some(7),
+        day_hours: Some(6),
+    }))
+    .unwrap();
+    let q = life_request(&mut r, &mut w);
+    let system = &q.messages[0].content;
+    assert!(!system.contains("当前玩法与处境要点："), "{system}");
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    assert!(body.get("mode_duty").is_none(), "{body}");
+}
+
+#[test]
+fn mode_phases_defer_second_order_growth_requests() {
+    use protocol::GameModeChoice;
+    let mut w = werewolf_room(true);
+    w.set_features(protocol::FeatureFlags {
+        strategy_layer: true,
+        growth: true,
+        growth_consolidation_v2: true,
+        ..Default::default()
+    });
+    let mut r = runtime(&mut w, Limits::default());
+    r.set_action_reflection("r1", true);
+    let mut state = r.state().clone();
+    state.sessions.get_mut("r1").unwrap().needs_consolidation_v2 = true;
+    let mut r = ResidentRuntime::restore(state, &w).unwrap();
+    w.set_game_mode(Some(&GameModeChoice::Werewolf {
+        seed: Some(7),
+        day_hours: Some(6),
+    }))
+    .unwrap();
+    let mut deferred_phase = false;
+    for _ in 0..3000 {
+        w.step(1.0);
+        if w.game_mode_defer_growth() {
+            deferred_phase = true;
+            break;
+        }
+    }
+    assert!(deferred_phase, "应走到狼人杀有回合时限的阶段");
+    let requests = r.poll(&mut w, true);
+    assert!(requests
+        .iter()
+        .all(|q| q.stamp.kind != protocol::RequestKind::ConsolidationV2));
+    let trace = r.drain_trace();
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "growth_deferred_mode"));
+    assert!(r.session("r1").unwrap().needs_consolidation_v2);
+}

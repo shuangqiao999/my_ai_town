@@ -62,4 +62,6 @@ pub struct FeatureFlags {
     pub growth_lesson_lifecycle: bool,
     /// 生活主决策注入过滤后的结构化教训（适用条件、状态、置信度）。
     pub growth_lesson_injection: bool,
+    /// 按玩法与地图处境注入策略要点、回合提醒并调整成长节奏。
+    pub strategy_layer: bool,
 }

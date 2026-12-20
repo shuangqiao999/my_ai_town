@@ -671,6 +671,15 @@ impl Frostlight {
 impl Rules for Frostlight {
     const ID: &'static str = "frostlight";
 
+    fn brief(&self, _world: &World) -> Option<String> {
+        Some(
+            "和其他人一起熬过风暴、迎来黎明：先看公共燃料、食物、建材的缺口（燃料是生存命脉，食物和建材按需），\
+再决定怎么分工。每次劳动都要真实走到岗位、干完并在黎明前带回炉前才算交付；来不及交付就别开工；\
+已有任务只等回执，不要重复领取。缺什么补什么，可以先协商再行动。"
+                .into(),
+        )
+    }
+
     fn boundary(&self, world: &World) -> f64 {
         if self.ending.is_some() {
             return f64::INFINITY;
@@ -963,11 +972,27 @@ impl Rules for Frostlight {
         } else {
             policies.join("、")
         };
+        let remaining = (self.ends_at - world.minutes()).max(0.0);
+        let fuel_need = self.fuel_rate() * remaining;
+        let food_need = self.food_rate(world) * remaining;
+        let balance = if fuel_need > self.fuel || food_need > self.food {
+            format!(
+                "按当前消耗到黎明预计缺燃料 {:.1}、缺食物 {:.1}。",
+                (fuel_need - self.fuel).max(0.0),
+                (food_need - self.food).max(0.0)
+            )
+        } else {
+            format!(
+                "按当前消耗到黎明燃料可余 {:.1}、食物可余 {:.1}。",
+                self.fuel - fuel_need,
+                self.food - food_need
+            )
+        };
         Some(GameModeContext::Frostlight(FrostlightContext {
             phase: phase.into(), me: format!("{}，{}，已完成{}项贡献", p.name, p.role, p.contribution),
             goal: "和其他居民一起熬过风暴，准备暖灯晚宴。按短缺情况分工，可以先协商再开工；政策和热源强度由玩家决定。".into(),
             now: format!("室外 {:.0}°C，避难所 {:.0}°C；距黎明 {:.0} 分钟。希望 {:.0}/100，不满 {:.0}/100。", self.temperature(), self.warmth(), (self.ends_at - world.minutes()).max(0.0), self.hope, self.discontent),
-            resources: format!("公共燃料 {:.1}、食物 {:.1}、建材 {:.1}；供热{}档、保温{}级、压力{:.0}%。当前全镇每小时消耗燃料{:.2}、食物{:.2}（食物每人{:.3}）；生效法令：{}。严寒或缺粮会使希望下降。", self.fuel, self.food, self.materials, self.heat, self.insulation, self.stress, self.fuel_rate() * 60.0, self.food_rate(world) * 60.0, if self.policies.soup { 0.455 } else { 0.7 }, policies),
+            resources: format!("公共燃料 {:.1}、食物 {:.1}、建材 {:.1}；供热{}档、保温{}级、压力{:.0}%。当前全镇每小时消耗燃料{:.2}、食物{:.2}（食物每人{:.3}）；生效法令：{}。严寒或缺粮会使希望下降。{balance}", self.fuel, self.food, self.materials, self.heat, self.insulation, self.stress, self.fuel_rate() * 60.0, self.food_rate(world) * 60.0, if self.policies.soup { 0.455 } else { 0.7 }, policies),
             stations: self.stations.iter().map(|s| format!("{}：{}，编号{}，余量{:.0}", s.id, world.topo.locale_name(&s.locale), s.locale, s.available)).collect(),
             actions, news: self.news.iter().rev().take(4).rev().map(|n| n.text.clone()).collect(),
         }))

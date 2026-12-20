@@ -374,6 +374,9 @@ pub struct Streaks {
     /// 本次醒来连续没有工具调用的生活轮次数；有动作或重新醒来就清零。
     #[serde(skip)]
     pub no_action: u32,
+    /// 上一条因漏交玩法选择而要求重试的回合说明；同一回合只重试一次。只在内存里。
+    #[serde(skip)]
+    pub mode_duty_retry: Option<String>,
 }
 
 /// 折叠后的历史与精确计数的前缀。
@@ -567,6 +570,9 @@ pub struct Session {
     /// 结构化教训库；每人的教训只属于本人，不共享 lesson_id。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lessons: BTreeMap<String, protocol::LessonView>,
+    /// 结构化教训的作用域：创建时开着的玩法；无记录表示通用经验（旧存档同此）。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lesson_modes: BTreeMap<String, String>,
     /// 二阶学习产出，等待 Consolidation 审核。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_revisions: Vec<protocol::LessonRevisionView>,
@@ -670,6 +676,7 @@ impl Session {
             survival_neglect_streak: 0,
             last_seen: BTreeMap::new(),
             lessons: BTreeMap::new(),
+            lesson_modes: BTreeMap::new(),
             pending_revisions: Vec::new(),
             pending_meta_lessons: Vec::new(),
             pending_meta_learning: Vec::new(),
@@ -763,6 +770,7 @@ impl Session {
             survival_neglect_streak: self.survival_neglect_streak,
             last_seen: self.last_seen.clone(),
             lessons: self.lessons.clone(),
+            lesson_modes: self.lesson_modes.clone(),
             pending_revisions: self.pending_revisions.clone(),
             pending_meta_lessons: self.pending_meta_lessons.clone(),
             pending_meta_learning: self.pending_meta_learning.clone(),
@@ -1477,10 +1485,11 @@ impl Session {
                         continue;
                     }
                     let id = self.unique_lesson_id(&format!("{}:s{}", lesson.lesson_id, index + 1));
+                    let parent_mode = self.lesson_modes.get(&lesson.lesson_id).cloned();
                     self.lessons.insert(
                         id.clone(),
                         protocol::LessonView {
-                            lesson_id: id,
+                            lesson_id: id.clone(),
                             text: text.chars().take(160).collect(),
                             applicable_when: revision.new_applicable_when.clone(),
                             not_applicable_when: revision.new_not_applicable_when.clone(),
@@ -1497,6 +1506,9 @@ impl Session {
                             speculative: revision.evidence.is_empty(),
                         },
                     );
+                    if let Some(mode) = parent_mode {
+                        self.lesson_modes.insert(id, mode);
+                    }
                 }
             }
             protocol::LessonRevisionAction::Merge => {
@@ -1513,10 +1525,11 @@ impl Session {
                     .filter(|text| !text.trim().is_empty())
                     .unwrap_or_else(|| lesson.text.clone());
                 let id = self.unique_lesson_id(&format!("{}:merged", lesson.lesson_id));
+                let parent_mode = self.lesson_modes.get(&lesson.lesson_id).cloned();
                 self.lessons.insert(
                     id.clone(),
                     protocol::LessonView {
-                        lesson_id: id,
+                        lesson_id: id.clone(),
                         text: text.chars().take(160).collect(),
                         applicable_when: revision.new_applicable_when.clone(),
                         not_applicable_when: revision.new_not_applicable_when.clone(),
@@ -1536,6 +1549,9 @@ impl Session {
                         speculative: revision.evidence.is_empty(),
                     },
                 );
+                if let Some(mode) = parent_mode {
+                    self.lesson_modes.insert(id, mode);
+                }
             }
             protocol::LessonRevisionAction::NoChange => {
                 lesson.speculative = true;
@@ -1781,6 +1797,7 @@ impl Session {
         observation: &Value,
         limit: usize,
         kind: LessonContextKind,
+        mode: Option<&str>,
     ) -> Vec<&protocol::LessonView> {
         if limit == 0 {
             return Vec::new();
@@ -1794,6 +1811,11 @@ impl Session {
                 protocol::LessonStatus::Supported | protocol::LessonStatus::Candidate
             ) {
                 continue;
+            }
+            if let Some(scope) = self.lesson_modes.get(&lesson.lesson_id) {
+                if Some(scope.as_str()) != mode {
+                    continue;
+                }
             }
             if kind == LessonContextKind::Main
                 && (lesson.origin == protocol::LessonOrigin::Meta
@@ -1914,6 +1936,7 @@ impl Session {
                 continue;
             };
             self.meta_unstable_flags.remove(&id);
+            self.lesson_modes.remove(&id);
             let record = protocol::LessonRevisionRecordView {
                 sim_minutes: at,
                 clock: kernel::clock_string(at),
@@ -1939,6 +1962,19 @@ impl Session {
             .retain(|lesson| self.lessons.contains_key(&lesson.lesson_id));
         self.pending_revisions
             .retain(|revision| self.lessons.contains_key(&revision.lesson_id));
+    }
+
+    /// 记一条教训只在某个玩法里适用；离开该玩法后不再注入（None 清除作用域表示通用）。
+    pub fn note_lesson_mode(&mut self, lesson_id: &str, mode: Option<&str>) {
+        match mode {
+            Some(mode) if !mode.is_empty() => {
+                self.lesson_modes
+                    .insert(lesson_id.to_string(), mode.to_string());
+            }
+            _ => {
+                self.lesson_modes.remove(lesson_id);
+            }
+        }
     }
 
     pub fn note_lesson_reference(&mut self, lesson_ids: &[String], at: f64) {

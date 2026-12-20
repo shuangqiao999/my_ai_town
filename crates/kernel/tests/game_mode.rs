@@ -1480,3 +1480,71 @@ fn swordholder_all_abstain_keeps_the_incumbent() {
         c.history
     );
 }
+
+fn nine_room() -> World {
+    let names = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬"];
+    let ids: Vec<String> = (1..=9).map(|n| format!("r{n}")).collect();
+    let people: Vec<(&str, &str, &str)> = ids
+        .iter()
+        .zip(names)
+        .map(|(id, name)| (id.as_str(), name, "loc_a"))
+        .collect();
+    let mut w = common::world_with(common::tiny_topology(), 7.0 * HOUR, &people);
+    w.set_physiology(PhysiologySwitches {
+        fullness: false,
+        energy: false,
+        water: false,
+        health: false,
+        weather: false,
+    });
+    w
+}
+
+/// 玩法策略钩子：潮水圈有稳定要点和下一个节点的分钟数；狼人杀/执剑人轮到某人时列出必须交的选择。
+#[test]
+fn mode_strategy_hooks_expose_briefs_duties_and_clock_hints() {
+    let mut w = island();
+    w.set_game_mode(Some(&GameModeChoice::Tide { seed: Some(7) }))
+        .unwrap();
+    assert!(w
+        .game_mode_brief()
+        .unwrap()
+        .contains("只有一个人能活着离开"));
+    assert!(w.game_mode_required_now("a").is_none());
+    assert!(!w.game_mode_defer_growth());
+    w.step(25.0 * HOUR);
+    let Some(GameModeContext::Tide(context)) = w.game_mode_context("a") else {
+        panic!("甲的模型该看到潮水这一栏");
+    };
+    let standing = context.standing.unwrap();
+    assert!(standing.contains("距第"), "{standing}");
+    assert!(standing.contains("还有"), "{standing}");
+
+    for choice in [
+        GameModeChoice::Werewolf {
+            seed: Some(3),
+            day_hours: Some(6),
+        },
+        GameModeChoice::Swordholder {
+            seed: Some(5),
+            day_hours: Some(8),
+        },
+    ] {
+        let mut w = nine_room();
+        w.set_game_mode(Some(&choice)).unwrap();
+        assert!(!w.game_mode_brief().unwrap().is_empty());
+        assert!(w.game_mode_required_now("r1").is_none());
+        assert!(!w.game_mode_defer_growth());
+        let mut saw_duty = false;
+        for _ in 0..3000 {
+            w.step(1.0);
+            if let Some(duty) = w.game_mode_required_now("r1") {
+                assert!(!duty.is_empty());
+                assert!(w.game_mode_defer_growth());
+                saw_duty = true;
+                break;
+            }
+        }
+        assert!(saw_duty, "{choice:?} 该轮到 r1 一次");
+    }
+}

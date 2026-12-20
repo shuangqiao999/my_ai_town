@@ -173,6 +173,11 @@ impl ResidentDriver {
             let epoch = request.stamp.epoch;
             let target = if self.mock {
                 Ok(self.target.clone())
+            } else if world.game_mode().is_some() && strategy_request(request.stamp.kind) {
+                match settings.strategy_target() {
+                    Some(target) => Ok(target),
+                    None => resident_target(&actor, population, settings),
+                }
             } else {
                 resident_target(&actor, population, settings)
             };
@@ -345,6 +350,14 @@ impl ResidentDriver {
     }
 }
 
+/// 玩法局里的生活决策与行动前自省算关键请求，可交给配置的策略模型。
+fn strategy_request(kind: protocol::RequestKind) -> bool {
+    matches!(
+        kind,
+        protocol::RequestKind::Life | protocol::RequestKind::ActionReflection
+    )
+}
+
 /// 设定中心选的小镇工具模型；没选时是空目标，调用时报未配置端点。
 fn target(providers: &config::ProvidersFile, credentials: &config::Credentials) -> LlmTarget {
     LlmTarget::active(providers, credentials).unwrap_or_default()
@@ -373,4 +386,18 @@ fn resident_target(
             choice.provider
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strategy_request;
+    use protocol::RequestKind;
+
+    #[test]
+    fn strategy_model_only_handles_play_decisions() {
+        assert!(strategy_request(RequestKind::Life));
+        assert!(strategy_request(RequestKind::ActionReflection));
+        assert!(!strategy_request(RequestKind::Chat));
+        assert!(!strategy_request(RequestKind::PostActionReviewV2));
+    }
 }

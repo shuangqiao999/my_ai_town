@@ -164,6 +164,15 @@ pub const MISAPPLICATION_PRE_CONTRADICTION_DETAIL: &str =
 
 pub const STRUCTURED_LESSON_RULE: &str = "structured_lessons 是带适用条件、反例和使用记录的经验。行动前先逐条判断当前情境：applicable_when 是否成立、not_applicable_when 是否命中；不要因为文字相似就直接套用。优先级：supported 且情境匹配用 applicable；Candidate 且 confidence<0.5、情境高度相关但证据不足时用 low_confidence_applicable，并在 lesson_usage_plan 里写 use_with_caution；情境模糊用 uncertain；not_applicable_when 命中用 not_applicable。把真正用到的 lesson_id 填进 referenced_lesson_ids；lesson_id 只能取自本轮 structured_lessons，列表里没有的不要编造。低置信教训可以尝试，但必须承认不确定性；不要把它写成 applicable。";
 
+/// 系统提示里玩法与处境要点的标题。
+pub const STRATEGY_SECTION: &str = "当前玩法与处境要点：";
+/// 轮到玩法回合时必须先交 mode_action 的提醒（user 消息的 mode_duty）。
+pub const MODE_DUTY_HINT: &str =
+    "这是本回合必须先交的玩法选择：用 mode_action 提交，不要先做别的事；到点不交会算跳过或弃票。";
+/// 上一轮漏交玩法选择时，下一轮带给模型的提醒。
+pub const MODE_DUTY_REMINDER: &str =
+    "你正轮到本局的玩法回合：必须先用 mode_action 交出选择，再考虑其它事情；到点不交会算跳过或弃票。";
+
 /// 生活主决策里给模型的教训说明：只在开了 growth_lesson_injection 时追加。
 pub const MAIN_LESSON_RULE: &str = "structured_lessons 是你从经历里提炼出的带条件经验（applicable_when 何时适用、not_applicable_when 何时不适用）。先对照本轮观察判断每条是否适用于眼前情境：适用才采用，条件冲突时不要套用；supported 可信度较高，candidate 只能作参考。教训是过去的归纳不是世界事实，地点、道具、人物和数值仍以本轮 observation 为准；不要引用列表之外的编号或经验。采用某条经验时，在想法里用自己的话说出来。";
 
