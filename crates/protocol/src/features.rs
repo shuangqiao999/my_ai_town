@@ -60,4 +60,6 @@ pub struct FeatureFlags {
     pub growth_meta_learning: bool,
     pub growth_consolidation_v2: bool,
     pub growth_lesson_lifecycle: bool,
+    /// 生活主决策注入过滤后的结构化教训（适用条件、状态、置信度）。
+    pub growth_lesson_injection: bool,
 }

@@ -264,7 +264,11 @@ impl ResidentRuntime {
             requests: Default::default(),
         })
     }
-    fn with_state(state: RuntimeState) -> Result<Self, AgentError> {
+    fn with_state(mut state: RuntimeState) -> Result<Self, AgentError> {
+        // 旧存档里可能已经积了很多教训：读档时先按上限收敛一次。
+        for session in state.sessions.values_mut() {
+            session.prune_lessons(0.0);
+        }
         Ok(Self {
             state,
             index: MemoryIndex::new()?,

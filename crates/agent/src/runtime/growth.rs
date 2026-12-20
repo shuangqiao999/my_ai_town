@@ -96,7 +96,27 @@ impl ResidentRuntime {
             "goals": context::view::goals(s)
         });
         if v2 {
-            body["structured_lessons"] = json!(s.active_lessons(12));
+            let lessons = {
+                let referenced: std::collections::BTreeSet<&str> = pending
+                    .pre_view
+                    .referenced_lessons
+                    .iter()
+                    .map(|lesson| lesson.lesson_id.as_str())
+                    .collect();
+                let mut lessons: Vec<&protocol::LessonView> =
+                    pending.pre_view.referenced_lessons.iter().collect();
+                for lesson in s.lessons_for_context(
+                    &observation,
+                    12,
+                    crate::session::LessonContextKind::PreReflection,
+                ) {
+                    if !referenced.contains(lesson.lesson_id.as_str()) {
+                        lessons.push(lesson);
+                    }
+                }
+                lessons
+            };
+            body["structured_lessons"] = json!(lessons);
             self.queue_growth_request(
                 world,
                 s,
@@ -264,9 +284,9 @@ impl ResidentRuntime {
     }
 
     /// 周期整理成功后发起一次人格校准；额度不足或没有成长能力时跳过。
-    pub(super) fn begin_calibration(&mut self, world: &World, s: &mut Session) {
+    pub(super) fn begin_calibration(&mut self, world: &World, s: &mut Session) -> bool {
         if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
-            return;
+            return false;
         }
         let body = json!({
             "task": "人格校准：输出 JSON 校准结果，不执行动作。",
@@ -285,7 +305,7 @@ impl ResidentRuntime {
             prompts::calibration_system(),
             body,
             vec![growth::calibration_tool()],
-        );
+        )
     }
 
     pub(super) fn queue_growth_request(

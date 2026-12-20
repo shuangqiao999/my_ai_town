@@ -371,12 +371,26 @@ pub fn apply_reflection(
         })
         .collect();
     for model in &update.mental_model_updates {
+        let mut trust = model.trust;
+        if world.features().growth_calibration_feedback
+            && (session.personality.trust_baseline - 0.5).abs() > 1e-9
+        {
+            // 对刚认识、还没有证据的人，初始信任向人格的信任基线靠拢；默认 0.5 等于不偏不倚。
+            let baseline = 2.0 * session.personality.trust_baseline - 1.0;
+            let is_new = session
+                .mental_models
+                .get(&model.target)
+                .is_none_or(|existing| existing.evidence.is_empty());
+            if is_new {
+                trust = (0.5 * trust + 0.5 * baseline).clamp(-1.0, 1.0);
+            }
+        }
         session.update_mental_model(MentalModel {
             target: model.target.clone(),
             goal_guess: model.goal_guess.clone(),
             goal_confidence: model.goal_confidence,
             knowledge_guess: model.knowledge_guess.clone(),
-            trust: model.trust,
+            trust,
             hostility: model.hostility,
             deception_risk: model.deception_risk,
             evidence: model.evidence.clone(),

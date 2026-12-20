@@ -230,7 +230,7 @@ impl ResidentRuntime {
             reply.validate()?;
             Ok(reply)
         });
-        let reflection_confidence = s.personality.reflection_confidence;
+        let personality = s.personality;
         let resolution = self.resolve_action_reflection(
             world,
             &s.actor_id,
@@ -238,7 +238,7 @@ impl ResidentRuntime {
             reply,
             world.minutes(),
             round.id,
-            reflection_confidence,
+            personality,
         );
         let (accepted, view, calls, thought, check_stamp) = match resolution {
             super::action_reflection::Resolution::Accepted {
@@ -660,6 +660,12 @@ impl ResidentRuntime {
         let at = world.minutes();
         let outcome_id = format!("outcome:{}", round.id);
         let mut view = parsed.outcome_view(at);
+        let referenced: std::collections::BTreeSet<String> = pending
+            .pre_view
+            .referenced_lessons
+            .iter()
+            .map(|lesson| lesson.lesson_id.clone())
+            .collect();
         let pre_applicable: std::collections::BTreeSet<String> = pending
             .pre_view
             .lesson_applicability
@@ -674,20 +680,31 @@ impl ResidentRuntime {
             .map(|item| item.lesson_id.clone())
             .collect();
         for effect in &parsed.outcome_record.lesson_effectiveness {
-            if world.features().growth_stage1_enabled
-                && world.features().growth_candidate_acceleration
-            {
-                s.record_lesson_effect_accelerated(
-                    &effect.lesson_id,
-                    effect.effect,
-                    &outcome_id,
-                    pre_applicable.contains(&effect.lesson_id),
-                    at,
+            // 只评价行动前真正引用过的教训；没引用的不计效果，也不改状态。
+            if !referenced.contains(&effect.lesson_id) {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "lesson_effect_ignored_unreferenced",
+                        json!({"lesson_id": effect.lesson_id, "effect": effect.effect.as_str()}),
+                    )
+                    .request(round.id),
                 );
-            } else {
-                s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
+                continue;
             }
-            if s.lessons.contains_key(&effect.lesson_id) {
+            let applicable = pre_applicable.contains(&effect.lesson_id);
+            if effect.effect == protocol::LessonEffect::Helpful && !applicable {
+                // 没判适用就用上的经验，不成其为「有帮助」的证据；只留记录供审计。
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "lesson_helpful_without_applicability",
+                        json!({"lesson_id": effect.lesson_id}),
+                    )
+                    .request(round.id),
+                );
                 s.record_lesson_usage_post(
                     &effect.lesson_id,
                     effect.effect,
@@ -696,7 +713,29 @@ impl ResidentRuntime {
                     &effect.reason,
                     round.id,
                 );
+                continue;
             }
+            if world.features().growth_stage1_enabled
+                && world.features().growth_candidate_acceleration
+            {
+                s.record_lesson_effect_accelerated(
+                    &effect.lesson_id,
+                    effect.effect,
+                    &outcome_id,
+                    applicable,
+                    at,
+                );
+            } else {
+                s.record_lesson_effect(&effect.lesson_id, effect.effect, &outcome_id, at);
+            }
+            s.record_lesson_usage_post(
+                &effect.lesson_id,
+                effect.effect,
+                &outcome_id,
+                at,
+                &effect.reason,
+                round.id,
+            );
         }
         let model_neglect = parsed
             .outcome_record
@@ -888,10 +927,19 @@ impl ResidentRuntime {
             record.meta_lesson = Some(meta_lesson);
         }
         if record.meta_unstable {
-            s.meta_unstable_flags.insert(lesson_id.clone());
-            if let Some(lesson) = s.lessons.get_mut(&lesson_id) {
-                lesson.status = protocol::LessonStatus::Unstable;
-                lesson.updated_at = at;
+            let allowed = s.lessons.get(&lesson_id).is_some_and(|lesson| {
+                crate::session::lesson_transition_allowed(
+                    lesson.status,
+                    protocol::LessonStatus::Unstable,
+                    crate::session::LessonTransitionPath::MetaDirect,
+                )
+            });
+            if allowed {
+                s.meta_unstable_flags.insert(lesson_id.clone());
+                if let Some(lesson) = s.lessons.get_mut(&lesson_id) {
+                    lesson.status = protocol::LessonStatus::Unstable;
+                    lesson.updated_at = at;
+                }
             }
         }
         if world.features().growth_consolidation_v2
@@ -1111,6 +1159,26 @@ impl ResidentRuntime {
             )
             .request(round.id),
         );
+        let mut unconditional = 0;
+        for lesson in new_lessons.iter_mut().chain(meta_lessons.iter_mut()) {
+            if lesson.applicable_when.is_empty() && lesson.not_applicable_when.is_empty() {
+                // 没有适用条件也没有反例的教训只作低置信候选，不升为可靠经验。
+                lesson.speculative = true;
+                lesson.confidence = lesson.confidence.min(0.4);
+                unconditional += 1;
+            }
+        }
+        if unconditional > 0 {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_unconditional_lessons",
+                    json!({"count": unconditional}),
+                )
+                .request(round.id),
+            );
+        }
         let total_revisions = revisions.len();
         let mut revisions_kept = Vec::new();
         let mut skipped_revisions = Vec::new();
@@ -1170,6 +1238,28 @@ impl ResidentRuntime {
             );
         }
         let summary = parsed.consolidation_record.period_summary.clone();
+        // 事后评估留下的候选长期记忆在整理时确定性落盘，不再只靠笔记本整理那条路。
+        let mut promoted = 0;
+        for candidate in std::mem::take(&mut s.memory_candidates) {
+            if candidate.importance >= 0.3 && !candidate.text.trim().is_empty() {
+                s.memory.write_consolidated(
+                    &s.actor_id,
+                    candidate.text,
+                    candidate.importance,
+                    candidate.tags,
+                    Vec::new(),
+                    at,
+                );
+                promoted += 1;
+            }
+        }
+        if promoted > 0 {
+            self.record(
+                world,
+                s,
+                Trace::new("memory_promoted", json!({"count": promoted})).request(round.id),
+            );
+        }
         let record = s.apply_consolidation_v2(
             &summary,
             new_lessons,
@@ -1304,20 +1394,41 @@ impl ResidentRuntime {
             .and_then(|text| crate::growth::CalibrationReply::parse(&text).ok())
             .filter(|p| p.validate().is_ok());
         let Some(parsed) = parsed else {
+            s.calibration_failures = s.calibration_failures.saturating_add(1);
+            if s.calibration_failures <= crate::session::CALIBRATION_RETRIES_MAX {
+                s.needs_calibration = true;
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "calibration_retry",
+                        json!({"failures": s.calibration_failures}),
+                    )
+                    .request(round.id),
+                );
+            } else {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "calibration_gave_up",
+                        json!({"failures": s.calibration_failures}),
+                    )
+                    .request(round.id),
+                );
+                // 下一次整理再触发时重新给满重试次数。
+                s.calibration_failures = 0;
+            }
             self.ledger_close(round.id, RequestStatus::Failed, "校准结果无效");
+            if s.needs_calibration {
+                self.finish_growth_chain(world, s);
+            }
             return;
         };
         apply_calibration(&mut s.personality, &parsed.calibration_record.adjustments);
         s.push_calibration(parsed.view(world.minutes()));
         s.calibration_rounds = 0;
-        if world.features().growth_pending_lessons {
-            let source = format!("calibration:{}", kernel::clock_string(world.minutes()));
-            for adjustment in &parsed.calibration_record.adjustments {
-                if !adjustment.reason.trim().is_empty() {
-                    s.add_pending_lesson(&adjustment.reason, &source, world.minutes());
-                }
-            }
-        }
+        s.calibration_failures = 0;
         self.ledger_close(round.id, RequestStatus::Adopted, "人格校准已应用");
         self.record(
             world,
@@ -1919,9 +2030,8 @@ impl ResidentRuntime {
             }
             return;
         }
-        if s.needs_calibration {
+        if s.needs_calibration && self.begin_calibration(world, s) {
             s.needs_calibration = false;
-            self.begin_calibration(world, s);
         }
     }
 

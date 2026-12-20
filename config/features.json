@@ -33,5 +33,6 @@
   "growth_pre_reflection_v3": true,
   "growth_meta_learning": true,
   "growth_consolidation_v2": true,
-  "growth_lesson_lifecycle": true
+  "growth_lesson_lifecycle": true,
+  "growth_lesson_injection": true
 }

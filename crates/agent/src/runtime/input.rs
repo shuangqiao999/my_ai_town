@@ -293,6 +293,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::CALIBRATION_RULE);
         }
+        if world.features().growth_lesson_injection {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::MAIN_LESSON_RULE);
+        }
         Ok(Message::text(Role::System, prompt))
     }
 
@@ -308,6 +312,7 @@ impl ResidentRuntime {
         if world.features().growth_last_seen {
             s.note_seen_people(world, observation, world.minutes());
         }
+        let raw_observation = observation.clone();
         let mut body = serde_json::Map::new();
         let mut observation = omit_unchanged(s, &view::slim(observation));
         if world.features().survival_short_circuit {
@@ -336,10 +341,14 @@ impl ResidentRuntime {
             let hints = intent_hints(world, s);
             if !hints.is_empty() {
                 let strong = hints.iter().any(|hint| hint["confidence"] == "high");
+                let idle_rounds = exploration_idle_rounds(
+                    self.behavior_rules.force_goal_after_idle_rounds,
+                    s.personality,
+                    world.features().growth_calibration_feedback,
+                );
                 if world.features().goal_registration_guard
                     && strong
-                    && s.behavior.goal_intent_rounds
-                        >= self.behavior_rules.force_goal_after_idle_rounds
+                    && s.behavior.goal_intent_rounds >= idle_rounds
                 {
                     body.insert(
                         "goal_enforcement".into(),
@@ -472,12 +481,18 @@ impl ResidentRuntime {
                 .filter(|(id, _)| !here.contains(id.as_str()))
                 .map(|(id, seen)| {
                     let staleness = (world.minutes() - seen.at).max(0.0);
+                    let staleness_limit = super::action_reflection::last_seen_limit(
+                        self.growth_rules.last_seen_staleness_minutes,
+                        s.personality,
+                        world.features().growth_calibration_feedback,
+                    );
                     json!({
                         "id": id,
                         "name": seen.name,
                         "last_seen_at": kernel::clock_string(seen.at),
                         "last_seen_where": world.topo.locale_name(&seen.locale),
-                        "status": if staleness > self.growth_rules.last_seen_staleness_minutes {
+                        "staleness_minutes": staleness,
+                        "status": if staleness > staleness_limit {
                             "信息可能过时"
                         } else {
                             "已离开，去向未知"
@@ -493,6 +508,16 @@ impl ResidentRuntime {
         let lessons = super::action_reflection::consolidated_lessons(s);
         if !lessons.is_empty() {
             body.insert("lessons".into(), json!(lessons));
+        }
+        if world.features().growth_lesson_injection {
+            let structured =
+                s.lessons_for_context(&raw_observation, 6, crate::session::LessonContextKind::Main);
+            if !structured.is_empty() {
+                body.insert(
+                    "structured_lessons".into(),
+                    json!(structured.into_iter().cloned().collect::<Vec<_>>()),
+                );
+            }
         }
         if let Some(adjustment) = &s.pending_goal_adjustment {
             body.insert("goal_adjustment".into(), json!(adjustment));
@@ -751,6 +776,19 @@ fn extract_intent(text: &str) -> Option<(String, &'static str)> {
     None
 }
 
+/// 空闲时强制登记目标要等几轮：探索倾向越高越快催，越低越宽。默认 0.5 时等于原配置。
+fn exploration_idle_rounds(
+    base: u32,
+    personality: protocol::PersonalityView,
+    feedback: bool,
+) -> u32 {
+    if !feedback {
+        return base;
+    }
+    let scaled = (base as f64 * (1.5 - personality.exploration)).round();
+    (scaled as i64).clamp(1, 6) as u32
+}
+
 fn situation_digest(observation: &Value) -> u64 {
     let parts: Vec<String> = [
         "locale",
@@ -792,6 +830,17 @@ fn omit_unchanged(s: &Session, observation: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::extract_intent;
+
+    #[test]
+    fn exploration_scales_idle_goal_rounds() {
+        let mut p = protocol::PersonalityView::default();
+        assert_eq!(super::exploration_idle_rounds(2, p, true), 2);
+        assert_eq!(super::exploration_idle_rounds(2, p, false), 2);
+        p.exploration = 1.0;
+        assert_eq!(super::exploration_idle_rounds(2, p, true), 1);
+        p.exploration = 0.0;
+        assert_eq!(super::exploration_idle_rounds(2, p, true), 3);
+    }
 
     #[test]
     fn strong_and_weak_intents_are_distinguished() {

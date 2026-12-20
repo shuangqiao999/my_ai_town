@@ -457,6 +457,7 @@ fn decision_state(request: &AgentRequest) -> Option<Value> {
     let mut state = serde_json::Map::new();
     let mut chat = serde_json::Map::new();
     let mut last_result = None;
+    let mut lessons: Option<Value> = None;
     let mut observation_stale = false;
     let mut goals_stale = false;
     for message in &request.messages {
@@ -469,6 +470,9 @@ fn decision_state(request: &AgentRequest) -> Option<Value> {
                 observation_stale = false;
                 // pending_operations 不是慢变字段；没有列出即没有待完成操作。
                 state.remove("pending_operations");
+            }
+            if let Some(field) = value.get("structured_lessons") {
+                lessons = Some(field.clone());
             }
             for key in ["goals", "goals_source", "pending_operations"] {
                 if let Some(field) = value.get(key) {
@@ -612,6 +616,31 @@ fn decision_state(request: &AgentRequest) -> Option<Value> {
     // 把最近一次真实拒绝原因放在可选地图/道具详情之前，模型才能纠正下一次调用。
     if let Some(result) = last_result {
         put("latest_tool_result", result);
+    }
+    if let Some(items) = lessons.as_ref().and_then(Value::as_array) {
+        let compact: Vec<_> = items
+            .iter()
+            .map(|lesson| {
+                let mut view = selected(lesson, &["lesson_id", "text", "status", "confidence"]);
+                for key in ["applicable_when", "not_applicable_when"] {
+                    let brief: Vec<_> = lesson[key]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|condition| {
+                            selected(condition, &["field", "operator", "value", "description"])
+                        })
+                        .collect();
+                    if !brief.is_empty() {
+                        view[key] = json!(brief);
+                    }
+                }
+                view
+            })
+            .collect();
+        if !compact.is_empty() {
+            put("structured_lessons", json!(compact));
+        }
     }
     for key in ["identity", "goals", "goals_source", "pending_operations"] {
         if let Some(value) = state.get(key) {

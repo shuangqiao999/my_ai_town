@@ -31,6 +31,10 @@ const AUTOPILOT_THOUGHTS_MAX: usize = 20;
 const REVISION_HISTORY_MAX: usize = 32;
 const LESSON_USAGE_RECORDS_MAX: usize = 64;
 const PENDING_META_TRIGGERS_MAX: usize = 8;
+/// 结构化教训库的总上限；超出后按价值淘汰，避免 world.json 随长期游玩长大。
+const LESSONS_MAX: usize = 48;
+/// 校准连续失败超过这个次数就放弃本次校准，等下一轮整理再触发。
+pub(crate) const CALIBRATION_RETRIES_MAX: u32 = 2;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -533,6 +537,9 @@ pub struct Session {
     /// 最近一次校准后经过的生活请求轮数；校准结算时清零。
     #[serde(default)]
     pub calibration_rounds: u32,
+    /// 本轮校准连续失败的次数；成功或放弃时清零。
+    #[serde(default)]
+    pub calibration_failures: u32,
     #[serde(default)]
     pub pending_goal_adjustment: Option<protocol::PendingGoalAdjustmentView>,
     /// 整理确认后待写回世界的关系判断；下一次 poll 由运行器落到关系数值。
@@ -652,6 +659,7 @@ impl Session {
             consolidation_records: Vec::new(),
             calibration_records: Vec::new(),
             calibration_rounds: 0,
+            calibration_failures: 0,
             pending_goal_adjustment: None,
             pending_relationship_updates: Vec::new(),
             memory_candidates: Vec::new(),
@@ -744,6 +752,7 @@ impl Session {
             consolidation_records: self.consolidation_records.clone(),
             calibration_records: self.calibration_records.clone(),
             calibration_rounds: self.calibration_rounds,
+            calibration_failures: self.calibration_failures,
             pending_goal_adjustment: self.pending_goal_adjustment.clone(),
             pending_relationship_updates: self.pending_relationship_updates.clone(),
             memory_candidates: self.memory_candidates.clone(),
@@ -914,6 +923,8 @@ impl Session {
     pub fn reset_meta_learning_period(&mut self) {
         self.meta_learning_period_count = 0;
         self.meta_quota_noted = false;
+        // 元学习门槛是「本周期至少有几次成功结果」，不是终身累计。
+        self.behavior.successful_outcomes = 0;
     }
 
     pub fn requeue_meta_learning(&mut self, pending: PendingMetaLearning) {
@@ -971,7 +982,25 @@ impl Session {
             lesson.usage_stats.neutral = lesson.usage_stats.neutral.saturating_add(update.neutral);
             lesson.usage_stats.harmful = lesson.usage_stats.harmful.saturating_add(update.harmful);
             if let Some(status) = update.new_status {
-                lesson.status = status;
+                // Supported 只能靠证据积累，不许整理统计一句话升上去。
+                let to_supported = status == protocol::LessonStatus::Supported
+                    && matches!(
+                        lesson.status,
+                        protocol::LessonStatus::Candidate | protocol::LessonStatus::Weakened
+                    )
+                    && (lesson.usage_stats.helpful >= 2 || lesson.evidence_for.len() >= 2);
+                if to_supported
+                    || lesson_transition_allowed(
+                        lesson.status,
+                        status,
+                        LessonTransitionPath::Consolidation,
+                    )
+                {
+                    lesson.status = status;
+                    if status != protocol::LessonStatus::Unstable {
+                        self.meta_unstable_flags.remove(&update.lesson_id);
+                    }
+                }
             }
             lesson.updated_at = at;
         }
@@ -986,6 +1015,15 @@ impl Session {
         self.consolidation_repair_done = false;
         self.note_consolidation_period();
         self.reset_meta_learning_period();
+        if !new_lessons.is_empty()
+            || !revisions.is_empty()
+            || !meta_lessons.is_empty()
+            || !usage_updates.is_empty()
+        {
+            // 二阶整理实际改动了教训，紧接着做一次人格校准。
+            self.needs_calibration = true;
+        }
+        self.prune_lessons(at);
         let lessons = new_lessons
             .iter()
             .map(|lesson| protocol::ConsolidatedLessonView {
@@ -1054,12 +1092,21 @@ impl Session {
             if from == transition.to_status {
                 continue;
             }
+            if !lesson_transition_allowed(
+                from,
+                transition.to_status,
+                LessonTransitionPath::Lifecycle,
+            ) {
+                continue;
+            }
             lesson.status = transition.to_status;
             lesson.updated_at = at;
             if transition.to_status == protocol::LessonStatus::Unstable {
                 self.meta_unstable_flags
                     .insert(transition.lesson_id.clone());
                 unstable.push(transition.lesson_id.clone());
+            } else {
+                self.meta_unstable_flags.remove(&transition.lesson_id);
             }
             if transition.to_status == protocol::LessonStatus::Retired {
                 retired.push(transition.lesson_id.clone());
@@ -1091,6 +1138,7 @@ impl Session {
         self.lifecycle_failures = 0;
         self.lifecycle_retry_at = 0.0;
         self.reset_meta_learning_period();
+        self.prune_lessons(at);
         self.push_lifecycle(record.clone());
         record
     }
@@ -1493,6 +1541,20 @@ impl Session {
                 lesson.speculative = true;
             }
         }
+        if lesson.status != protocol::LessonStatus::Unstable {
+            self.meta_unstable_flags.remove(&lesson.lesson_id);
+        } else if !revision.evidence.is_empty()
+            && matches!(
+                revision.action,
+                protocol::LessonRevisionAction::Refine
+                    | protocol::LessonRevisionAction::Split
+                    | protocol::LessonRevisionAction::Merge
+            )
+        {
+            // 带证据的修正让「元学习判它不稳」的教训重新按候选验证。
+            lesson.status = protocol::LessonStatus::Candidate;
+            self.meta_unstable_flags.remove(&lesson.lesson_id);
+        }
         self.lessons.insert(lesson.lesson_id.clone(), lesson);
         let after = self.lessons.get(&revision.lesson_id).map(snapshot_lesson);
         let record = revision_record(
@@ -1677,6 +1739,12 @@ impl Session {
         let Some(lesson) = self.lessons.get_mut(lesson_id) else {
             return false;
         };
+        if matches!(
+            lesson.status,
+            protocol::LessonStatus::Retired | protocol::LessonStatus::Rejected
+        ) {
+            return false;
+        }
         lesson.status = protocol::LessonStatus::Unstable;
         lesson.confidence = (lesson.confidence - 0.1).clamp(0.0, 1.0);
         lesson.updated_at = at;
@@ -1705,6 +1773,172 @@ impl Session {
         });
         lessons.truncate(limit);
         lessons
+    }
+
+    /// 从教训库里挑这次请求要注入的教训：状态过滤 + 条件判定（认得出的才判）+ 相关性排序 + 配额。
+    pub fn lessons_for_context(
+        &self,
+        observation: &Value,
+        limit: usize,
+        kind: LessonContextKind,
+    ) -> Vec<&protocol::LessonView> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let flat = flatten_observation(observation);
+        let context = char_bigrams(&observation.to_string());
+        let mut scored: Vec<(bool, f64, &protocol::LessonView)> = Vec::new();
+        for lesson in self.lessons.values() {
+            if !matches!(
+                lesson.status,
+                protocol::LessonStatus::Supported | protocol::LessonStatus::Candidate
+            ) {
+                continue;
+            }
+            if kind == LessonContextKind::Main
+                && (lesson.origin == protocol::LessonOrigin::Meta
+                    || (lesson.speculative
+                        && lesson.applicable_when.is_empty()
+                        && lesson.not_applicable_when.is_empty()))
+            {
+                continue;
+            }
+            if lesson
+                .not_applicable_when
+                .iter()
+                .any(|condition| lesson_condition_matches(condition, &flat) == Some(true))
+            {
+                continue;
+            }
+            let condition_hit = lesson
+                .applicable_when
+                .iter()
+                .any(|condition| lesson_condition_matches(condition, &flat) == Some(true));
+            let text = format!("{} {:?}", lesson.text, lesson.applicable_when);
+            let grams = char_bigrams(&text);
+            let overlap = if grams.is_empty() {
+                0.0
+            } else {
+                grams.intersection(&context).count() as f64 / grams.len() as f64
+            };
+            let score = f64::from(condition_hit) * 2.0 + overlap + lesson.confidence;
+            scored.push((condition_hit, score, lesson));
+        }
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(b.1.total_cmp(&a.1))
+                .then(b.2.updated_at.total_cmp(&a.2.updated_at))
+                .then(a.2.lesson_id.cmp(&b.2.lesson_id))
+        });
+        let candidate_cap = match kind {
+            LessonContextKind::Main => 2,
+            LessonContextKind::PreReflection => 3,
+        }
+        .min(limit);
+        let mut picked: Vec<&protocol::LessonView> = Vec::new();
+        let mut candidates = 0usize;
+        for (_, _, lesson) in &scored {
+            if picked.len() >= limit {
+                break;
+            }
+            if lesson.status == protocol::LessonStatus::Candidate {
+                if candidates >= candidate_cap {
+                    continue;
+                }
+                candidates += 1;
+            }
+            picked.push(*lesson);
+        }
+        // 一条都没命中时保底带上最高置信的已支持教训，避免记忆里总也看不到经验。
+        if picked.is_empty() {
+            if let Some(best) = scored
+                .iter()
+                .filter(|(_, _, lesson)| lesson.status == protocol::LessonStatus::Supported)
+                .max_by(|a, b| a.1.total_cmp(&b.1).then(b.2.lesson_id.cmp(&a.2.lesson_id)))
+            {
+                picked.push(best.2);
+            }
+        }
+        picked
+    }
+
+    /// 教训库超过上限时按价值淘汰：退休/拒绝最先，其次弱化/不稳，再次候选，最后才动已支持的。
+    /// 仍被挂起修正、元学习或待审元教训引用的不淘汰；被淘汰的教训连同悬空引用一起清掉。
+    pub fn prune_lessons(&mut self, at: f64) {
+        if self.lessons.len() <= LESSONS_MAX {
+            return;
+        }
+        let pinned: BTreeSet<String> = self
+            .pending_revisions
+            .iter()
+            .map(|revision| revision.lesson_id.clone())
+            .chain(
+                self.pending_meta_lessons
+                    .iter()
+                    .map(|lesson| lesson.lesson_id.clone()),
+            )
+            .chain(
+                self.pending_meta_learning
+                    .iter()
+                    .map(|pending| pending.lesson_id.clone()),
+            )
+            .collect();
+        let mut order: Vec<(u8, f64, f64, String)> = self
+            .lessons
+            .values()
+            .filter(|lesson| !pinned.contains(&lesson.lesson_id))
+            .map(|lesson| {
+                let rank = match lesson.status {
+                    protocol::LessonStatus::Retired | protocol::LessonStatus::Rejected => 0,
+                    protocol::LessonStatus::Unstable | protocol::LessonStatus::Weakened => 1,
+                    protocol::LessonStatus::Candidate => 2,
+                    protocol::LessonStatus::Supported => 3,
+                };
+                (
+                    rank,
+                    lesson.confidence,
+                    lesson.updated_at,
+                    lesson.lesson_id.clone(),
+                )
+            })
+            .collect();
+        order.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(a.1.total_cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+                .then(a.3.cmp(&b.3))
+        });
+        let overflow = self.lessons.len().saturating_sub(LESSONS_MAX);
+        for (rank, _, _, id) in order.into_iter().take(overflow) {
+            let Some(lesson) = self.lessons.remove(&id) else {
+                continue;
+            };
+            self.meta_unstable_flags.remove(&id);
+            let record = protocol::LessonRevisionRecordView {
+                sim_minutes: at,
+                clock: kernel::clock_string(at),
+                lesson_id: id,
+                action: protocol::LessonRevisionAction::Retire,
+                source: protocol::LessonRevisionSource::Lifecycle,
+                status: protocol::LessonRevisionStatus::Applied,
+                before: Some(snapshot_lesson(&lesson)),
+                after: None,
+                rationale: if rank == 3 {
+                    "教训库超过上限，淘汰最弱的已支持教训".into()
+                } else {
+                    "教训库超过上限，淘汰最弱最旧的教训".into()
+                },
+                evidence: Vec::new(),
+                survival_context: false,
+            };
+            self.push_revision_history(record);
+        }
+        self.pending_meta_learning
+            .retain(|pending| self.lessons.contains_key(&pending.lesson_id));
+        self.pending_meta_lessons
+            .retain(|lesson| self.lessons.contains_key(&lesson.lesson_id));
+        self.pending_revisions
+            .retain(|revision| self.lessons.contains_key(&revision.lesson_id));
     }
 
     pub fn note_lesson_reference(&mut self, lesson_ids: &[String], at: f64) {
@@ -2096,8 +2330,160 @@ fn is_actionable_lesson(text: &str) -> bool {
     ACTION.iter().any(|word| text.contains(word))
 }
 
+/// 两条教训是否指同一条规律：短句按原文比，长句用字符二元组的 Jaccard 相似度，
+/// 并限制长度比，避免「先确认」这类短句把不相干的长教训合并掉。
+/// 教训写给哪一层看：生活主决策只要高置信、带条件的直接经验；行动前自省还能看元教训和候选。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LessonContextKind {
+    Main,
+    PreReflection,
+}
+
+/// 哪条路径在改教训状态：整理统计、生命周期审计，或元学习直接标不稳定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LessonTransitionPath {
+    Consolidation,
+    Lifecycle,
+    MetaDirect,
+}
+
+/// 状态迁移的允许规则：Supported 只能靠证据积累，不能由整理/审计一句话升上去。
+pub fn lesson_transition_allowed(
+    from: protocol::LessonStatus,
+    to: protocol::LessonStatus,
+    path: LessonTransitionPath,
+) -> bool {
+    use protocol::LessonStatus::*;
+    if from == to {
+        return true;
+    }
+    match path {
+        LessonTransitionPath::Consolidation => matches!(
+            (from, to),
+            (Candidate | Supported, Weakened | Rejected | Retired)
+                | (Weakened, Candidate | Rejected | Retired)
+                | (Unstable, Candidate | Weakened | Rejected | Retired)
+        ),
+        LessonTransitionPath::Lifecycle => matches!(
+            (from, to),
+            (
+                Candidate | Supported | Weakened | Unstable,
+                Candidate | Weakened | Rejected | Retired | Unstable
+            ) | (Retired | Rejected, Candidate)
+        ),
+        LessonTransitionPath::MetaDirect => {
+            matches!(from, Candidate | Supported | Weakened | Unstable) && to == Unstable
+        }
+    }
+}
+
+fn char_bigrams(text: &str) -> BTreeSet<(char, char)> {
+    let chars: Vec<char> = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
+        .collect();
+    chars.windows(2).map(|pair| (pair[0], pair[1])).collect()
+}
+
+fn flatten_observation(observation: &Value) -> BTreeMap<String, Value> {
+    fn walk(prefix: &str, value: &Value, out: &mut BTreeMap<String, Value>) {
+        match value {
+            Value::Object(map) => {
+                for (key, item) in map {
+                    let path = if prefix.is_empty() {
+                        key.to_ascii_lowercase()
+                    } else {
+                        format!("{prefix}.{}", key.to_ascii_lowercase())
+                    };
+                    walk(&path, item, out);
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    walk(&format!("{prefix}.{index}"), item, out);
+                }
+            }
+            other => {
+                if !prefix.is_empty() {
+                    out.insert(prefix.to_string(), other.clone());
+                }
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk("", observation, &mut out);
+    out
+}
+
+fn condition_field_matches(field: &str, path: &str) -> bool {
+    let field = field.trim().to_ascii_lowercase().replace(['_', '-'], ".");
+    if field.is_empty() {
+        return false;
+    }
+    let path = path.to_ascii_lowercase();
+    path == field
+        || path.ends_with(&format!(".{field}"))
+        || path.ends_with(&format!(".{field}.value"))
+        || path.strip_suffix(".value") == Some(field.as_str())
+}
+
+/// 用当前观察判断一条教训条件；字段认不出或类型对不上时返回 None（未知，不据此排除）。
+fn lesson_condition_matches(
+    condition: &protocol::LessonConditionView,
+    flat: &BTreeMap<String, Value>,
+) -> Option<bool> {
+    let observed = flat
+        .iter()
+        .find(|(path, _)| condition_field_matches(&condition.field, path))
+        .map(|(_, value)| value)?;
+    let target = &condition.value;
+    match condition.operator {
+        protocol::ConditionOperator::Equal => Some(values_equal(observed, target)),
+        protocol::ConditionOperator::NotEqual => Some(!values_equal(observed, target)),
+        protocol::ConditionOperator::Greater => {
+            compare_numbers(observed, target).map(|order| order > 0)
+        }
+        protocol::ConditionOperator::Less => {
+            compare_numbers(observed, target).map(|order| order < 0)
+        }
+        protocol::ConditionOperator::In => target
+            .as_array()
+            .map(|items| items.iter().any(|item| values_equal(observed, item))),
+        protocol::ConditionOperator::NotIn => target
+            .as_array()
+            .map(|items| !items.iter().any(|item| values_equal(observed, item))),
+    }
+}
+
+fn values_equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x
+            .as_f64()
+            .zip(y.as_f64())
+            .is_some_and(|(x, y)| (x - y).abs() < 1e-6),
+        (Value::String(x), Value::String(y)) => x.eq_ignore_ascii_case(y),
+        _ => a == b,
+    }
+}
+
+fn compare_numbers(a: &Value, b: &Value) -> Option<i8> {
+    let number = |value: &Value| match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    let (x, y) = (number(a)?, number(b)?);
+    Some(if x > y {
+        1
+    } else if x < y {
+        -1
+    } else {
+        0
+    })
+}
+
 pub(crate) fn lesson_similar(a: &str, b: &str) -> bool {
-    let chars = |text: &str| -> BTreeSet<char> {
+    let chars = |text: &str| -> Vec<char> {
         text.chars()
             .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
             .collect()
@@ -2106,8 +2492,19 @@ pub(crate) fn lesson_similar(a: &str, b: &str) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
     }
-    let common = a.intersection(&b).count();
-    common * 2 >= a.len().min(b.len())
+    if a.len() < 6 || b.len() < 6 {
+        return a == b;
+    }
+    let ratio = a.len() as f64 / b.len() as f64;
+    if !(0.5..=2.0).contains(&ratio) {
+        return false;
+    }
+    let grams = |text: &[char]| -> BTreeSet<(char, char)> {
+        text.windows(2).map(|pair| (pair[0], pair[1])).collect()
+    };
+    let (ga, gb) = (grams(&a), grams(&b));
+    let common = ga.intersection(&gb).count();
+    common * 100 >= ga.union(&gb).count() * 55
 }
 
 fn lesson_matches_calls(text: &str, calls: &[ToolCall]) -> bool {

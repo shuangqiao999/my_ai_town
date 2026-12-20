@@ -18,6 +18,35 @@ fn confidence_min(reflection_confidence: f64) -> f64 {
     (0.40 + 0.30 * reflection_confidence).clamp(0.35, 0.70)
 }
 
+/// 谨慎度高于阀门时，高风险草案必须给出生存/资源/目标/关系动机或中高目标合理性，
+/// 否则不放行。默认谨慎度 0.5 不触发，保持原行为。
+fn caution_blocks(caution: f64, reflection: &crate::action_reflection::ReflectionPart) -> bool {
+    const CAUTION_GATE: f64 = 0.65;
+    if caution <= CAUTION_GATE || reflection.risk != protocol::ReflectionRisk::High {
+        return false;
+    }
+    let motive_ok = matches!(
+        reflection.motive.as_str(),
+        "survival" | "resource" | "goal" | "relationship"
+    );
+    let target_ok = matches!(reflection.target_justification.as_str(), "high" | "medium");
+    !(motive_ok || target_ok)
+}
+
+/// 最后已知位置的过时门槛：社交主动性越高，越快把旧位置当成过时去重新找人。
+/// 默认 0.5 时系数为 1，保持原阈值。
+pub(super) fn last_seen_limit(
+    base: f64,
+    personality: protocol::PersonalityView,
+    feedback: bool,
+) -> f64 {
+    if feedback {
+        base * (1.5 - personality.social_initiative)
+    } else {
+        base
+    }
+}
+
 pub(super) struct PendingActionReflection {
     pub(super) draft: ModelReply,
     pub(super) original_stamp: RequestStamp,
@@ -31,6 +60,8 @@ pub(super) struct PendingActionReflection {
     pub(super) survival_retried: bool,
     /// 起草时和行动前的身体值，供 Post 判断生存恶化。
     pub(super) needs_before: Option<super::growth::NeedSnapshot>,
+    /// 这次请求真正注入过的教训快照；引用只认这份名单，未列出的引用丢弃。
+    offered_lessons: std::collections::BTreeMap<String, protocol::LessonView>,
 }
 
 pub(super) enum Resolution {
@@ -234,6 +265,11 @@ impl ResidentRuntime {
         } else {
             Vec::new()
         };
+        let staleness_limit = last_seen_limit(
+            self.growth_rules.last_seen_staleness_minutes,
+            s.personality,
+            world.features().growth_calibration_feedback,
+        );
         let last_seen: Vec<_> = if world.features().growth_last_seen {
             s.last_seen
                 .iter()
@@ -245,7 +281,7 @@ impl ResidentRuntime {
                         "last_seen_at": kernel::clock_string(seen.at),
                         "last_seen_where": world.topo.locale_name(&seen.locale),
                         "staleness_minutes": staleness,
-                        "stale": staleness > self.growth_rules.last_seen_staleness_minutes
+                        "stale": staleness > staleness_limit
                     })
                 })
                 .collect()
@@ -264,15 +300,24 @@ impl ResidentRuntime {
         } else {
             None
         };
-        let structured_lessons =
+        let structured_lessons: Vec<protocol::LessonView> =
             if world.features().growth_pre_reflection_v3 && !survival_priority_mode {
-                s.active_lessons(12)
-                    .into_iter()
-                    .cloned()
-                    .collect::<Vec<_>>()
+                s.lessons_for_context(
+                    &observation,
+                    10,
+                    crate::session::LessonContextKind::PreReflection,
+                )
+                .into_iter()
+                .cloned()
+                .collect()
             } else {
                 Vec::new()
             };
+        let offered_lessons: std::collections::BTreeMap<String, protocol::LessonView> =
+            structured_lessons
+                .iter()
+                .map(|lesson| (lesson.lesson_id.clone(), lesson.clone()))
+                .collect();
         let body = if chat {
             let chat_view = world
                 .active_chat(&s.actor_id)
@@ -479,6 +524,7 @@ impl ResidentRuntime {
                 survival_threats,
                 survival_retried,
                 needs_before,
+                offered_lessons,
             },
         );
         self.queued_action_reflections.push(request);
@@ -494,7 +540,7 @@ impl ResidentRuntime {
         reply: Result<ModelReply, ModelError>,
         at: f64,
         reflection_id: u64,
-        reflection_confidence: f64,
+        personality: protocol::PersonalityView,
     ) -> Resolution {
         let fallback =
             |view: Option<ActionReflectionView>| fallback_resolution(pending, view, reflection_id);
@@ -525,13 +571,8 @@ impl ResidentRuntime {
         {
             return Resolution::RetrySurvival;
         }
-        let empty = std::collections::BTreeMap::new();
-        let lessons = self
-            .state
-            .sessions
-            .get(actor)
-            .map(|session| &session.lessons)
-            .unwrap_or(&empty);
+        // 只认这次请求真正注入过的教训：模型编造或引用被过滤掉的 id 一律丢弃。
+        let lessons = &pending.offered_lessons;
         let low_confidence = world.features().growth_stage1_enabled
             && world.features().growth_low_confidence_lessons;
         let mut view = parsed.view(
@@ -562,6 +603,9 @@ impl ResidentRuntime {
             if draft_has_invalid_action(pending) {
                 return fallback(Some(view));
             }
+            if caution_blocks(personality.caution, &parsed.reflection) {
+                return fallback(Some(view));
+            }
             return Resolution::Accepted {
                 view,
                 calls: pending.draft.calls.clone(),
@@ -572,7 +616,7 @@ impl ResidentRuntime {
                 },
             };
         }
-        if parsed.decision.confidence < confidence_min(reflection_confidence)
+        if parsed.decision.confidence < confidence_min(personality.reflection_confidence)
             || parsed.decision.calls.is_empty()
         {
             return fallback(Some(view));
@@ -783,6 +827,65 @@ mod tests {
             autopilot_active: false,
             message: String::new(),
         }
+    }
+
+    fn reflection_part(
+        risk: protocol::ReflectionRisk,
+        motive: &str,
+        target: &str,
+    ) -> crate::action_reflection::ReflectionPart {
+        crate::action_reflection::ReflectionPart {
+            self_question: String::new(),
+            predicted_outcome: String::new(),
+            motive: motive.into(),
+            target_justification: target.into(),
+            goal_alignment: protocol::ReflectionGoalAlignment::Medium,
+            risk,
+            risk_note: String::new(),
+            alternative_considered: String::new(),
+            expected_cost: String::new(),
+            uncertainty: 0.0,
+            counterfactual: String::new(),
+            second_best: String::new(),
+            target_presence_confidence: 1.0,
+            correction_needed: false,
+        }
+    }
+
+    #[test]
+    fn high_risk_draft_needs_justification_when_caution_is_high() {
+        let risky = reflection_part(protocol::ReflectionRisk::High, "none", "none");
+        assert!(!caution_blocks(0.5, &risky), "默认谨慎度不拦");
+        assert!(caution_blocks(0.8, &risky));
+        assert!(!caution_blocks(
+            0.8,
+            &reflection_part(protocol::ReflectionRisk::High, "survival", "none")
+        ));
+        assert!(!caution_blocks(
+            0.8,
+            &reflection_part(protocol::ReflectionRisk::High, "none", "medium")
+        ));
+        assert!(!caution_blocks(
+            0.8,
+            &reflection_part(protocol::ReflectionRisk::Medium, "none", "none")
+        ));
+    }
+
+    #[test]
+    fn social_initiative_scales_the_last_seen_limit() {
+        let mut p = protocol::PersonalityView::default();
+        assert_eq!(last_seen_limit(60.0, p, true), 60.0);
+        assert_eq!(last_seen_limit(60.0, p, false), 60.0);
+        p.social_initiative = 1.0;
+        assert_eq!(last_seen_limit(60.0, p, true), 30.0);
+        p.social_initiative = 0.0;
+        assert_eq!(last_seen_limit(60.0, p, true), 90.0);
+    }
+
+    #[test]
+    fn reflection_confidence_scales_the_correction_threshold() {
+        assert_eq!(confidence_min(0.5), 0.55);
+        assert!(confidence_min(1.0) > confidence_min(0.0));
     }
 
     #[test]

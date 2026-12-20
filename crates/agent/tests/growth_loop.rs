@@ -1419,3 +1419,645 @@ fn last_seen_is_updated_only_when_the_person_is_currently_visible() {
     assert_eq!(s.last_seen["r2"].locale, "loc_a");
     assert_eq!(s.last_seen["r2"].at, 455.0);
 }
+
+fn lesson_condition(
+    field: &str,
+    operator: protocol::ConditionOperator,
+    value: serde_json::Value,
+) -> protocol::LessonConditionView {
+    protocol::LessonConditionView {
+        kind: protocol::LessonConditionKind::Situation,
+        field: field.into(),
+        operator,
+        value,
+        description: String::new(),
+    }
+}
+
+fn lesson_revision(
+    lesson_id: &str,
+    action: protocol::LessonRevisionAction,
+) -> protocol::LessonRevisionView {
+    protocol::LessonRevisionView {
+        lesson_id: lesson_id.into(),
+        action,
+        source: protocol::LessonRevisionSource::Consolidation,
+        new_applicable_when: Vec::new(),
+        new_not_applicable_when: Vec::new(),
+        new_text: None,
+        split_into: Vec::new(),
+        merge_with: Vec::new(),
+        new_confidence: None,
+        rationale: String::new(),
+        evidence: Vec::new(),
+        survival_context: false,
+    }
+}
+
+#[test]
+fn calibration_trust_baseline_blends_new_mental_models_only_when_enabled() {
+    use agent::notebook::{apply_reflection, ReflectionBatch, ReflectionUpdate};
+    use agent::session::Session;
+    let mut w = world();
+    w.spawn("r2", "小禾", "loc_a").unwrap();
+    let batch = || ReflectionBatch {
+        from: 0,
+        through: 1,
+        day: 0,
+        event_ids: vec![1],
+        reason: "测试信任基线".into(),
+    };
+    let update = || -> ReflectionUpdate {
+        serde_json::from_value(json!({
+            "through_event": 1,
+            "summary": "观察小禾",
+            "notes": [],
+            "mental_model_updates": [{
+                "target": "r2", "goal_guess": "找水", "goal_confidence": 0.5,
+                "knowledge_guess": [], "trust": 0.2, "hostility": 0.0,
+                "deception_risk": 0.0, "evidence": []
+            }]
+        }))
+        .unwrap()
+    };
+    let mut s = Session::new(1, "r1", "先观察");
+    s.notebook.request = Some(batch());
+    apply_reflection(&w, &mut s, update()).unwrap();
+    assert_eq!(s.mental_models["r2"].trust, 0.2);
+
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_calibration_feedback: true,
+        ..Default::default()
+    });
+    let mut s = Session::new(1, "r1", "先观察");
+    s.personality.trust_baseline = 0.8;
+    s.notebook.request = Some(batch());
+    apply_reflection(&w, &mut s, update()).unwrap();
+    // 0.5*0.2 + 0.5*(2*0.8-1) = 0.4
+    assert!((s.mental_models["r2"].trust - 0.4).abs() < 1e-6);
+}
+
+#[test]
+fn calibration_failures_retry_twice_then_give_up() {
+    let (mut w, mut r, consolidation) = consolidation_after_post_lesson();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "consolidation",
+            "submit_consolidation_v2",
+            json!({
+                "consolidation_record": {
+                    "period_summary": "整理",
+                    "new_lessons": [{
+                        "lesson_id":"l1","text":"先确认再走",
+                        "applicable_when":[{"kind":"situation","field":"locale","operator":"==","value":"loc_a"}],
+                        "not_applicable_when":[],"confidence":0.6,"generation":0
+                    }],
+                    "lesson_revisions": [], "meta_lessons": [], "usage_updates": []
+                }
+            })
+        )]
+    ));
+    r.drain_trace();
+    for attempt in 1..=3 {
+        let q = request(&mut r, &mut w);
+        assert_eq!(
+            q.stamp.kind,
+            protocol::RequestKind::Calibration,
+            "第 {attempt} 次校准请求"
+        );
+        assert!(reply_with(
+            &mut r,
+            &mut w,
+            &q,
+            "",
+            vec![tool_call(
+                "bad-calibration",
+                "submit_calibration",
+                json!({})
+            )]
+        ));
+    }
+    let s = r.session("r1").unwrap();
+    assert_eq!(s.calibration_failures, 0);
+    assert!(!s.needs_calibration);
+    let trace = r.drain_trace();
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "calibration_gave_up"));
+    let rest = r.poll(&mut w, true);
+    assert!(rest
+        .iter()
+        .all(|q| q.stamp.kind != protocol::RequestKind::Calibration));
+}
+
+#[test]
+fn successful_outcomes_resets_each_meta_learning_period() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察再判断");
+    s.behavior.successful_outcomes = 5;
+    s.meta_learning_period_count = 2;
+    s.reset_meta_learning_period();
+    assert_eq!(s.behavior.successful_outcomes, 0);
+    assert_eq!(s.meta_learning_period_count, 0);
+}
+
+#[test]
+fn lessons_are_capped_and_prune_keeps_pinned_ones() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "经验有上限");
+    for i in 0..46 {
+        let mut lesson = structured_lesson(&format!("l{i}"), &format!("第 {i} 条经验先确认再行动"));
+        lesson.status = protocol::LessonStatus::Supported;
+        lesson.confidence = 0.7;
+        lesson.updated_at = f64::from(i);
+        s.lessons.insert(lesson.lesson_id.clone(), lesson);
+    }
+    let mut dead = structured_lesson("dead", "已经过时的旧经验");
+    dead.status = protocol::LessonStatus::Retired;
+    s.lessons.insert("dead".into(), dead);
+    s.meta_unstable_flags.insert("dead".into());
+    let mut pinned = structured_lesson("pinned", "正在修正的旧经验");
+    pinned.status = protocol::LessonStatus::Retired;
+    s.lessons.insert("pinned".into(), pinned);
+    s.pending_revisions.push(lesson_revision(
+        "pinned",
+        protocol::LessonRevisionAction::Refine,
+    ));
+    s.pending_revisions.push(lesson_revision(
+        "ghost",
+        protocol::LessonRevisionAction::Refine,
+    ));
+    let mut candidate = structured_lesson("cand", "还没验证的新经验");
+    candidate.status = protocol::LessonStatus::Candidate;
+    s.lessons.insert("cand".into(), candidate);
+    assert_eq!(s.lessons.len(), 49);
+    s.prune_lessons(100.0);
+    assert_eq!(s.lessons.len(), 48);
+    assert!(!s.lessons.contains_key("dead"));
+    assert!(s.lessons.contains_key("pinned"));
+    assert!(s.lessons.contains_key("cand"));
+    assert!(!s.meta_unstable_flags.contains("dead"));
+    assert!(s.pending_revisions.iter().all(|r| r.lesson_id == "pinned"));
+}
+
+#[test]
+fn lesson_status_transitions_are_checked_and_retired_lessons_stay_put() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "状态守规矩");
+    let mut retired = structured_lesson("old", "已经退休的经验");
+    retired.status = protocol::LessonStatus::Retired;
+    s.lessons.insert("old".into(), retired);
+    assert!(!s.mark_lesson_misapplied("old", "o1", 10.0));
+    assert_eq!(s.lessons["old"].status, protocol::LessonStatus::Retired);
+
+    let mut candidate = structured_lesson("c", "候选中先确认");
+    candidate.status = protocol::LessonStatus::Candidate;
+    candidate.confidence = 0.3;
+    candidate.applicable_when = vec![lesson_condition(
+        "locale",
+        protocol::ConditionOperator::Equal,
+        json!("loc_a"),
+    )];
+    s.lessons.insert("c".into(), candidate);
+    s.apply_consolidation_v2(
+        "整理",
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        vec![
+            // 一句话不能把候选升成已支持。
+            protocol::LessonUsageUpdateView {
+                lesson_id: "c".into(),
+                helpful: 1,
+                neutral: 0,
+                harmful: 0,
+                new_status: Some(protocol::LessonStatus::Supported),
+            },
+            // 已经退休的不能被整理统计标成不稳。
+            protocol::LessonUsageUpdateView {
+                lesson_id: "old".into(),
+                helpful: 0,
+                neutral: 1,
+                harmful: 1,
+                new_status: Some(protocol::LessonStatus::Unstable),
+            },
+        ],
+        20.0,
+    );
+    assert_eq!(s.lessons["c"].status, protocol::LessonStatus::Candidate);
+    assert_eq!(s.lessons["old"].status, protocol::LessonStatus::Retired);
+
+    s.lessons.get_mut("c").unwrap().status = protocol::LessonStatus::Weakened;
+    s.apply_lesson_lifecycle(
+        "审计",
+        vec![
+            agent::growth::LessonTransition {
+                lesson_id: "c".into(),
+                to_status: protocol::LessonStatus::Supported,
+                reason: String::new(),
+                evidence: Vec::new(),
+            },
+            agent::growth::LessonTransition {
+                lesson_id: "old".into(),
+                to_status: protocol::LessonStatus::Unstable,
+                reason: String::new(),
+                evidence: Vec::new(),
+            },
+        ],
+        30.0,
+    );
+    assert_eq!(s.lessons["c"].status, protocol::LessonStatus::Weakened);
+    assert_eq!(s.lessons["old"].status, protocol::LessonStatus::Retired);
+}
+
+#[test]
+fn lessons_for_context_filters_status_conditions_and_quota() {
+    use agent::session::{LessonContextKind, Session};
+    let mut s = Session::new(1, "r1", "带着教训走路");
+    let mut supported = structured_lesson("supported", "在甲地饮水桶旁先确认再喝水");
+    supported.status = protocol::LessonStatus::Supported;
+    supported.confidence = 0.8;
+    supported.applicable_when = vec![lesson_condition(
+        "locale",
+        protocol::ConditionOperator::Equal,
+        json!("loc_a"),
+    )];
+    let mut blocked = structured_lesson("blocked", "阴天不出门");
+    blocked.status = protocol::LessonStatus::Supported;
+    blocked.confidence = 0.9;
+    blocked.not_applicable_when = vec![lesson_condition(
+        "locale",
+        protocol::ConditionOperator::Equal,
+        json!("loc_a"),
+    )];
+    let mut unstable = structured_lesson("unstable", "别靠近水源");
+    unstable.status = protocol::LessonStatus::Unstable;
+    unstable.confidence = 0.9;
+    let mut weakened = structured_lesson("weakened", "先观察再动");
+    weakened.status = protocol::LessonStatus::Weakened;
+    let mut candidate = structured_lesson("candidate", "在甲地先试试看水桶");
+    candidate.status = protocol::LessonStatus::Candidate;
+    candidate.confidence = 0.3;
+    let mut meta = structured_lesson("meta", "先分清情境再套用经验");
+    meta.origin = protocol::LessonOrigin::Meta;
+    meta.status = protocol::LessonStatus::Supported;
+    meta.confidence = 0.9;
+    let mut speculative = structured_lesson("spec", "凭空的经验");
+    speculative.speculative = true;
+    speculative.status = protocol::LessonStatus::Candidate;
+    for lesson in [
+        supported,
+        blocked,
+        unstable,
+        weakened,
+        candidate,
+        meta,
+        speculative,
+    ] {
+        s.lessons.insert(lesson.lesson_id.clone(), lesson);
+    }
+    for i in 0..4 {
+        let mut extra = structured_lesson(&format!("extra{i}"), &format!("甲地第 {i} 条候选"));
+        extra.status = protocol::LessonStatus::Candidate;
+        extra.confidence = 0.4;
+        s.lessons.insert(extra.lesson_id.clone(), extra);
+    }
+    let observation = json!({"locale":"loc_a","body":{"water":{"value":40.0}}});
+    let main = s.lessons_for_context(&observation, 6, LessonContextKind::Main);
+    let main_ids: Vec<&str> = main.iter().map(|l| l.lesson_id.as_str()).collect();
+    assert!(main_ids.contains(&"supported"));
+    assert!(
+        !main_ids.contains(&"blocked"),
+        "not_applicable_when 命中的要排除"
+    );
+    assert!(!main_ids.contains(&"unstable"));
+    assert!(!main_ids.contains(&"weakened"));
+    assert!(!main_ids.contains(&"meta"), "主决策不带元教训");
+    assert!(!main_ids.contains(&"spec"), "主决策不带无条件的猜测教训");
+    assert!(
+        main.iter()
+            .filter(|lesson| lesson.status == protocol::LessonStatus::Candidate)
+            .count()
+            <= 2,
+        "候选教训最多两条"
+    );
+    let pre = s.lessons_for_context(&observation, 10, LessonContextKind::PreReflection);
+    let pre_ids: Vec<&str> = pre.iter().map(|l| l.lesson_id.as_str()).collect();
+    assert!(pre_ids.contains(&"meta"));
+    assert!(pre_ids.contains(&"spec"));
+    assert!(!pre_ids.contains(&"blocked"));
+    assert!(!pre_ids.contains(&"unstable"));
+}
+
+#[test]
+fn lesson_similar_does_not_merge_short_or_unrelated_texts() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "别乱合并");
+    s.add_pending_lesson("先确认状态再行动", "o1", 1.0);
+    s.add_pending_lesson("先确认状态再行动吧", "o2", 2.0);
+    assert_eq!(s.pending_lessons.len(), 1);
+    assert_eq!(s.pending_lessons[0].repeated, 2);
+    s.add_pending_lesson("先确认", "o3", 3.0);
+    assert_eq!(s.pending_lessons.len(), 2);
+    s.add_pending_lesson("先确认状态再行动", "o4", 4.0);
+    assert_eq!(s.pending_lessons.len(), 2);
+    assert_eq!(s.pending_lessons[0].repeated, 3);
+}
+
+fn reflection_call_with_lessons(
+    calls: Vec<serde_json::Value>,
+    referenced: Vec<&str>,
+) -> agent::conversation::ToolCall {
+    let applicability: Vec<serde_json::Value> = referenced
+        .iter()
+        .map(|id| {
+            json!({
+                "lesson_id": id,
+                "verdict": "applicable",
+                "matched_conditions": [],
+                "reason": "情境匹配",
+                "confidence": 0.9
+            })
+        })
+        .collect();
+    let usage: Vec<serde_json::Value> = referenced
+        .iter()
+        .map(|id| json!({"lesson_id": id, "usage": "direct_guidance", "how": "照做"}))
+        .collect();
+    tool_call(
+        "self-review-lessons",
+        "submit_action_reflection",
+        json!({
+            "internal_thought": "按经验来。",
+            "reflection": {
+                "self_question": "眼下符合条件吗？",
+                "predicted_outcome": "更稳。",
+                "goal_alignment": "high",
+                "risk": "low",
+                "risk_note": "没危险。",
+                "alternative_considered": "无",
+                "correction_needed": false
+            },
+            "decision": {"calls": calls, "confidence": 0.9, "reason": "按计划来。"},
+            "memory_note": "",
+            "referenced_lesson_ids": referenced,
+            "lesson_applicability": applicability,
+            "lesson_usage_plan": usage
+        }),
+    )
+}
+
+#[test]
+fn closed_loop_injects_filtered_lessons_and_ignores_unreferenced_effects() {
+    let mut w = world();
+    w.set_features(protocol::FeatureFlags {
+        growth: true,
+        growth_post_review_v2: true,
+        growth_pre_reflection_v3: true,
+        growth_pending_lessons: true,
+        growth_consolidation_v2: true,
+        growth_stage1_enabled: true,
+        growth_candidate_acceleration: true,
+        growth_lesson_injection: true,
+        ..Default::default()
+    });
+    let mut r = reviewing_runtime(&mut w);
+    let stay = |key: &str| {
+        tool_call(
+            key,
+            "run_actions",
+            json!({"actions":[{"intent":{"verb":"停留","duration_minutes":2}}]}),
+        )
+    };
+    // 第 1 轮：生活 → 自省 → 归因，让整理把教训与记忆候选入库。
+    let q = life_request(&mut r, &mut w);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q,
+        "先歇一会儿",
+        vec![stay("draft-stay")]
+    ));
+    let review = request(&mut r, &mut w);
+    let body: serde_json::Value =
+        serde_json::from_str(&review.messages.last().unwrap().content).unwrap();
+    assert!(body["structured_lessons"].as_array().unwrap().is_empty());
+    let confirm: Vec<serde_json::Value> = body["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &review,
+        "",
+        vec![reflection_call(confirm, false)]
+    ));
+    w.step(3.0);
+    assert!(r.poll(&mut w, true).is_empty());
+    let post = request(&mut r, &mut w);
+    assert_eq!(post.stamp.kind, protocol::RequestKind::PostActionReviewV2);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &post,
+        "",
+        vec![tool_call(
+            "post-v2",
+            "submit_post_review_v2",
+            json!({
+                "outcome_record": {
+                    "summary": "歇了一会儿",
+                    "prediction_accuracy": "accurate",
+                    "goal_progress": "advanced",
+                    "goal_note": "状态回暖",
+                    "unexpected_effects": [],
+                    "lesson": "停留前先确认状态",
+                    "confidence_delta": 0.05,
+                    "failure_attribution": {"kind":"none","explanation":""},
+                    "lesson_effectiveness": [],
+                    "misapplication_signal": null
+                },
+                "memory_candidate": {"text":"在甲地停留能缓过来","importance":0.6,"tags":["goal"]}
+            })
+        )]
+    ));
+    let consolidation = request(&mut r, &mut w);
+    assert_eq!(
+        consolidation.stamp.kind,
+        protocol::RequestKind::ConsolidationV2
+    );
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &consolidation,
+        "",
+        vec![tool_call(
+            "consolidation",
+            "submit_consolidation_v2",
+            json!({
+                "consolidation_record": {
+                    "period_summary": "整理",
+                    "new_lessons": [
+                        {"lesson_id":"at-loc-a","text":"在甲地先确认状态再行动",
+                         "applicable_when":[{"kind":"situation","field":"locale","operator":"==","value":"loc_a"}],
+                         "not_applicable_when":[],"confidence":0.7,"generation":0},
+                        {"lesson_id":"not-at-loc-a","text":"不在甲地就别先确认状态",
+                         "applicable_when":[],
+                         "not_applicable_when":[{"kind":"situation","field":"locale","operator":"==","value":"loc_a"}],
+                         "confidence":0.7,"generation":0},
+                        {"lesson_id":"unconditional","text":"没有条件的一条经验",
+                         "applicable_when":[],"not_applicable_when":[],"confidence":0.8,"generation":0}
+                    ],
+                    "lesson_revisions": [],
+                    "meta_lessons": [],
+                    "usage_updates": []
+                }
+            })
+        )]
+    ));
+    let s = r.session("r1").unwrap();
+    assert!(s.lessons.contains_key("at-loc-a"));
+    assert!(s.lessons.contains_key("not-at-loc-a"));
+    assert!(s.lessons["unconditional"].speculative);
+    assert!(s.lessons["unconditional"].confidence <= 0.4);
+    assert!(
+        s.memory
+            .records
+            .iter()
+            .any(|m| m.text == "在甲地停留能缓过来"
+                && m.source == protocol::EvidenceSource::Consolidated),
+        "整理时把记忆候选落进长期记忆"
+    );
+    // 整理改动了教训，接着排一次校准；空调整即可结束。
+    let calibration = request(&mut r, &mut w);
+    assert_eq!(calibration.stamp.kind, protocol::RequestKind::Calibration);
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &calibration,
+        "",
+        vec![tool_call(
+            "calibration",
+            "submit_calibration",
+            json!({"calibration_record":{"summary":"保持","adjustments":[],"personality_note":""}})
+        )]
+    ));
+
+    // 第 2 轮：主提示带上过滤后的教训（甲地适用，阴天条件的排除，无条件的假说不进主提示）。
+    let q2 = life_request(&mut r, &mut w);
+    let system = q2.messages[0].content.clone();
+    assert!(
+        system.contains("structured_lessons 是你从经历里提炼出的带条件经验"),
+        "主提示要说明结构化教训怎么用"
+    );
+    let body2: serde_json::Value =
+        serde_json::from_str(&q2.messages.last().unwrap().content).unwrap();
+    let injected: Vec<&str> = body2["structured_lessons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|lesson| lesson["lesson_id"].as_str())
+        .collect();
+    assert!(injected.contains(&"at-loc-a"), "{injected:?}");
+    assert!(!injected.contains(&"not-at-loc-a"), "{injected:?}");
+    assert!(!injected.contains(&"unconditional"), "{injected:?}");
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &q2,
+        "再停一会儿",
+        vec![stay("draft-stay-2")]
+    ));
+    let review2 = request(&mut r, &mut w);
+    let body3: serde_json::Value =
+        serde_json::from_str(&review2.messages.last().unwrap().content).unwrap();
+    let pre_ids: Vec<&str> = body3["structured_lessons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|lesson| lesson["lesson_id"].as_str())
+        .collect();
+    assert!(pre_ids.contains(&"at-loc-a"));
+    assert!(pre_ids.contains(&"unconditional"), "自省还能看无条件的候选");
+    assert!(!pre_ids.contains(&"not-at-loc-a"));
+    let confirm2: Vec<serde_json::Value> = body3["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect();
+    // 自省引用注入过的教训，同时编造一个没注入的编号（应当被丢弃）。
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &review2,
+        "",
+        vec![reflection_call_with_lessons(
+            confirm2,
+            vec!["at-loc-a", "not-at-loc-a", "made-up"]
+        )]
+    ));
+    let s = r.session("r1").unwrap();
+    let referenced: Vec<&str> = s
+        .last_action_reflection
+        .as_ref()
+        .unwrap()
+        .referenced_lessons
+        .iter()
+        .map(|lesson| lesson.lesson_id.as_str())
+        .collect();
+    assert_eq!(referenced, vec!["at-loc-a"]);
+    w.step(3.0);
+    assert!(r.poll(&mut w, true).is_empty());
+    let post2 = request(&mut r, &mut w);
+    assert_eq!(post2.stamp.kind, protocol::RequestKind::PostActionReviewV2);
+    r.drain_trace();
+    assert!(reply_with(
+        &mut r,
+        &mut w,
+        &post2,
+        "",
+        vec![tool_call(
+            "post-v2-2",
+            "submit_post_review_v2",
+            json!({
+                "outcome_record": {
+                    "summary": "又歇了一会儿",
+                    "prediction_accuracy": "accurate",
+                    "goal_progress": "advanced",
+                    "goal_note": "按经验更稳",
+                    "unexpected_effects": [],
+                    "lesson": "",
+                    "confidence_delta": 0.05,
+                    "failure_attribution": {"kind":"none","explanation":""},
+                    "lesson_effectiveness": [
+                        {"lesson_id":"at-loc-a","effect":"helpful","reason":"按条件先确认了状态"},
+                        {"lesson_id":"unconditional","effect":"harmful","reason":"没引用却想怪它"}
+                    ],
+                    "misapplication_signal": null
+                },
+                "memory_candidate": {"text":"","importance":0.0,"tags":[]}
+            })
+        )]
+    ));
+    let trace = r.drain_trace();
+    assert!(trace
+        .iter()
+        .any(|record| record.event == "lesson_effect_ignored_unreferenced"));
+    let s = r.session("r1").unwrap();
+    assert_eq!(s.lessons["at-loc-a"].usage_stats.helpful, 1);
+    assert!(!s.lessons["at-loc-a"].evidence_for.is_empty());
+    assert_eq!(s.lessons["unconditional"].usage_stats.harmful, 0);
+    assert_eq!(
+        s.lessons["unconditional"].status,
+        protocol::LessonStatus::Candidate
+    );
+}
