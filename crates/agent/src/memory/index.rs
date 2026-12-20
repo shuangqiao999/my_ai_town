@@ -101,11 +101,18 @@ impl MemoryIndex {
         self.sync(actor, store)?;
         let kind = query.kind.map(|k| crate::labels::wire_name(&k));
         let limit = query.effective_limit();
+        // 文本查询按命中密度（命中次数 / 文本字数）排序，让最贴题的记录先出；
+        // 没有文本查询或空串时相关度为 0，回退到原来的保护/内容/置信/时间顺序。
         let mut statement = self.db.prepare("SELECT m.id FROM memories m WHERE actor=?1
             AND length(trim(text)) > 0 AND status != 'superseded' AND (?2 IS NULL OR instr(lower(text),lower(?2)) > 0)
             AND (?3 IS NULL OR kind=?3) AND (?4 IS NULL OR at>=?4) AND (?5 IS NULL OR at<=?5)
             AND (?6 IS NULL OR EXISTS(SELECT 1 FROM objects o WHERE o.actor=m.actor AND o.memory_id=m.id AND o.object=?6))
-            ORDER BY protected DESC, content DESC, confidence DESC, at DESC, id DESC LIMIT ?7").map_err(sql("准备查询"))?;
+            ORDER BY
+                CASE WHEN ?2 IS NOT NULL AND length(?2) > 0 THEN
+                    CAST(length(lower(text)) - length(replace(lower(text), lower(?2), '')) AS REAL)
+                        / (length(lower(?2)) * (length(lower(text)) + 10))
+                ELSE 0.0 END DESC,
+                protected DESC, content DESC, confidence DESC, at DESC, id DESC LIMIT ?7").map_err(sql("准备查询"))?;
         let ids = statement
             .query_map(
                 params![

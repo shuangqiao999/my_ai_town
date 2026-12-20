@@ -242,3 +242,49 @@ fn reflection_without_readings_offers_no_read_content_and_a_wrong_lookup_keeps_t
     assert!(book.request.is_none());
     assert_eq!(book.through_event, batch.through);
 }
+
+#[test]
+fn memory_search_ranks_hits_by_relevance_and_paginates_the_ranked_order() {
+    use agent::notebook::{search_in, Documents, SearchQuery};
+    use std::collections::BTreeMap;
+    let docs: Documents = BTreeMap::from([
+        (
+            "notes/summary.md".to_string(),
+            "今天在水桶旁边停留了一会儿，后来又去别处走了走。\n水桶边上很凉。".to_string(),
+        ),
+        (
+            "people/friend.md".to_string(),
+            "水桶：记得先装满水桶再出门。".to_string(),
+        ),
+        ("places/well.md".to_string(), "井边有一只水桶。".to_string()),
+    ]);
+    let query = |offset, limit, directory: &str| SearchQuery {
+        query: "水桶".into(),
+        directory: directory.into(),
+        offset,
+        limit,
+    };
+    let result = search_in(&docs, query(0, 8, "")).unwrap();
+    let matches = result["matches"].as_array().unwrap();
+    assert_eq!(result["total"], 4);
+    // 同一行命中两次并位于行首的最相关；行首一次命中次之；同分时按路径与行号稳定排序。
+    assert_eq!(matches[0]["path"], "people/friend.md");
+    assert_eq!(matches[1]["path"], "notes/summary.md");
+    assert_eq!(matches[1]["line"], 2);
+    assert_eq!(matches[2]["path"], "places/well.md");
+    assert_eq!(matches[3]["path"], "notes/summary.md");
+    assert_eq!(matches[3]["line"], 1);
+    // 分页作用在排序后的命中列表上。
+    let page = search_in(&docs, query(1, 2, "")).unwrap();
+    assert_eq!(page["total"], 4);
+    let page_matches = page["matches"].as_array().unwrap();
+    assert_eq!(page_matches.len(), 2);
+    assert_eq!(page_matches[0]["path"], "notes/summary.md");
+    assert_eq!(page_matches[1]["path"], "places/well.md");
+    assert_eq!(page["next_offset"], 3);
+    // 目录过滤与校验不变。
+    let filtered = search_in(&docs, query(0, 8, "people/")).unwrap();
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["matches"][0]["path"], "people/friend.md");
+    assert!(search_in(&docs, query(0, 8, "../")).is_err());
+}

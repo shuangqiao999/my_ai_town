@@ -948,3 +948,47 @@ fn a_planned_stay_ends_when_someone_from_the_goals_shows_up() {
     let group = w.action_group("r1", "a1-1").unwrap();
     assert_eq!(group.status, protocol::GroupStatus::Interrupted);
 }
+
+#[test]
+fn recall_orders_text_matches_by_relevance_and_keeps_old_order_without_text() {
+    use agent::memory::MemoryStore;
+    let mut store = MemoryStore::default();
+    // A：短文本里两次命中「水桶」，旧且置信低。
+    store.write_consolidated("r1", "水桶水桶".into(), 0.3, Vec::new(), Vec::new(), 10.0);
+    // B：长文本里一次命中「水桶」，新且置信高。
+    let long = format!("{}水桶{}", "前文".repeat(30), "后文".repeat(30));
+    let long_chars = long.chars().count();
+    assert!(long_chars >= 40);
+    store.write_consolidated("r1", long, 0.9, Vec::new(), Vec::new(), 100.0);
+    let mut index = MemoryIndex::new().unwrap();
+    let text_hits = index
+        .recall(
+            "r1",
+            &store,
+            &RecallQuery {
+                text: Some("水桶".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(text_hits.len(), 2);
+    assert_eq!(text_hits[0].text, "水桶水桶", "文本更密的相关记录排前");
+    let plain = index.recall("r1", &store, &RecallQuery::default()).unwrap();
+    assert_eq!(
+        plain[0].text.chars().count(),
+        long_chars,
+        "无文本查询保持原排序"
+    );
+    let empty = index
+        .recall(
+            "r1",
+            &store,
+            &RecallQuery {
+                text: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(empty.len(), 2, "空查询不报错，匹配全部");
+    assert_eq!(empty[0].text.chars().count(), long_chars);
+}

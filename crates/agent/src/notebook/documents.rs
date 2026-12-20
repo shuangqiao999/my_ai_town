@@ -242,29 +242,53 @@ pub fn search_in(docs: &Documents, q: SearchQuery) -> Result<Value, String> {
         ));
     }
     let needle = q.query.to_lowercase();
-    let mut hits = Vec::new();
+    let mut hits: Vec<(f64, String, usize, Value)> = Vec::new();
     for (path, text) in docs {
         if !path.starts_with(&q.directory) {
             continue;
         }
         let mut offset = 0;
         for (line_number, line) in text.lines().enumerate() {
-            if let Some(byte_pos) = line.to_lowercase().find(&needle) {
+            let lower = line.to_lowercase();
+            if let Some(byte_pos) = lower.find(&needle) {
                 // 片段保留命中附近文字；offset 是字符偏移，可继续读取完整事件。
-                let pos = line.to_lowercase()[..byte_pos].chars().count();
+                let pos = lower[..byte_pos].chars().count();
                 let start = pos.saturating_sub(80);
-                hits.push(json!({
-                    "path": path,
-                    "line": line_number + 1,
-                    "offset": offset + start,
-                    "snippet": line.chars().skip(start).take(360).collect::<String>()
-                }));
+                // 轻量相关度：命中次数越多、行首命中、行越短越靠前；同分按路径与行号稳定排序。
+                let count = lower.matches(&needle).count().max(1);
+                let starts = lower
+                    .trim_start_matches([' ', '\t', '-', '*', '#', '>'])
+                    .starts_with(&needle);
+                let chars = line.chars().count().max(1) as f64;
+                let score =
+                    count as f64 * 2.0 + if starts { 2.0 } else { 0.0 } + count as f64 / chars;
+                hits.push((
+                    score,
+                    path.clone(),
+                    line_number + 1,
+                    json!({
+                        "path": path,
+                        "line": line_number + 1,
+                        "offset": offset + start,
+                        "snippet": line.chars().skip(start).take(360).collect::<String>()
+                    }),
+                ));
             }
             offset += line.chars().count() + 1;
         }
     }
+    hits.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
     let total = hits.len();
-    let results: Vec<_> = hits.into_iter().skip(q.offset).take(q.limit).collect();
+    let results: Vec<_> = hits
+        .into_iter()
+        .skip(q.offset)
+        .take(q.limit)
+        .map(|(_, _, _, hit)| hit)
+        .collect();
     let end = q.offset + results.len();
     Ok(json!({
         "matches": results,
