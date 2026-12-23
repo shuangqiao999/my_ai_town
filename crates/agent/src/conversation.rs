@@ -82,6 +82,9 @@ pub struct ModelReply {
     pub thought: String,
     pub calls: Vec<ToolCall>,
     pub usage: Option<Usage>,
+    /// 产出这条回复的模型名；由 host 在工作线程回填，供运行器按模型区分学习信号的权重。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 impl ModelReply {
@@ -120,6 +123,7 @@ impl ModelReply {
             thought,
             calls,
             usage,
+            model: None,
         };
         result.validate()?;
         Ok(result)

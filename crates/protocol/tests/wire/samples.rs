@@ -68,6 +68,7 @@ fn lesson_view(id: &str, text: &str, origin: LessonOrigin) -> LessonView {
             neutral: 0,
             harmful: 0,
             last_referenced_at: Some(431.0),
+            evaluated_by: None,
         },
         status: LessonStatus::Supported,
         created_at: 420.0,

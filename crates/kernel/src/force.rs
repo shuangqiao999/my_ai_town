@@ -55,6 +55,16 @@ impl Force {
         }
     }
 
+    /// 动作目录里的稳定编号；世界观执行门按它查维度。
+    fn action_id(self) -> &'static str {
+        match self {
+            Self::Push => "push",
+            Self::Rob => "rob",
+            Self::Steal => "steal",
+            Self::Loot => "loot",
+        }
+    }
+
     pub(crate) fn of(verb: BuiltinVerb) -> Self {
         Self::from_verb(verb).expect("调用方已按动手的动词分支")
     }
@@ -79,6 +89,7 @@ impl World {
     /// 动手的条件：对方在眼前、不是自己也不是化身；推搡要对方活着；抢、偷要写明对方身上带着的东西、
     /// 自己背包放得下，抢要对方醒着，偷要对方睡着或倒下；搜身要对方死了、身上有自己放得下的东西。
     pub(crate) fn check_force(&self, actor: &str, draft: &ActionDraft, kind: Force) -> Result<()> {
+        crate::action_check::check_worldview(self, actor, kind.action_id())?;
         let label = kind.label();
         let target = draft
             .recipient

@@ -88,6 +88,9 @@ pub struct WorldSnapshot {
     /// 开着的玩法；旧存档没有，按没开读入。没开时不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     game_mode: Option<crate::game_mode::GameMode>,
+    /// 世界观行为倾向；旧存档没有这一项，按默认行为读入。默认时不写。
+    #[serde(default, skip_serializing_if = "protocol::WorldBehavior::is_default")]
+    behavior: protocol::WorldBehavior,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     concealed: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -156,6 +159,7 @@ impl World {
             miracles: self.miracles,
             strangers: self.strangers,
             game_mode: self.game_mode.clone(),
+            behavior: self.behavior,
             concealed: self.concealed.clone(),
             alliances: self.alliances.clone(),
             promises: self.promises.clone(),
@@ -199,6 +203,7 @@ impl World {
         candidate.miracles = snapshot.miracles;
         candidate.strangers = snapshot.strangers;
         candidate.game_mode = snapshot.game_mode.clone();
+        candidate.behavior = snapshot.behavior;
         candidate.concealed = snapshot.concealed.clone();
         candidate.alliances = snapshot.alliances.clone();
         candidate.promises = snapshot.promises.clone();

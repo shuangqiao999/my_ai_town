@@ -31,6 +31,9 @@ pub struct World {
     pub(crate) weather: Option<crate::weather::WeatherState>,
     /// 开着的玩法（game_mode/），随快照保存；没开时为 None。
     pub(crate) game_mode: Option<crate::game_mode::GameMode>,
+    /// 世界观行为倾向（host 从世界设定写入），随快照保存；
+    /// 动作校验按它执行「禁止」规则（action_check.rs 的 check_worldview）。
+    pub(crate) behavior: protocol::WorldBehavior,
     /// 加载时注入的二维自由行走几何，不写入世界快照。
     pub walk_map: Option<std::sync::Arc<crate::avatar::WalkMap>>,
     pub topo: Topology,
@@ -96,6 +99,7 @@ impl World {
         World {
             weather: None,
             game_mode: None,
+            behavior: Default::default(),
             walk_map: None,
             affordances: Affordances::build(&topo),
             contents: ContentState::from_topology(&topo),
@@ -150,6 +154,14 @@ impl World {
     }
     pub fn set_features(&mut self, features: protocol::FeatureFlags) {
         self.features = features;
+    }
+    /// 世界观行为倾向：动作校验按它执行禁止规则。
+    pub fn behavior(&self) -> protocol::WorldBehavior {
+        self.behavior
+    }
+    /// host 在世界设定保存与读档时写入；内核自己不改动。
+    pub fn set_behavior(&mut self, behavior: protocol::WorldBehavior) {
+        self.behavior = behavior;
     }
     pub fn minutes(&self) -> f64 {
         self.minutes

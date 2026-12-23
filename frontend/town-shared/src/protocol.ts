@@ -403,6 +403,7 @@ export interface LessonUsageStatsView {
   neutral: number
   harmful: number
   last_referenced_at?: number
+  evaluated_by?: string
 }
 
 export type LessonOrigin = 'direct' | 'meta'

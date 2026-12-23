@@ -84,12 +84,17 @@ pub fn available_actions(observation: &Value, behavior: &protocol::WorldBehavior
                 "apologize",
                 "reconcile",
             ]);
+            // 亲密与修复行为归浪漫维度：禁止时一并撤下，内核也会拒绝（action_check.rs）。
             if behavior.romance.is_forbidden() {
                 palette.retain(|id| {
-                    !matches!(*id, "confess_love" | "embrace" | "comfort" | "reconcile")
+                    !matches!(
+                        *id,
+                        "confess_love" | "embrace" | "comfort" | "apologize" | "reconcile"
+                    )
                 });
+            } else {
+                palette.push("befriend");
             }
-            palette.extend(["befriend"]);
             if behavior.deception_allowed() {
                 palette.extend(["spread_rumor", "betray"]);
             }

@@ -198,6 +198,7 @@ pub fn parse_thought_reply(response: &Value) -> Result<ModelReply, ModelError> {
         thought,
         calls: Vec::new(),
         usage: crate::conversation::Usage::from_chat_completion(response),
+        model: None,
     })
 }
 

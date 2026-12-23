@@ -47,6 +47,8 @@ pub(super) struct PendingPostReview {
     pub needs_before: Option<NeedSnapshot>,
     pub survival_threats: Option<protocol::SurvivalThreatsView>,
     pub applicable_lessons: Vec<String>,
+    /// 动作终态回执（{"ok":bool,...}）；begin_post_review 时回填，供事后归因与模型归因对账。
+    pub receipt: Value,
 }
 
 impl ResidentRuntime {
@@ -60,6 +62,10 @@ impl ResidentRuntime {
     ) {
         if !world.features().growth || !s.action_reflection || s.in_flight.is_some() {
             return;
+        }
+        // 回填动作终态回执，供事后归因与模型归因对账；clone 一份，result 还要进请求体。
+        if let Some(stored) = self.pending_post_reviews.get_mut(&s.actor_id) {
+            stored.receipt = result.clone();
         }
         let (raw, _) = match observation::observe(world, &s.actor_id, s.cursors.acknowledged) {
             Ok(value) => value,
@@ -119,6 +125,16 @@ impl ResidentRuntime {
                 lessons
             };
             body["structured_lessons"] = json!(lessons);
+            // 本轮真正注入主循环的教训；模型行动时看到的是这些，事后评估据此优先归因。
+            // 交谈回顾不涉及主循环注入，跳过，避免带上上一轮生活决策的旧注入。
+            if !pending.chat {
+                let main_injected: Vec<&protocol::LessonView> = s
+                    .injected_lesson_ids
+                    .iter()
+                    .filter_map(|id| s.lessons.get(id))
+                    .collect();
+                body["main_injected_lessons"] = json!(main_injected);
+            }
             self.queue_growth_request(
                 world,
                 s,
@@ -152,7 +168,8 @@ impl ResidentRuntime {
             || !s.action_reflection
             || s.in_flight.is_some()
             || (world.features().growth_meta_guard
-                && s.behavior.successful_outcomes < self.behavior_rules.meta_learning_min_outcomes)
+                && s.behavior.lifetime_successful_outcomes
+                    < self.behavior_rules.meta_learning_min_outcomes)
         {
             return false;
         }

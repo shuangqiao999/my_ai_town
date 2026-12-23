@@ -6,5 +6,5 @@
   "force_goal_after_idle_rounds": 2,
   "survival_emergency_threshold": 15,
   "survival_critical_threshold": 10,
-  "meta_learning_min_outcomes": 3
+  "meta_learning_min_outcomes": 10
 }

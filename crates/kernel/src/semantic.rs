@@ -125,6 +125,7 @@ pub(crate) fn check(w: &World, actor_id: &str, draft: &ActionDraft) -> Result<In
         .ok_or_else(|| KernelError::action("新动作缺少 action_id"))?;
     let def = ActionDef::by_id(id).ok_or_else(|| KernelError::action(format!("未知动作 {id}")))?;
     ensure_params(draft, def)?;
+    crate::action_check::check_worldview(w, actor_id, id)?;
     no_block(w, actor_id)?;
     match id {
         "snatch" => {

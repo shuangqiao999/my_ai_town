@@ -114,6 +114,9 @@ pub struct LessonUsageStatsView {
     pub harmful: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_referenced_at: Option<f64>,
+    /// 最近一次评估这条教训效果的模型；供按模型区分学习信号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evaluated_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -445,7 +445,7 @@ function lessonRow(lesson: Lesson, merges: Record<string, string> = {}): HTMLEle
     ),
     text(
       'p',
-      `ID ${lesson.lesson_id} · 把握 ${Math.round(lesson.confidence * 100)}% · 引用 ${lesson.usage_stats.referenced} · 有用 ${lesson.usage_stats.helpful} · 不利 ${lesson.usage_stats.harmful}`,
+      `ID ${lesson.lesson_id} · 把握 ${Math.round(lesson.confidence * 100)}% · 引用 ${lesson.usage_stats.referenced} · 有用 ${lesson.usage_stats.helpful} · 不利 ${lesson.usage_stats.harmful}${lesson.usage_stats.evaluated_by ? ` · 评估者 ${lesson.usage_stats.evaluated_by}` : ''}`,
       'dim'
     )
   )

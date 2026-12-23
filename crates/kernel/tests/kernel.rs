@@ -37,3 +37,4 @@ mod social;
 mod temporal_integrity;
 mod walk;
 mod weather;
+mod worldview;

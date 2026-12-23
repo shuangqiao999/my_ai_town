@@ -242,12 +242,39 @@ fn accelerated_candidate_matures_without_counterexamples() {
     let mut s = Session::new(1, "r1", "先观察");
     s.lessons
         .insert("l1".into(), structured_lesson("l1", "先观察再行动"));
+    // 还没到成熟时间，不动。
     assert_eq!(s.promote_matured_candidates(300.0, 300.0), 0);
+    // 时间到了但从没被用过：不转正，避免纯靠时间升级。
+    assert_eq!(s.promote_matured_candidates(301.0, 300.0), 0);
     assert_eq!(s.lessons["l1"].status, protocol::LessonStatus::Candidate);
+    // 真正被用过一次（有用反馈）且没有反例，才转正。
+    s.lessons.get_mut("l1").unwrap().usage_stats.helpful = 1;
     assert_eq!(s.promote_matured_candidates(301.0, 300.0), 1);
     let lesson = &s.lessons["l1"];
     assert_eq!(lesson.status, protocol::LessonStatus::Supported);
     assert!(lesson.confidence >= 0.5);
+}
+
+#[test]
+fn consolidation_decays_cold_lessons_but_not_recently_used() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "经验会淡忘");
+    let mut cold = structured_lesson("cold", "很久没用的经验");
+    cold.status = protocol::LessonStatus::Supported;
+    cold.confidence = 0.6;
+    cold.updated_at = 1.0;
+    s.lessons.insert("cold".into(), cold);
+    let mut warm = structured_lesson("warm", "最近还在用的经验");
+    warm.status = protocol::LessonStatus::Supported;
+    warm.confidence = 0.6;
+    warm.updated_at = 1.0;
+    warm.usage_stats.last_referenced_at = Some(9000.0);
+    s.lessons.insert("warm".into(), warm);
+    // 整理触发遗忘曲线：冷教训掉一点置信度，刚被引用过的不动。
+    s.apply_consolidation_v2("", Vec::new(), Vec::new(), Vec::new(), Vec::new(), 9000.0);
+    assert!(s.lessons["cold"].confidence < 0.6);
+    assert!(s.lessons["cold"].confidence >= 0.55);
+    assert_eq!(s.lessons["warm"].confidence, 0.6);
 }
 
 #[test]
@@ -1771,10 +1798,13 @@ fn successful_outcomes_resets_each_meta_learning_period() {
     use agent::session::Session;
     let mut s = Session::new(1, "r1", "先观察再判断");
     s.behavior.successful_outcomes = 5;
+    s.behavior.lifetime_successful_outcomes = 12;
     s.meta_learning_period_count = 2;
     s.reset_meta_learning_period();
     assert_eq!(s.behavior.successful_outcomes, 0);
     assert_eq!(s.meta_learning_period_count, 0);
+    // 元学习门槛看终身累计的成功数，不随整理周期清零。
+    assert_eq!(s.behavior.lifetime_successful_outcomes, 12);
 }
 
 #[test]

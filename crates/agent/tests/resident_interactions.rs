@@ -992,3 +992,40 @@ fn recall_orders_text_matches_by_relevance_and_keeps_old_order_without_text() {
     assert_eq!(empty.len(), 2, "空查询不报错，匹配全部");
     assert_eq!(empty[0].text.chars().count(), long_chars);
 }
+
+#[test]
+fn forgetting_retires_old_low_importance_memories_only() {
+    use agent::memory::MemoryStore;
+    let mut store = MemoryStore::default();
+    // 旧且不太重要：该被遗忘。
+    store.write_consolidated(
+        "r1",
+        "很久以前的小认知".into(),
+        0.3,
+        Vec::new(),
+        Vec::new(),
+        100.0,
+    );
+    // 旧但重要：留下。
+    store.write_consolidated(
+        "r1",
+        "很久以前的重要认知".into(),
+        0.8,
+        Vec::new(),
+        Vec::new(),
+        100.0,
+    );
+    // 新且不太重要：还没到遗忘时间，留下。
+    store.write_consolidated(
+        "r1",
+        "最近的小认知".into(),
+        0.3,
+        Vec::new(),
+        Vec::new(),
+        49000.0,
+    );
+    assert_eq!(store.forget_stale(50000.0), 1);
+    assert_eq!(store.records[0].status, protocol::MemoryStatus::Superseded);
+    assert_eq!(store.records[1].status, protocol::MemoryStatus::Active);
+    assert_eq!(store.records[2].status, protocol::MemoryStatus::Active);
+}

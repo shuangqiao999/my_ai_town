@@ -123,6 +123,10 @@ impl ResidentRuntime {
             usage: env.reply.as_ref().ok().and_then(|r| r.usage),
         };
         self.settle_usage(world, s, &round, &env);
+        // 记下产出本条回复的模型，供学习信号按模型区分可信度。
+        if let Some(model) = env.reply.as_ref().ok().and_then(|r| r.model.clone()) {
+            s.last_model = Some(model);
+        }
         if round.kind == RequestKind::AutopilotThought {
             self.settle_autopilot_thought(world, s, &round, env.reply);
             return true;
@@ -510,6 +514,7 @@ impl ResidentRuntime {
             thought: thought.clone(),
             calls: calls.clone(),
             usage: None,
+            model: None,
         };
         let reviewable = calls.iter().any(|c| {
             matches!(
@@ -573,6 +578,7 @@ impl ResidentRuntime {
                         needs_before: pending.needs_before,
                         survival_threats: pending.survival_threats.clone(),
                         applicable_lessons: pending.applicable_lessons.clone(),
+                        receipt: Value::Null,
                     };
                     self.store_pending_post_review(&s.actor_id, pending.clone());
                     self.begin_post_review(world, s, &pending, result);
@@ -615,6 +621,7 @@ impl ResidentRuntime {
                         needs_before: pending.needs_before,
                         survival_threats: pending.survival_threats.clone(),
                         applicable_lessons: pending.applicable_lessons.clone(),
+                        receipt: Value::Null,
                     },
                 );
             }
@@ -783,6 +790,13 @@ impl ResidentRuntime {
             .iter()
             .map(|lesson| lesson.lesson_id.clone())
             .collect();
+        // 本轮真正注入主循环的教训；模型行动时看到的就是这些，没被 Pre 引用也应给弱信号。
+        // 交谈回顾不涉及主循环注入，不接受基于旧注入编号的效果。
+        let injected: std::collections::BTreeSet<String> = if pending.chat {
+            std::collections::BTreeSet::new()
+        } else {
+            s.injected_lesson_ids.iter().cloned().collect()
+        };
         let pre_applicable: std::collections::BTreeSet<String> = pending
             .pre_view
             .lesson_applicability
@@ -797,8 +811,27 @@ impl ResidentRuntime {
             .map(|item| item.lesson_id.clone())
             .collect();
         for effect in &parsed.outcome_record.lesson_effectiveness {
-            // 只评价行动前真正引用过的教训；没引用的不计效果，也不改状态。
+            // 只评价行动前真正引用过、或本轮真正注入主循环的教训；两者都不是的不计效果。
             if !referenced.contains(&effect.lesson_id) {
+                if injected.contains(&effect.lesson_id) {
+                    // 注入但未被 Pre 引用：记弱信号，不进证据、不促升级。
+                    s.record_lesson_effect_accelerated(
+                        &effect.lesson_id,
+                        effect.effect,
+                        &outcome_id,
+                        false,
+                        at,
+                    );
+                    s.record_lesson_usage_post(
+                        &effect.lesson_id,
+                        effect.effect,
+                        &outcome_id,
+                        at,
+                        &effect.reason,
+                        round.id,
+                    );
+                    continue;
+                }
                 self.record(
                     world,
                     s,
@@ -853,6 +886,52 @@ impl ResidentRuntime {
                 &effect.reason,
                 round.id,
             );
+        }
+        // 回执与模型归因对账：动作失败而模型没归因就补记，动作成功而模型谎称失败只留痕。
+        let receipt_ok = pending.receipt.get("ok").and_then(Value::as_bool);
+        let model_failed = view
+            .failure_attribution
+            .as_ref()
+            .is_some_and(|failure| !matches!(failure.kind, protocol::FailureAttributionKind::None));
+        match (receipt_ok, model_failed) {
+            (Some(false), false) => {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "attribution_missing",
+                        json!({"model": s.last_model.clone(), "ok": false}),
+                    )
+                    .request(round.id),
+                );
+                if view.failure_attribution.as_ref().is_none_or(|failure| {
+                    matches!(failure.kind, protocol::FailureAttributionKind::None)
+                }) {
+                    view.failure_attribution = Some(protocol::FailureAttributionView {
+                        kind: protocol::FailureAttributionKind::ExecutionError,
+                        lesson_id: None,
+                        secondary_kind: None,
+                        explanation: "运行器回执显示动作失败，模型未给出归因；补记为执行错误。"
+                            .into(),
+                    });
+                }
+            }
+            (Some(true), true) => {
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "attribution_overclaimed",
+                        json!({
+                            "model": s.last_model.clone(),
+                            "ok": true,
+                            "kind": view.failure_attribution.as_ref().map(|f| f.kind.as_str())
+                        }),
+                    )
+                    .request(round.id),
+                );
+            }
+            _ => {}
         }
         let model_neglect = parsed
             .outcome_record

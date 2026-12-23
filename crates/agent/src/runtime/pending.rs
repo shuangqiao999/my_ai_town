@@ -122,6 +122,8 @@ impl ResidentRuntime {
         }
         if success && world.features().growth_meta_guard {
             s.behavior.successful_outcomes = s.behavior.successful_outcomes.saturating_add(1);
+            s.behavior.lifetime_successful_outcomes =
+                s.behavior.lifetime_successful_outcomes.saturating_add(1);
         }
         let value = json!({"ok":success,"interaction":item});
         if let Some(pending) = self.pending_post_review(&s.actor_id).cloned() {
@@ -174,6 +176,8 @@ impl ResidentRuntime {
             }
             if world.features().growth_meta_guard {
                 s.behavior.successful_outcomes = s.behavior.successful_outcomes.saturating_add(1);
+                s.behavior.lifetime_successful_outcomes =
+                    s.behavior.lifetime_successful_outcomes.saturating_add(1);
             }
         }
         if s.autopilot.active

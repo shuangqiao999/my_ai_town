@@ -13,6 +13,7 @@ pub struct BehaviorRules {
     pub force_goal_after_idle_rounds: u32,
     pub survival_emergency_threshold: f64,
     pub survival_critical_threshold: f64,
+    /// 元学习门槛：终身累计成功结果至少这么多次才允许二阶学习（看 lifetime_successful_outcomes）。
     pub meta_learning_min_outcomes: u32,
 }
 
@@ -81,6 +82,9 @@ pub struct BehaviorGuard {
     pub speech_guard_rounds: u32,
     #[serde(default)]
     pub successful_outcomes: u32,
+    /// 终身累计的成功结果；元学习门槛看这个，不随整理周期清零。
+    #[serde(default)]
+    pub lifetime_successful_outcomes: u32,
 }
 
 impl BehaviorGuard {

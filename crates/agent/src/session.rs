@@ -35,6 +35,14 @@ const PENDING_META_TRIGGERS_MAX: usize = 8;
 const LESSONS_MAX: usize = 48;
 /// 校准连续失败超过这个次数就放弃本次校准，等下一轮整理再触发。
 pub(crate) const CALIBRATION_RETRIES_MAX: u32 = 2;
+/// 教训超过这个模拟分钟数没被引用也没被更新，就开始按整理周期衰减置信度。
+const LESSON_DECAY_AFTER_MINUTES: f64 = 4320.0;
+/// 每次整理对闲置教训衰减的置信度；衰减是渐进的，靠多个周期慢慢淡忘。
+const LESSON_DECAY_STEP: f64 = 0.04;
+/// 衰减不会把置信度压到这条线以下，给教训留一条靠新证据恢复的路。
+const LESSON_DECAY_FLOOR: f64 = 0.05;
+/// 最近被引用过的教训在这个窗口内免于淘汰，避免把正在用的教训剪掉。
+const LESSON_PRUNE_PROTECT_MINUTES: f64 = 4320.0;
 
 /// 事后评估留下的候选长期记忆：只有整理提炼后才会进入 MemoryStore。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -521,6 +529,9 @@ pub struct Session {
     pub in_flight: Option<RequestStamp>,
     #[serde(default)]
     pub last_request_id: u64,
+    /// 产出最近一条回复的模型名；供学习信号按模型区分可信度，旧存档为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_model: Option<String>,
     #[serde(flatten)]
     pause: Pause,
     #[serde(flatten)]
@@ -570,6 +581,9 @@ pub struct Session {
     /// 最近几次 Pre 对结构化教训的使用反馈；供加速升级和后续审计消费。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lesson_usage_feedback: Vec<protocol::LessonUsageRecordView>,
+    /// 最近一次生活草案发出时注入主循环的教训 ID；供事后评估判定注入是否真的被用到。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub injected_lesson_ids: Vec<String>,
     #[serde(default)]
     pub autopilot: AutopilotState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -675,6 +689,7 @@ impl Session {
             pending: vec![],
             in_flight: None,
             last_request_id: 0,
+            last_model: None,
             pause: Pause::default(),
             tally: Tally::default(),
             cursors: Cursors::default(),
@@ -695,6 +710,7 @@ impl Session {
             memory_candidates: Vec::new(),
             pending_lessons: Vec::new(),
             lesson_usage_feedback: Vec::new(),
+            injected_lesson_ids: Vec::new(),
             autopilot: AutopilotState::default(),
             autopilot_thoughts: Vec::new(),
             survival_neglect_streak: 0,
@@ -758,6 +774,7 @@ impl Session {
             pending: self.pending.clone(),
             in_flight: self.in_flight.clone(),
             last_request_id: self.last_request_id,
+            last_model: self.last_model.clone(),
             pause: self.pause.clone(),
             tally: self.tally.clone(),
             cursors: self.cursors.clone(),
@@ -794,6 +811,7 @@ impl Session {
             memory_candidates: self.memory_candidates.clone(),
             pending_lessons: self.pending_lessons.clone(),
             lesson_usage_feedback: self.lesson_usage_feedback.clone(),
+            injected_lesson_ids: self.injected_lesson_ids.clone(),
             autopilot: self.autopilot.clone(),
             autopilot_thoughts: self.autopilot_thoughts.clone(),
             survival_neglect_streak: self.survival_neglect_streak,
@@ -970,7 +988,7 @@ impl Session {
     pub fn reset_meta_learning_period(&mut self) {
         self.meta_learning_period_count = 0;
         self.meta_quota_noted = false;
-        // 元学习门槛是「本周期至少有几次成功结果」，不是终身累计。
+        // 每周期成功数随周期清零；元学习门槛改看 lifetime_successful_outcomes，终身累计，不在这里清。
         self.behavior.successful_outcomes = 0;
     }
 
@@ -1073,6 +1091,9 @@ impl Session {
             // 二阶整理实际改动了教训，紧接着做一次人格校准。
             self.needs_calibration = true;
         }
+        // 知识生命周期维护：闲置教训渐进淡忘，旧的次要长期记忆退出检索。
+        self.decay_unused_lessons(at);
+        self.memory.forget_stale(at);
         self.prune_lessons(at);
         let lessons = new_lessons
             .iter()
@@ -1304,10 +1325,17 @@ impl Session {
     pub fn promote_matured_candidates(&mut self, now: f64, grace_minutes: f64) -> usize {
         let mut promoted = 0;
         for lesson in self.lessons.values_mut() {
+            // 候选转正要等到真正被用过：至少有一次「有用」或「中性」的使用反馈，
+            // 避免从没被引用过的教训仅靠时间流逝就升级为已支持。
+            let used = lesson
+                .usage_stats
+                .helpful
+                .saturating_add(lesson.usage_stats.neutral);
             if lesson.status == protocol::LessonStatus::Candidate
                 && now - lesson.created_at >= grace_minutes
                 && lesson.evidence_against.is_empty()
                 && lesson.usage_stats.harmful == 0
+                && used >= 1
             {
                 lesson.status = protocol::LessonStatus::Supported;
                 lesson.confidence = lesson.confidence.max(0.5);
@@ -1768,9 +1796,11 @@ impl Session {
         at: f64,
     ) -> bool {
         let lesson_id = self.canonical_lesson_id(lesson_id);
+        let evaluated_by = self.last_model.clone();
         let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return false;
         };
+        lesson.usage_stats.evaluated_by = evaluated_by;
         match effect {
             protocol::LessonEffect::Helpful => {
                 lesson.usage_stats.helpful = lesson.usage_stats.helpful.saturating_add(1);
@@ -1819,9 +1849,11 @@ impl Session {
         at: f64,
     ) -> bool {
         let lesson_id = self.canonical_lesson_id(lesson_id);
+        let evaluated_by = self.last_model.clone();
         let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
             return false;
         };
+        lesson.usage_stats.evaluated_by = evaluated_by;
         match effect {
             protocol::LessonEffect::Helpful => {
                 lesson.usage_stats.helpful = lesson.usage_stats.helpful.saturating_add(1);
@@ -1921,6 +1953,20 @@ impl Session {
         }
         let flat = flatten_observation(observation);
         let context = char_bigrams(&observation.to_string());
+        // 焦点上下文：本轮涉及的地点、人、道具、事件对象和开放目标，比整段原文更聚焦。
+        let focus = char_bigrams(&focused_lesson_context(observation, &self.goals));
+        // 稀有度权重：整库范围内某个二元组出现在多少条教训里，越稀有的词越有区分度。
+        let total = self.lessons.len().max(1) as f64;
+        let mut doc_freq: BTreeMap<(char, char), usize> = BTreeMap::new();
+        for lesson in self.lessons.values() {
+            for gram in char_bigrams(&format!("{} {:?}", lesson.text, lesson.applicable_when)) {
+                *doc_freq.entry(gram).or_insert(0) += 1;
+            }
+        }
+        let idf = |gram: &(char, char)| {
+            let df = doc_freq.get(gram).copied().unwrap_or(0) as f64;
+            (total / (1.0 + df) + 1.0).ln()
+        };
         let mut scored: Vec<(bool, f64, &protocol::LessonView)> = Vec::new();
         for lesson in self.lessons.values() {
             if !matches!(
@@ -1960,7 +2006,19 @@ impl Session {
             } else {
                 grams.intersection(&context).count() as f64 / grams.len() as f64
             };
-            let score = f64::from(condition_hit) * 2.0 + overlap + lesson.confidence;
+            // 焦点稀有度：教训中与本轮焦点共享的词，越稀有越贴合当下；归一到 0..1 作加分。
+            let shared_rarity: f64 = grams
+                .iter()
+                .filter(|gram| focus.contains(*gram))
+                .map(&idf)
+                .sum();
+            let total_rarity: f64 = grams.iter().map(&idf).sum();
+            let rarity = if grams.is_empty() || total_rarity <= 0.0 {
+                0.0
+            } else {
+                (shared_rarity / total_rarity).min(1.0)
+            };
+            let score = f64::from(condition_hit) * 2.0 + overlap + rarity + lesson.confidence;
             scored.push((condition_hit, score, lesson));
         }
         scored.sort_by(|a, b| {
@@ -2001,6 +2059,28 @@ impl Session {
         picked
     }
 
+    /// 遗忘曲线：长期没被引用、也没被新证据更新的教训，每次整理掉一点置信度。
+    /// 只降置信度、不动 updated_at / last_referenced_at，避免把「刚被用过」的教训伪装成新近的；
+    /// 置信度有下限，之后靠新的有用证据还能恢复。
+    fn decay_unused_lessons(&mut self, at: f64) {
+        for lesson in self.lessons.values_mut() {
+            if matches!(
+                lesson.status,
+                protocol::LessonStatus::Retired | protocol::LessonStatus::Rejected
+            ) {
+                continue;
+            }
+            let last_activity = lesson
+                .usage_stats
+                .last_referenced_at
+                .unwrap_or(lesson.updated_at)
+                .max(lesson.updated_at);
+            if at - last_activity >= LESSON_DECAY_AFTER_MINUTES {
+                lesson.confidence = (lesson.confidence - LESSON_DECAY_STEP).max(LESSON_DECAY_FLOOR);
+            }
+        }
+    }
+
     /// 教训库超过上限时按价值淘汰：退休/拒绝最先，其次弱化/不稳，再次候选，最后才动已支持的。
     /// 仍被挂起修正、元学习或待审元教训引用的不淘汰；被淘汰的教训连同悬空引用一起清掉。
     pub fn prune_lessons(&mut self, at: f64) {
@@ -2022,7 +2102,7 @@ impl Session {
                     .map(|pending| pending.lesson_id.clone()),
             )
             .collect();
-        let mut order: Vec<(u8, f64, f64, String)> = self
+        let mut order: Vec<(u8, bool, f64, f64, String)> = self
             .lessons
             .values()
             .filter(|lesson| !pinned.contains(&lesson.lesson_id))
@@ -2033,8 +2113,14 @@ impl Session {
                     protocol::LessonStatus::Candidate => 2,
                     protocol::LessonStatus::Supported => 3,
                 };
+                // 最近被引用过的教训算「还在用」，同一档里排在最后淘汰。
+                let recent = lesson
+                    .usage_stats
+                    .last_referenced_at
+                    .is_some_and(|t| at - t <= LESSON_PRUNE_PROTECT_MINUTES);
                 (
                     rank,
+                    recent,
                     lesson.confidence,
                     lesson.updated_at,
                     lesson.lesson_id.clone(),
@@ -2043,12 +2129,13 @@ impl Session {
             .collect();
         order.sort_by(|a, b| {
             a.0.cmp(&b.0)
-                .then(a.1.total_cmp(&b.1))
+                .then(a.1.cmp(&b.1))
                 .then(a.2.total_cmp(&b.2))
-                .then(a.3.cmp(&b.3))
+                .then(a.3.total_cmp(&b.3))
+                .then(a.4.cmp(&b.4))
         });
         let overflow = self.lessons.len().saturating_sub(LESSONS_MAX);
-        for (rank, _, _, id) in order.into_iter().take(overflow) {
+        for (rank, _, _, _, id) in order.into_iter().take(overflow) {
             let target = self.lesson_merges.get(&id).cloned();
             if let Some(target) = target {
                 for value in self.lesson_merges.values_mut() {
@@ -2712,6 +2799,44 @@ fn flatten_observation(observation: &Value) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
     walk("", observation, &mut out);
     out
+}
+
+/// 教训检索的焦点上下文：本轮涉及的地点、在场的人、眼前道具、事件对象，加上开放目标的地点和标题。
+/// 比整段观察原文更聚焦，减少无关字词对相关性打分的干扰。
+fn focused_lesson_context(observation: &Value, goals: &BTreeMap<String, Goal>) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut push = |value: &Value, key: &str| {
+        if let Some(s) = value[key].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push(s.to_string());
+        }
+    };
+    push(observation, "locale");
+    for person in observation["people_here"].as_array().into_iter().flatten() {
+        push(person, "id");
+        push(person, "name");
+    }
+    for prop in observation["visible_props"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        push(prop, "id");
+        push(prop, "name");
+    }
+    for event in observation["events"].as_array().into_iter().flatten() {
+        for object in event["objects"].as_array().into_iter().flatten() {
+            if let Some(s) = object.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                parts.push(s.to_string());
+            }
+        }
+    }
+    for goal in goals.values().filter(|g| g.status.is_open()) {
+        if let GoalCondition::Action { locale, .. } = &goal.condition {
+            parts.push(locale.clone());
+        }
+        parts.push(goal.title.clone());
+    }
+    parts.join(" ")
 }
 
 fn condition_field_matches(field: &str, path: &str) -> bool {

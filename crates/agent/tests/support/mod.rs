@@ -70,6 +70,7 @@ pub fn model_reply(thought: &str, calls: Vec<ToolCall>) -> ModelReply {
         thought: thought.into(),
         calls,
         usage: None,
+        model: None,
     }
 }
 

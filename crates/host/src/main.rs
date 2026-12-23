@@ -205,6 +205,8 @@ fn restore(store: &mut Option<SaveStore>, world: &mut World) -> Result<Saved, Ho
             )
         }));
         saved.world_settings = restored.world_settings;
+        // 旧存档的快照里没有 behavior：以世界设定为准，读档后写回内核。
+        world.set_behavior(saved.world_settings.behavior);
     }
     println!(
         "[host] 存档 {}：{} · {}",

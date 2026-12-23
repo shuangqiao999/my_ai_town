@@ -52,6 +52,35 @@ pub(crate) fn normalize_drafts(topo: &Topology, drafts: &[ActionDraft]) -> Vec<A
         .collect()
 }
 
+/// 世界观「禁止」规则的内核执行：属于被禁维度的动作执行不了，入队、开始、完成都拒绝。
+/// 规则与 Agent 侧同源于 protocol::WorldBehavior 的 *_allowed（辱骂和财产还要求冲突未被禁），
+/// 动作归类的先例是 agent/src/runtime/action_reflection.rs 的 action_category；新增动作时两处一起改。
+/// 玩家控制的人物（化身、被附身的居民）不受限：世界观约束居民的决策，不约束玩家自己。
+pub(crate) fn check_worldview(w: &World, actor: &str, action_id: &str) -> Result<()> {
+    if w.actors.get(actor).is_some_and(|a| a.player_controlled()) {
+        return Ok(());
+    }
+    let (allowed, label) = match action_id {
+        "push" | "strike" | "threaten" | "feint" | "provoke" | "challenge" | "extort" => {
+            (w.behavior.conflict_allowed(), "冲突对抗")
+        }
+        "snatch" | "rob" | "steal" | "loot" => (w.behavior.property_allowed(), "抢夺偷窃"),
+        "insult" => (w.behavior.insult_allowed(), "辱骂挑衅"),
+        "deceive" | "manipulate" | "spread_rumor" | "betray" | "bribe" => {
+            (w.behavior.deception_allowed(), "欺骗权谋")
+        }
+        "confess_love" | "embrace" | "comfort" | "apologize" | "reconcile" | "befriend" => {
+            (w.behavior.romance_allowed(), "亲密和解")
+        }
+        _ => return Ok(()),
+    };
+    ensure!(
+        allowed,
+        KernelError::action(format!("世界观禁止{label}，这个动作执行不了"))
+    );
+    Ok(())
+}
+
 /// 单条草案 → (Intent, Spot)。`locale` 是这条动作将在哪个处所执行；
 /// 道具可供性对前往、停留和背包操作为 None。
 pub(crate) fn check_draft<'a>(

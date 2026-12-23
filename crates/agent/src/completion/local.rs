@@ -803,6 +803,7 @@ pub fn parse_local_action_reflection(
         thought: String::new(),
         calls: vec![call],
         usage: Usage::from_chat_completion(response),
+        model: None,
     };
     result.validate()?;
     Ok(result)
@@ -844,6 +845,7 @@ pub fn parse_local_growth(
         thought: String::new(),
         calls: vec![call],
         usage: Usage::from_chat_completion(response),
+        model: None,
     };
     result.validate()?;
     Ok(result)
@@ -950,6 +952,7 @@ pub fn parse_local_tool_reply(
         thought: reply.thought,
         calls,
         usage: Usage::from_chat_completion(response),
+        model: None,
     };
     result.validate()?;
     Ok(result)

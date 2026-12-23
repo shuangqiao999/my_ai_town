@@ -11,6 +11,12 @@ pub use index::MemoryIndex;
 
 /// 记忆正文进入提示词或检索结果时的截断长度。
 pub const TEXT_PREVIEW_CHARS: usize = 400;
+/// 整理提炼出的认知超过这个模拟分钟数没再被提炼，就开始按遗忘曲线淡化。
+const MEMORY_FORGET_AFTER_MINUTES: f64 = 43200.0;
+/// 只遗忘重要性不超过这条线的旧认知，重要的留着。
+const MEMORY_FORGET_IMPORTANCE_CEILING: f64 = 0.4;
+/// 每次遗忘把旧认知的重要性折半。
+const MEMORY_FORGET_DECAY: f64 = 0.5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryRecord {
@@ -347,6 +353,31 @@ impl MemoryStore {
             self.retire(|r| r.source == EvidenceSource::Consolidated && r.key == probe.key);
         probe.replaces = replaces;
         self.push(probe);
+    }
+
+    /// 遗忘：长期整理出来的、不太重要又很久没再被提炼的认知，降重要性并退役，退出检索。
+    /// 原始经历（episode/recognition）importance 为 0，不参与遗忘；同一认知若再次被提炼会重新写入，
+    /// 所以遗忘是可恢复的。返回这次遗忘的记录条数。
+    pub fn forget_stale(&mut self, at: f64) -> usize {
+        let mut forgotten = 0;
+        for record in self.records.iter_mut() {
+            if record.status != MemoryStatus::Active
+                || record.source != EvidenceSource::Consolidated
+                || record.importance <= 0.0
+                || record.importance > MEMORY_FORGET_IMPORTANCE_CEILING
+                || at - record.at < MEMORY_FORGET_AFTER_MINUTES
+            {
+                continue;
+            }
+            self.revision += 1;
+            record.status = MemoryStatus::Superseded;
+            record.protected = false;
+            record.importance *= MEMORY_FORGET_DECAY;
+            record.confidence = record.confidence.min(record.importance);
+            record.revision = self.revision;
+            forgotten += 1;
+        }
+        forgotten
     }
 
     pub fn validate(&self, world: &World, actor: &str) -> Result<(), String> {

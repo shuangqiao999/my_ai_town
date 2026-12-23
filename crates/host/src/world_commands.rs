@@ -277,6 +277,8 @@ impl Runtime {
                 next.behavior,
             )?;
         }
+        // 内核同时按新规则执行禁止动作；在途安排已在上面中断，不会带着旧规则继续。
+        self.world.set_behavior(next.behavior);
         self.world_settings = next;
         Ok(())
     }

@@ -111,13 +111,20 @@ impl WorkerPool {
             queued_for_job.fetch_sub(1, Ordering::Relaxed);
             active_for_job.fetch_add(1, Ordering::Relaxed);
             let start = Instant::now();
-            let reply = match mock_delay {
+            let model_name = work.target.model.clone();
+            let mut reply = match mock_delay {
                 Some(delay) => {
                     std::thread::sleep(delay);
                     Ok(mock_reply(&work.request))
                 }
                 None => complete(&work.target, &work.request),
             };
+            // 回填产出回复的模型名，运行器据此按模型区分学习信号的可信度。
+            if let Ok(r) = &mut reply {
+                if r.model.is_none() {
+                    r.model = Some(model_name);
+                }
+            }
             // 主循环已经退出时没有人收结果，丢掉即可。
             let _ = finished.send(WorkResult {
                 actor: work.request.actor_id,
@@ -276,6 +283,7 @@ fn local_reflection_reply(request: &AgentRequest) -> ModelReply {
             }),
         }],
         usage: None,
+        model: None,
     }
 }
 
@@ -327,6 +335,7 @@ fn local_growth_reply(request: &AgentRequest) -> ModelReply {
             arguments,
         }],
         usage: None,
+        model: None,
     }
 }
 
@@ -376,6 +385,7 @@ fn mock_reply(request: &AgentRequest) -> ModelReply {
                 }),
             }],
             usage: None,
+            model: None,
         };
     }
     if let Some(task) = request
@@ -396,6 +406,7 @@ fn mock_reply(request: &AgentRequest) -> ModelReply {
                 }),
             }],
             usage: None,
+            model: None,
         };
     }
     let observation = request
@@ -427,6 +438,7 @@ fn mock_reply(request: &AgentRequest) -> ModelReply {
             arguments,
         }],
         usage: None,
+        model: None,
     }
 }
 

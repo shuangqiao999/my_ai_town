@@ -559,20 +559,27 @@ impl ResidentRuntime {
         if !lessons.is_empty() {
             body.insert("lessons".into(), json!(lessons));
         }
-        if world.features().growth_lesson_injection {
+        // 记下本轮真正注入主循环的教训，事后评估据此判断注入是否被用到。
+        // structured 借用了 s，先收进 owned 的 id 列表并在块内释放，再写回 s。
+        let injected_ids = if world.features().growth_lesson_injection {
             let structured = s.lessons_for_context(
                 &raw_observation,
                 6,
                 crate::session::LessonContextKind::Main,
                 world.game_mode(),
             );
+            let ids: Vec<String> = structured.iter().map(|l| l.lesson_id.clone()).collect();
             if !structured.is_empty() {
                 body.insert(
                     "structured_lessons".into(),
                     json!(structured.into_iter().cloned().collect::<Vec<_>>()),
                 );
             }
-        }
+            ids
+        } else {
+            Vec::new()
+        };
+        s.injected_lesson_ids = injected_ids;
         if let Some(adjustment) = &s.pending_goal_adjustment {
             body.insert("goal_adjustment".into(), json!(adjustment));
         }

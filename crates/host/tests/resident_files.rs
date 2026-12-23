@@ -72,6 +72,7 @@ fn reply(r: &mut ResidentRuntime, w: &mut World, request: &AgentRequest, name: &
                 arguments: args
             }],
             usage: None,
+            model: None,
         }),
         25
     ));
