@@ -406,6 +406,32 @@ export interface LessonUsageStatsView {
   evaluated_by?: string
 }
 
+/** 智慧摘要：从成长记录现算的观察窗口，只给角色卡看，不参与世界行为。 */
+export interface WisdomSummaryView {
+  /** 聚合用的行动回顾条数（有界窗口内） */
+  outcome_count: number
+  /** 滚动预测准确度：回顾里 accurate 的占比，0..1；没有回顾时为 0 */
+  prediction_accuracy: number
+  /** 预测准确度趋势：窗口后一半减前一半，正数表示越来越准；回顾不足两条时为 0 */
+  prediction_trend: number
+  /** 目标进展已知的回顾条数（非 unknown）；为 0 时推进率没有意义 */
+  goal_known_count: number
+  /** 目标推进率：进展已知的回顾里 advanced 的占比 */
+  goal_advance_rate: number
+  lesson_total: number
+  /** 活跃教训数：未被拒绝或退役的 */
+  lesson_active: number
+  /** 活跃教训被评价过效果的次数（helpful + harmful）；为 0 时有用率没有意义 */
+  lesson_evaluated: number
+  /** 教训有用率：活跃教训模型口径的 helpful / (helpful + harmful) */
+  lesson_useful_rate: number
+  /** 活跃教训被引用的总次数 */
+  lesson_referenced: number
+  calibration_count: number
+  /** 最近一次校准各维度 |delta| 之和，看人格漂移的强度 */
+  calibration_recent_drift: number
+}
+
 export type LessonOrigin = 'direct' | 'meta'
 
 export interface LessonView {
@@ -675,6 +701,8 @@ export interface ResidentDetailView {
   outcome_records?: OutcomeRecordView[]
   consolidation_records?: ConsolidationRecordView[]
   calibration_records?: CalibrationRecordView[]
+  /** 智慧摘要：从成长记录现算的观察窗口，只给角色卡显示，不参与世界行为 */
+  wisdom?: WisdomSummaryView
   personality?: PersonalityView
   self_model?: SelfModelView
   pending_goal_adjustment?: PendingGoalAdjustmentView

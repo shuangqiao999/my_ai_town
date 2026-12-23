@@ -41,6 +41,8 @@ const LESSON_DECAY_AFTER_MINUTES: f64 = 4320.0;
 const LESSON_DECAY_STEP: f64 = 0.04;
 /// 衰减不会把置信度压到这条线以下，给教训留一条靠新证据恢复的路。
 const LESSON_DECAY_FLOOR: f64 = 0.05;
+/// 世界锚定否决一次 helpful 自评时的置信度惩罚：动作客观没成功，模型却说教训有用。
+const LESSON_WORLD_ANCHOR_PENALTY: f64 = 0.05;
 /// 最近被引用过的教训在这个窗口内免于淘汰，避免把正在用的教训剪掉。
 const LESSON_PRUNE_PROTECT_MINUTES: f64 = 4320.0;
 
@@ -1021,6 +1023,28 @@ impl Session {
         mut usage_updates: Vec<protocol::LessonUsageUpdateView>,
         at: f64,
     ) -> protocol::ConsolidationRecordView {
+        // 世界观护栏进学习管道：否认身份锚点的教训写不进教训库，整理记录只留真正写进去的。
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: self.worldview_anchors.clone(),
+        };
+        let new_lessons: Vec<protocol::LessonView> = new_lessons
+            .into_iter()
+            .filter(|lesson| {
+                !matches!(
+                    guard.assess(&lesson.text),
+                    crate::worldview::GuardOutcome::Reject(_)
+                )
+            })
+            .collect();
+        let meta_lessons: Vec<protocol::LessonView> = meta_lessons
+            .into_iter()
+            .filter(|lesson| {
+                !matches!(
+                    guard.assess(&lesson.text),
+                    crate::worldview::GuardOutcome::Reject(_)
+                )
+            })
+            .collect();
         for lesson in new_lessons.iter() {
             self.lessons
                 .insert(lesson.lesson_id.clone(), lesson.clone());
@@ -1484,6 +1508,35 @@ impl Session {
         ) {
             return Err("教训状态不允许这类修正".into());
         }
+        // 世界观护栏进学习管道：修正要写进教训库的文本否认身份锚点时，整条修正跳过并留原因。
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: self.worldview_anchors.clone(),
+        };
+        let written: Vec<&str> = match revision.action {
+            protocol::LessonRevisionAction::Refine | protocol::LessonRevisionAction::Merge => {
+                revision
+                    .new_text
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|text| !text.trim().is_empty())
+                    .collect()
+            }
+            protocol::LessonRevisionAction::Split => revision
+                .split_into
+                .iter()
+                .map(String::as_str)
+                .filter(|text| !text.trim().is_empty())
+                .collect(),
+            _ => Vec::new(),
+        };
+        if written.iter().any(|text| {
+            matches!(
+                guard.assess(text),
+                crate::worldview::GuardOutcome::Reject(_)
+            )
+        }) {
+            return Err("文本否认身份锚点，世界观护栏拦截".into());
+        }
         Ok(())
     }
 
@@ -1750,6 +1803,16 @@ impl Session {
         if text.is_empty() {
             return;
         }
+        // 世界观护栏进学习管道：待审教训会进整理提示，否认身份锚点的不进队列。
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: self.worldview_anchors.clone(),
+        };
+        if matches!(
+            guard.assess(text),
+            crate::worldview::GuardOutcome::Reject(_)
+        ) {
+            return;
+        }
         if let Some(existing) = self
             .pending_lessons
             .iter_mut()
@@ -1896,6 +1959,41 @@ impl Session {
         if helpful {
             self.decay_lesson_unapplied(&lesson_id);
         }
+        true
+    }
+
+    /// 世界锚定：模型把教训自评成 helpful，而运行器回执显示动作客观上没成功时，世界否决这次自评——
+    /// 不记模型的 helpful，改记一次中性使用、下调置信度并留下反证；模型给的理由留在调用方的痕迹里。
+    /// 边界（缺反事实评估）：没有「不用这条教训会怎样」的对照，世界锚只能否决、不能验证——
+    /// 动作成功时既不反向加权 helpful 自评，也不把 harmful 自评当成已被世界证实。
+    pub fn anchor_lesson_effect_world(
+        &mut self,
+        lesson_id: &str,
+        outcome_id: &str,
+        at: f64,
+        model_reason: &str,
+    ) -> bool {
+        let lesson_id = self.canonical_lesson_id(lesson_id);
+        let evaluated_by = self.last_model.clone();
+        let Some(lesson) = self.lessons.get_mut(&lesson_id) else {
+            return false;
+        };
+        lesson.usage_stats.evaluated_by = evaluated_by;
+        lesson.usage_stats.neutral = lesson.usage_stats.neutral.saturating_add(1);
+        lesson.confidence = (lesson.confidence - LESSON_WORLD_ANCHOR_PENALTY).clamp(0.0, 1.0);
+        let note = if model_reason.trim().is_empty() {
+            "世界锚：动作未成功，helpful 自评被世界否决".to_string()
+        } else {
+            format!(
+                "世界锚：动作未成功，helpful 自评被世界否决（模型理由：{}）",
+                model_reason.trim()
+            )
+        };
+        push_evidence(
+            &mut lesson.evidence_against,
+            evidence_ref(outcome_id, at, &note),
+        );
+        lesson.updated_at = at;
         true
     }
 

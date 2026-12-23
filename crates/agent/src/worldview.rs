@@ -1,4 +1,5 @@
-//! 世界观护栏骨架：身份锚点只读，先提供判定接口，P1-2 再接入记忆、整理和校准。
+//! 世界观护栏：身份锚点只读。判定接口已接入学习管道——记忆写入、教训库（待审/整理/修正）、
+//! 校准文本和笔记反思都先过这里，否认身份锚点的内容不落盘。
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

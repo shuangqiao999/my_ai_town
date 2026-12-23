@@ -407,6 +407,7 @@ impl ResidentRuntime {
             outcome_records: s.outcome_records.clone(),
             consolidation_records: s.consolidation_records.clone(),
             calibration_records: s.calibration_records.clone(),
+            wisdom: wisdom_summary(s),
             personality: Some(s.personality),
             self_model: Some(s.self_model.clone()),
             pending_goal_adjustment: s.pending_goal_adjustment.clone(),
@@ -576,5 +577,207 @@ impl ResidentRuntime {
                 .then(|| observation::survival_threats_block(world, actor, a, s.autopilot.active))
                 .flatten(),
         })
+    }
+}
+
+/// 智慧摘要：从有界的成长记录现算，回答「这位村民有没有变更聪明」；纯观察，不参与世界行为。
+/// 行动回顾、教训库和校准记录全空时没什么可说，返回 None，前端不显示这一栏。
+fn wisdom_summary(s: &Session) -> Option<protocol::WisdomSummaryView> {
+    let outcome_count = s.outcome_records.len();
+    let calibration_count = s.calibration_records.len();
+    let lesson_total = s.lessons.len();
+    if outcome_count + calibration_count + lesson_total == 0 {
+        return None;
+    }
+    // 预测准确度与趋势：回顾按时间先后存，趋势是后一半减前一半的准确占比。
+    let accurate_rate = |records: &[protocol::OutcomeRecordView]| {
+        if records.is_empty() {
+            return 0.0;
+        }
+        let hits = records
+            .iter()
+            .filter(|record| record.prediction_accuracy == protocol::PredictionAccuracy::Accurate)
+            .count();
+        hits as f64 / records.len() as f64
+    };
+    let prediction_trend = if outcome_count >= 2 {
+        let half = outcome_count / 2;
+        accurate_rate(&s.outcome_records[half..]) - accurate_rate(&s.outcome_records[..half])
+    } else {
+        0.0
+    };
+    // 目标推进率只统计进展已知的回顾；unknown 不参与分母。
+    let known: Vec<&protocol::OutcomeRecordView> = s
+        .outcome_records
+        .iter()
+        .filter(|record| record.goal_progress != protocol::GoalProgress::Unknown)
+        .collect();
+    let goal_advance_rate = if known.is_empty() {
+        0.0
+    } else {
+        known
+            .iter()
+            .filter(|record| record.goal_progress == protocol::GoalProgress::Advanced)
+            .count() as f64
+            / known.len() as f64
+    };
+    // 教训库：活跃指未被拒绝或退役；有用率按模型口径 helpful / (helpful + harmful)。
+    let active: Vec<&protocol::LessonView> = s
+        .lessons
+        .values()
+        .filter(|lesson| {
+            !matches!(
+                lesson.status,
+                protocol::LessonStatus::Rejected | protocol::LessonStatus::Retired
+            )
+        })
+        .collect();
+    let helpful: u32 = active.iter().map(|lesson| lesson.usage_stats.helpful).sum();
+    let harmful: u32 = active.iter().map(|lesson| lesson.usage_stats.harmful).sum();
+    let lesson_evaluated = helpful + harmful;
+    Some(protocol::WisdomSummaryView {
+        outcome_count: outcome_count as u32,
+        prediction_accuracy: round3(accurate_rate(&s.outcome_records)),
+        prediction_trend: round3(prediction_trend),
+        goal_known_count: known.len() as u32,
+        goal_advance_rate: round3(goal_advance_rate),
+        lesson_total: lesson_total as u32,
+        lesson_active: active.len() as u32,
+        lesson_evaluated,
+        lesson_useful_rate: round3(if lesson_evaluated == 0 {
+            0.0
+        } else {
+            helpful as f64 / lesson_evaluated as f64
+        }),
+        lesson_referenced: active
+            .iter()
+            .map(|lesson| lesson.usage_stats.referenced)
+            .sum(),
+        calibration_count: calibration_count as u32,
+        // 校准只看最近一条的各维 |delta| 之和，衡量最近一次人格漂移的强度。
+        calibration_recent_drift: round3(s.calibration_records.last().map_or(0.0, |record| {
+            record
+                .adjustments
+                .iter()
+                .map(|adjustment| adjustment.delta.abs())
+                .sum::<f64>()
+        })),
+    })
+}
+
+fn round3(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome(
+        accuracy: protocol::PredictionAccuracy,
+        progress: protocol::GoalProgress,
+    ) -> protocol::OutcomeRecordView {
+        protocol::OutcomeRecordView {
+            sim_minutes: 1.0,
+            clock: String::new(),
+            summary: String::new(),
+            prediction_accuracy: accuracy,
+            goal_progress: progress,
+            goal_note: String::new(),
+            unexpected_effects: Vec::new(),
+            lesson: String::new(),
+            confidence_delta: 0.0,
+            failure_attribution: None,
+            lesson_effectiveness: Vec::new(),
+            misapplication_signal: None,
+        }
+    }
+
+    fn lesson(id: &str, status: protocol::LessonStatus) -> protocol::LessonView {
+        protocol::LessonView {
+            lesson_id: id.into(),
+            text: "先看再动".into(),
+            applicable_when: Vec::new(),
+            not_applicable_when: Vec::new(),
+            confidence: 0.5,
+            evidence_for: Vec::new(),
+            evidence_against: Vec::new(),
+            usage_stats: Default::default(),
+            status,
+            created_at: 1.0,
+            updated_at: 1.0,
+            parent_lesson_id: None,
+            generation: 0,
+            origin: protocol::LessonOrigin::Direct,
+            speculative: false,
+        }
+    }
+
+    /// 智慧摘要从有界记录现算：预测准确度与趋势、目标推进率、教训有用率、最近校准漂移；
+    /// 什么记录都没有时返回空，前端不显示这一栏。
+    #[test]
+    fn wisdom_summary_computes_rates_and_stays_empty_without_records() {
+        let mut s = Session::new(1, "r1", "先观察");
+        assert!(wisdom_summary(&s).is_none());
+        // 四条回顾：前两条准一半、后两条全准，趋势 +0.5；目标进展有一条 unknown 不进分母。
+        s.push_outcome(outcome(
+            protocol::PredictionAccuracy::Accurate,
+            protocol::GoalProgress::Advanced,
+        ));
+        s.push_outcome(outcome(
+            protocol::PredictionAccuracy::Pessimistic,
+            protocol::GoalProgress::Unknown,
+        ));
+        s.push_outcome(outcome(
+            protocol::PredictionAccuracy::Accurate,
+            protocol::GoalProgress::Advanced,
+        ));
+        s.push_outcome(outcome(
+            protocol::PredictionAccuracy::Accurate,
+            protocol::GoalProgress::Stalled,
+        ));
+        // 活跃教训被评价 3 次（2 有用 1 不利）、引用 3 次；退役教训的统计不进有用率。
+        let mut active = lesson("l1", protocol::LessonStatus::Supported);
+        active.usage_stats.helpful = 2;
+        active.usage_stats.harmful = 1;
+        active.usage_stats.referenced = 3;
+        s.lessons.insert("l1".into(), active);
+        let mut retired = lesson("l2", protocol::LessonStatus::Retired);
+        retired.usage_stats.helpful = 9;
+        s.lessons.insert("l2".into(), retired);
+        // 最近一次校准两维漂移，|0.1| + |-0.05| = 0.15。
+        s.push_calibration(protocol::CalibrationRecordView {
+            sim_minutes: 2.0,
+            clock: String::new(),
+            summary: "微调".into(),
+            adjustments: vec![
+                protocol::CalibrationAdjustmentView {
+                    dimension: "caution".into(),
+                    delta: 0.1,
+                    reason: String::new(),
+                    evidence: String::new(),
+                },
+                protocol::CalibrationAdjustmentView {
+                    dimension: "exploration".into(),
+                    delta: -0.05,
+                    reason: String::new(),
+                    evidence: String::new(),
+                },
+            ],
+            personality_note: String::new(),
+        });
+        let wisdom = wisdom_summary(&s).expect("有记录时不该返回空");
+        assert_eq!(wisdom.outcome_count, 4);
+        assert_eq!(wisdom.prediction_accuracy, 0.75);
+        assert_eq!(wisdom.prediction_trend, 0.5);
+        assert_eq!(wisdom.goal_known_count, 3);
+        assert_eq!(wisdom.goal_advance_rate, 0.667);
+        assert_eq!(wisdom.lesson_total, 2);
+        assert_eq!(wisdom.lesson_active, 1);
+        assert_eq!(wisdom.lesson_evaluated, 3);
+        assert_eq!(wisdom.lesson_useful_rate, 0.667);
+        assert_eq!(wisdom.lesson_referenced, 3);
+        assert_eq!(wisdom.calibration_count, 1);
+        assert_eq!(wisdom.calibration_recent_drift, 0.15);
     }
 }

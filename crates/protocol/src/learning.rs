@@ -631,3 +631,33 @@ pub struct LessonUsageUpdateView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_status: Option<LessonStatus>,
 }
+
+/// 智慧摘要：从行动回顾、教训库和校准记录现算的观察窗口，不新增存储、不参与世界行为。
+/// 用来回答「这位居民有没有变更聪明」，也给世界锚定和校准提供前后对照。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WisdomSummaryView {
+    /// 聚合用的行动回顾条数（有界窗口内）
+    pub outcome_count: u32,
+    /// 滚动预测准确度：回顾里 accurate 的占比，0..1；没有回顾时为 0
+    pub prediction_accuracy: f64,
+    /// 预测准确度趋势：窗口后一半减前一半，正数表示越来越准；回顾不足两条时为 0
+    pub prediction_trend: f64,
+    /// 目标进展已知的回顾条数（非 unknown）；为 0 时推进率没有意义
+    pub goal_known_count: u32,
+    /// 目标推进率：进展已知的回顾里 advanced 的占比
+    pub goal_advance_rate: f64,
+    /// 教训总数
+    pub lesson_total: u32,
+    /// 活跃教训数：未被拒绝或退役的
+    pub lesson_active: u32,
+    /// 活跃教训被评价过效果的次数（helpful + harmful）；为 0 时有用率没有意义
+    pub lesson_evaluated: u32,
+    /// 教训有用率：活跃教训模型口径的 helpful / (helpful + harmful)
+    pub lesson_useful_rate: f64,
+    /// 活跃教训被引用的总次数
+    pub lesson_referenced: u32,
+    /// 校准次数（有界窗口内）
+    pub calibration_count: u32,
+    /// 最近一次校准各维度 |delta| 之和，看人格漂移的强度
+    pub calibration_recent_drift: f64,
+}

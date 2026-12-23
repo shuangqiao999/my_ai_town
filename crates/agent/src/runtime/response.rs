@@ -810,7 +810,40 @@ impl ResidentRuntime {
             })
             .map(|item| item.lesson_id.clone())
             .collect();
+        // 动作终态回执：既给教训效果做世界锚定，也和模型归因对账。交谈回顾没有回执（Null），不锚。
+        let receipt_ok = pending.receipt.get("ok").and_then(Value::as_bool);
         for effect in &parsed.outcome_record.lesson_effectiveness {
+            // 世界锚定：模型自评 helpful 而回执显示动作客观没成功——世界否决这次自评，
+            // 不记模型的 helpful，改记中性使用、下调置信并留反证；模型理由进痕迹便于观察误归因。
+            // 缺反事实对照（不用这条教训会怎样），锚只能否决不能验证：成功时不反向加权。
+            if (referenced.contains(&effect.lesson_id) || injected.contains(&effect.lesson_id))
+                && receipt_ok == Some(false)
+                && effect.effect == protocol::LessonEffect::Helpful
+                && s.anchor_lesson_effect_world(&effect.lesson_id, &outcome_id, at, &effect.reason)
+            {
+                s.record_lesson_usage_post(
+                    &effect.lesson_id,
+                    protocol::LessonEffect::Neutral,
+                    &outcome_id,
+                    at,
+                    "世界锚：动作未成功，helpful 自评被世界否决",
+                    round.id,
+                );
+                self.record(
+                    world,
+                    s,
+                    Trace::new(
+                        "lesson_effect_world_anchor",
+                        json!({
+                            "lesson_id": effect.lesson_id,
+                            "model": s.last_model.clone(),
+                            "reason": effect.reason
+                        }),
+                    )
+                    .request(round.id),
+                );
+                continue;
+            }
             // 只评价行动前真正引用过、或本轮真正注入主循环的教训；两者都不是的不计效果。
             if !referenced.contains(&effect.lesson_id) {
                 if injected.contains(&effect.lesson_id) {
@@ -888,7 +921,6 @@ impl ResidentRuntime {
             );
         }
         // 回执与模型归因对账：动作失败而模型没归因就补记，动作成功而模型谎称失败只留痕。
-        let receipt_ok = pending.receipt.get("ok").and_then(Value::as_bool);
         let model_failed = view
             .failure_attribution
             .as_ref()
@@ -1438,9 +1470,19 @@ impl ResidentRuntime {
         }
         let summary = parsed.consolidation_record.period_summary.clone();
         // 事后评估留下的候选长期记忆在整理时确定性落盘，不再只靠笔记本整理那条路。
+        // 入队时已把过护栏，这里再过一次是为了覆盖护栏上线前旧存档里留下的候选。
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: s.worldview_anchors.clone(),
+        };
         let mut promoted = 0;
         for candidate in std::mem::take(&mut s.memory_candidates) {
-            if candidate.importance >= 0.3 && !candidate.text.trim().is_empty() {
+            if candidate.importance >= 0.3
+                && !candidate.text.trim().is_empty()
+                && !matches!(
+                    guard.assess(&candidate.text),
+                    crate::worldview::GuardOutcome::Reject(_)
+                )
+            {
                 s.memory.write_consolidated(
                     &s.actor_id,
                     candidate.text,
@@ -1459,6 +1501,7 @@ impl ResidentRuntime {
                 Trace::new("memory_promoted", json!({"count": promoted})).request(round.id),
             );
         }
+        let lessons_in = new_lessons.len() + meta_lessons.len();
         let record = s.apply_consolidation_v2(
             &summary,
             new_lessons,
@@ -1467,6 +1510,19 @@ impl ResidentRuntime {
             usage_updates,
             at,
         );
+        // 世界观护栏在 apply_consolidation_v2 内拦下否认身份锚点的教训，留痕便于观察。
+        let guard_rejected = lessons_in - record.new_lessons.len() - record.meta_lessons.len();
+        if guard_rejected > 0 {
+            self.record(
+                world,
+                s,
+                Trace::new(
+                    "consolidation_guard_rejected",
+                    json!({"lessons": guard_rejected}),
+                )
+                .request(round.id),
+            );
+        }
         if let Some(mode) = world.game_mode() {
             for lesson in record.new_lessons.iter().chain(record.meta_lessons.iter()) {
                 s.note_lesson_mode(&lesson.lesson_id, Some(mode));
@@ -1629,8 +1685,38 @@ impl ResidentRuntime {
             }
             return;
         };
+        // 世界观护栏进学习管道：校准文本否认身份锚点时不记这条记录；
+        // 数值微调已有界且过校验，照常应用。空文本不算身份否认，不过护栏。
+        let record_view = parsed.view(world.minutes());
+        let guard = crate::worldview::WorldviewGuard {
+            anchors: s.worldview_anchors.clone(),
+        };
+        let denied_field = ["summary", "personality_note"]
+            .into_iter()
+            .zip([
+                record_view.summary.as_str(),
+                record_view.personality_note.as_str(),
+            ])
+            .find(|(_, text)| {
+                !text.trim().is_empty()
+                    && matches!(
+                        guard.assess(text),
+                        crate::worldview::GuardOutcome::Reject(_)
+                    )
+            })
+            .map(|(field, _)| field);
         apply_calibration(&mut s.personality, &parsed.calibration_record.adjustments);
-        s.push_calibration(parsed.view(world.minutes()));
+        match denied_field {
+            Some(field) => {
+                self.record(
+                    world,
+                    s,
+                    Trace::new("calibration_guard_rejected", json!({"field": field}))
+                        .request(round.id),
+                );
+            }
+            None => s.push_calibration(record_view),
+        }
         s.calibration_rounds = 0;
         s.calibration_failures = 0;
         self.ledger_close(round.id, RequestStatus::Adopted, "人格校准已应用");
@@ -2815,5 +2901,135 @@ mod tests {
             .drain_trace()
             .iter()
             .any(|record| record.event == "second_order_resumed"));
+    }
+
+    /// 世界锚定：动作回执 ok=false 时，模型对 referenced 教训的 helpful 自评被世界否决——
+    /// 不记 helpful，改记中性使用、下调置信并留反证；痕迹里留下模型理由。
+    #[test]
+    fn world_anchor_denies_helpful_self_rating_when_action_failed() {
+        let (mut world, mut runtime, mut session) = exhausted_runtime();
+        session.needs_consolidation_v2 = false;
+        session.last_model = Some("test-model".into());
+        let lesson = protocol::LessonView {
+            lesson_id: "l1".into(),
+            text: "先看再动".into(),
+            applicable_when: Vec::new(),
+            not_applicable_when: Vec::new(),
+            confidence: 0.5,
+            evidence_for: Vec::new(),
+            evidence_against: Vec::new(),
+            usage_stats: Default::default(),
+            status: protocol::LessonStatus::Supported,
+            created_at: 0.0,
+            updated_at: 0.0,
+            parent_lesson_id: None,
+            generation: 0,
+            origin: protocol::LessonOrigin::Direct,
+            speculative: false,
+        };
+        session.lessons.insert("l1".into(), lesson.clone());
+        // 回顾期间世界没有新通知：修订号与游标都取当前值。
+        let (revision, seen_cursor) = {
+            let actor = world.actor("r1").unwrap();
+            (actor.actions.revision, actor.journal.cursor())
+        };
+        let mut pre_view = json!({
+            "sim_minutes": 420.0,
+            "clock": kernel::clock_string(420.0),
+            "internal_thought": "",
+            "self_question": "",
+            "predicted_outcome": "按教训做应该稳。",
+            "goal_alignment": "high",
+            "risk": "low",
+            "risk_note": "",
+            "alternative_considered": "",
+            "correction_needed": false,
+            "confidence": 0.5,
+            "reason": "",
+            "memory_note": "",
+        });
+        pre_view["referenced_lessons"] = serde_json::to_value(vec![lesson]).unwrap();
+        let pending = crate::runtime::growth::PendingPostReview {
+            pre_view: serde_json::from_value(pre_view).unwrap(),
+            executed_calls: Vec::new(),
+            revision,
+            seen_cursor,
+            sim_minutes: 420.0,
+            chat: false,
+            needs_before: None,
+            survival_threats: None,
+            applicable_lessons: Vec::new(),
+            receipt: json!({"ok": false, "detail": "动作条件不满足，世界否决"}),
+        };
+        runtime.pending_post_reviews.insert("r1".into(), pending);
+        let round = RepliedRound {
+            id: 7,
+            stamp: RequestStamp {
+                id: 7,
+                epoch: 1,
+                revision,
+                seen_cursor,
+                sim_minutes: 420.0,
+                reserved_tokens: 0,
+                day: 0,
+                sent_bytes: 0,
+                prefix_digest: 0,
+                kind: RequestKind::PostActionReviewV2,
+            },
+            kind: RequestKind::PostActionReviewV2,
+            sent_messages: 0,
+            usage: None,
+        };
+        let reply = ModelReply {
+            thought: String::new(),
+            calls: vec![ToolCall {
+                id: "c1".into(),
+                name: crate::growth::POST_V2_TOOL.into(),
+                arguments: json!({
+                    "outcome_record": {
+                        "summary": "动作失败，没到目的地。",
+                        "prediction_accuracy": "optimistic",
+                        "goal_progress": "stalled",
+                        "goal_note": "目标没推进。",
+                        "unexpected_effects": [],
+                        "lesson": "",
+                        "confidence_delta": 0.0,
+                        "failure_attribution": {"kind": "execution_error", "explanation": "世界条件不满足。"},
+                        "lesson_effectiveness": [
+                            {"lesson_id": "l1", "effect": "helpful", "reason": "我以为按教训做就稳了。"}
+                        ],
+                        "misapplication_signal": null
+                    },
+                    "memory_candidate": {"text": "", "importance": 0.0, "tags": []}
+                }),
+            }],
+            usage: None,
+            model: None,
+        };
+        runtime.settle_post_review_v2(&mut world, &mut session, &round, Ok(reply));
+
+        let anchored = session.lessons.get("l1").unwrap();
+        // 0.5 起步，世界锚定罚 0.05（LESSON_WORLD_ANCHOR_PENALTY）。
+        assert!((anchored.confidence - 0.45).abs() < 1e-9);
+        assert_eq!(anchored.usage_stats.neutral, 1);
+        assert_eq!(anchored.usage_stats.helpful, 0);
+        assert_eq!(
+            anchored.usage_stats.evaluated_by.as_deref(),
+            Some("test-model")
+        );
+        assert_eq!(anchored.evidence_against.len(), 1);
+        let evidence = &anchored.evidence_against[0];
+        assert!(evidence.note.contains("世界锚"));
+        assert!(evidence.note.contains("我以为按教训做就稳了。"));
+        // 使用记录按中性入账，不采信模型的 helpful。
+        let usage = session.lesson_usage_feedback.last().unwrap();
+        assert_eq!(usage.effect, Some(protocol::LessonEffect::Neutral));
+        assert_eq!(usage.outcome_id, "outcome:7");
+        // 回顾照常落档，世界否决单独留痕。
+        assert_eq!(session.outcome_records.len(), 1);
+        let trace = runtime.drain_trace();
+        assert!(trace
+            .iter()
+            .any(|record| record.event == "lesson_effect_world_anchor"));
     }
 }

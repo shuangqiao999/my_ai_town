@@ -1004,6 +1004,45 @@ fn pending_lessons_trigger_consolidation_and_clear_after_it() {
     assert_eq!(s.lessons.len(), 1);
 }
 
+/// 世界观护栏进学习管道：否认身份锚点的教训写不进教训库，整理记录只留真正写进去的；
+/// 修正要写进教训库的文本被否认时整条修正跳过。
+#[test]
+fn worldview_guard_blocks_denied_lessons_in_consolidation_and_revision() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察");
+    s.worldview_anchors.name = "阿树".into();
+    let record = s.apply_consolidation_v2(
+        "整理",
+        vec![
+            structured_lesson("denied", "我不是阿树，我是别人"),
+            structured_lesson("kept", "先确认状态再行动"),
+        ],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        10.0,
+    );
+    assert!(s.lessons.contains_key("kept"));
+    assert!(!s.lessons.contains_key("denied"));
+    assert_eq!(record.new_lessons.len(), 1);
+    assert_eq!(record.new_lessons[0].lesson_id, "kept");
+    let revision = protocol::LessonRevisionView {
+        lesson_id: "kept".into(),
+        action: protocol::LessonRevisionAction::Refine,
+        source: protocol::LessonRevisionSource::Consolidation,
+        new_applicable_when: Vec::new(),
+        new_not_applicable_when: Vec::new(),
+        new_text: Some("我不是阿树".into()),
+        split_into: Vec::new(),
+        merge_with: Vec::new(),
+        new_confidence: None,
+        rationale: String::new(),
+        evidence: Vec::new(),
+        survival_context: false,
+    };
+    assert!(s.revision_allowed(&revision).is_err());
+}
+
 #[test]
 fn pending_candidates_skip_emotions_and_merge_similar_lessons() {
     use agent::session::Session;

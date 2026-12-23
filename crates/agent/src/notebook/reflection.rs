@@ -351,9 +351,12 @@ pub fn apply_reflection(
             reason: goal.reason.clone(),
             suggested_long_term_goals: goal.suggested_long_term_goals.clone(),
         });
+    // 世界观护栏进学习管道：反思教训只是展示记录，但会经 latest_consolidation 进校准提示，
+    // 否认身份锚点的不落盘（check_update 已保证文本非空）。
     let lessons: Vec<protocol::ConsolidatedLessonView> = update
         .lessons
         .iter()
+        .filter(|lesson| !matches!(guard.assess(&lesson.text), GuardOutcome::Reject(_)))
         .map(|lesson| protocol::ConsolidatedLessonView {
             text: lesson.text.clone(),
             evidence: lesson.evidence.clone(),

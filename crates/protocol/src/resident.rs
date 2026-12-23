@@ -269,6 +269,9 @@ pub struct ResidentDetailView {
     pub consolidation_records: Vec<ConsolidationRecordView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub calibration_records: Vec<CalibrationRecordView>,
+    /// 智慧摘要：从成长记录现算的观察窗口，只给角色卡看，不参与世界行为。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wisdom: Option<crate::WisdomSummaryView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personality: Option<PersonalityView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

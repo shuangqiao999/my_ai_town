@@ -30,6 +30,7 @@ type Memory = ResidentDetailView['memories'][number]
 type Outcome = NonNullable<ResidentDetailView['outcome_records']>[number]
 type Consolidation = NonNullable<ResidentDetailView['consolidation_records']>[number]
 type Calibration = NonNullable<ResidentDetailView['calibration_records']>[number]
+type Wisdom = NonNullable<ResidentDetailView['wisdom']>
 type Lesson = NonNullable<ResidentDetailView['lessons']>[number]
 type RevisionRecord = NonNullable<ResidentDetailView['revision_history']>[number]
 type UsageRecord = NonNullable<ResidentDetailView['lesson_usage_records']>[number]
@@ -429,6 +430,34 @@ function calibrationRow(c: Calibration): HTMLElement {
       )
     )
   if (c.personality_note) row.append(text('p', localizedText(c.personality_note), 'dim'))
+  return row
+}
+
+/// 智慧摘要：成长记录现算的观察窗口，一行概括「有没有变更聪明」。
+function wisdomRow(w: Wisdom): HTMLElement {
+  const row = text('article', '', 'agent-wisdom')
+  const pct = (value: number) => `${Math.round(value * 100)}%`
+  const trend = w.prediction_trend
+  const trendText = trend > 0.001 ? `↑${pct(trend)}` : trend < -0.001 ? `↓${pct(-trend)}` : '持平'
+  row.append(
+    text(
+      'p',
+      `${w.outcome_count} 次回顾 · 预判准确 ${pct(w.prediction_accuracy)}（趋势${trendText}）${w.goal_known_count ? ` · 目标推进 ${pct(w.goal_advance_rate)}（${w.goal_known_count} 次已知）` : ''}`,
+      'dim'
+    ),
+    text(
+      'p',
+      `教训 ${w.lesson_active}/${w.lesson_total} 活跃 · 有用率 ${pct(w.lesson_useful_rate)}${w.lesson_evaluated ? `（${w.lesson_evaluated} 次评价）` : ''} · 引用 ${w.lesson_referenced} 次`,
+      'dim'
+    ),
+    text(
+      'p',
+      w.calibration_count
+        ? `校准 ${w.calibration_count} 次 · 最近漂移 ${w.calibration_recent_drift.toFixed(2)}`
+        : '还没有校准',
+      'dim'
+    )
+  )
   return row
 }
 
@@ -1275,6 +1304,7 @@ export function createAgentView(box: HTMLElement, recorded = false) {
       ),
       ...section('教训生命周期', view.lifecycle_records ?? [], '还没有生命周期审计', lifecycleRow),
       ...section('停滞复盘', view.stagnation_reviews ?? [], '还没有停滞复盘', stagnationRow),
+      ...(view.wisdom ? [text('h4', '智慧摘要'), wisdomRow(view.wisdom)] : []),
       ...section('最近回顾', view.outcome_records ?? [], '还没有行动回顾', outcomeRow),
       ...section('最近整理', view.consolidation_records ?? [], '还没有周期整理', consolidationRow),
       ...section('最近校准', view.calibration_records ?? [], '还没有人格校准', calibrationRow),
