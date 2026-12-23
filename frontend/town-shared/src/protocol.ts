@@ -410,8 +410,10 @@ export interface LessonUsageStatsView {
 export interface WisdomSummaryView {
   /** 聚合用的行动回顾条数（有界窗口内） */
   outcome_count: number
-  /** 滚动预测准确度：回顾里 accurate 的占比，0..1；没有回顾时为 0 */
+  /** 滚动预测准确度：预判已知的回顾里 accurate 的占比，0..1；unknown 不参与分母，与目标推进率同口径 */
   prediction_accuracy: number
+  /** 预判准确度已知的回顾条数（非 unknown）；为 0 时准确度没有意义 */
+  prediction_known_count: number
   /** 预测准确度趋势：窗口后一半减前一半，正数表示越来越准；回顾不足两条时为 0 */
   prediction_trend: number
   /** 目标进展已知的回顾条数（非 unknown）；为 0 时推进率没有意义 */
@@ -592,6 +594,8 @@ export interface LessonRevisionRecordView {
   after?: LessonSnapshotView
   rationale: string
   evidence: string[]
+  /** 合并类修正实际并入的教训；其余动作为空 */
+  merge_with?: string[]
   survival_context?: boolean
 }
 

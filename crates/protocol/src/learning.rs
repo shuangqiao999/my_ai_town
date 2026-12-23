@@ -516,6 +516,9 @@ pub struct LessonRevisionRecordView {
     pub rationale: String,
     #[serde(default)]
     pub evidence: Vec<String>,
+    /// 合并类修正实际并入的教训（规范化去重后）；其余动作为空
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merge_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub survival_context: bool,
 }
@@ -638,8 +641,11 @@ pub struct LessonUsageUpdateView {
 pub struct WisdomSummaryView {
     /// 聚合用的行动回顾条数（有界窗口内）
     pub outcome_count: u32,
-    /// 滚动预测准确度：回顾里 accurate 的占比，0..1；没有回顾时为 0
+    /// 滚动预测准确度：预判已知的回顾里 accurate 的占比，0..1；unknown 不参与分母，
+    /// 与目标推进率同口径；没有已知预判时为 0
     pub prediction_accuracy: f64,
+    /// 预判准确度已知的回顾条数（非 unknown）；为 0 时准确度没有意义
+    pub prediction_known_count: u32,
     /// 预测准确度趋势：窗口后一半减前一半，正数表示越来越准；回顾不足两条时为 0
     pub prediction_trend: f64,
     /// 目标进展已知的回顾条数（非 unknown）；为 0 时推进率没有意义

@@ -589,20 +589,31 @@ fn wisdom_summary(s: &Session) -> Option<protocol::WisdomSummaryView> {
     if outcome_count + calibration_count + lesson_total == 0 {
         return None;
     }
-    // 预测准确度与趋势：回顾按时间先后存，趋势是后一半减前一半的准确占比。
-    let accurate_rate = |records: &[protocol::OutcomeRecordView]| {
-        if records.is_empty() {
+    // 预测准确度与趋势：回顾按时间先后存，只统计预判已知的回顾（unknown 不进分母，
+    // 与目标推进率同口径）；趋势是后一半减前一半的已知准确占比。
+    let known_accuracy_rate = |records: &[protocol::OutcomeRecordView]| {
+        let known = records
+            .iter()
+            .filter(|record| record.prediction_accuracy != protocol::PredictionAccuracy::Unknown)
+            .count();
+        if known == 0 {
             return 0.0;
         }
         let hits = records
             .iter()
             .filter(|record| record.prediction_accuracy == protocol::PredictionAccuracy::Accurate)
             .count();
-        hits as f64 / records.len() as f64
+        hits as f64 / known as f64
     };
+    let prediction_known_count = s
+        .outcome_records
+        .iter()
+        .filter(|record| record.prediction_accuracy != protocol::PredictionAccuracy::Unknown)
+        .count();
     let prediction_trend = if outcome_count >= 2 {
         let half = outcome_count / 2;
-        accurate_rate(&s.outcome_records[half..]) - accurate_rate(&s.outcome_records[..half])
+        known_accuracy_rate(&s.outcome_records[half..])
+            - known_accuracy_rate(&s.outcome_records[..half])
     } else {
         0.0
     };
@@ -637,7 +648,8 @@ fn wisdom_summary(s: &Session) -> Option<protocol::WisdomSummaryView> {
     let lesson_evaluated = helpful + harmful;
     Some(protocol::WisdomSummaryView {
         outcome_count: outcome_count as u32,
-        prediction_accuracy: round3(accurate_rate(&s.outcome_records)),
+        prediction_accuracy: round3(known_accuracy_rate(&s.outcome_records)),
+        prediction_known_count: prediction_known_count as u32,
         prediction_trend: round3(prediction_trend),
         goal_known_count: known.len() as u32,
         goal_advance_rate: round3(goal_advance_rate),
@@ -714,12 +726,13 @@ mod tests {
     }
 
     /// 智慧摘要从有界记录现算：预测准确度与趋势、目标推进率、教训有用率、最近校准漂移；
-    /// 什么记录都没有时返回空，前端不显示这一栏。
+    /// 预判与目标进展都只把 unknown 之外的记录算进分母；什么记录都没有时返回空，前端不显示这一栏。
     #[test]
     fn wisdom_summary_computes_rates_and_stays_empty_without_records() {
         let mut s = Session::new(1, "r1", "先观察");
         assert!(wisdom_summary(&s).is_none());
-        // 四条回顾：前两条准一半、后两条全准，趋势 +0.5；目标进展有一条 unknown 不进分母。
+        // 五条回顾：预判已知的四条里三条准（前两条准一半、后两条全准，趋势 +0.5），
+        // 第五条预判 unknown；目标进展也有一条 unknown。两条 unknown 都不进分母。
         s.push_outcome(outcome(
             protocol::PredictionAccuracy::Accurate,
             protocol::GoalProgress::Advanced,
@@ -735,6 +748,10 @@ mod tests {
         s.push_outcome(outcome(
             protocol::PredictionAccuracy::Accurate,
             protocol::GoalProgress::Stalled,
+        ));
+        s.push_outcome(outcome(
+            protocol::PredictionAccuracy::Unknown,
+            protocol::GoalProgress::Advanced,
         ));
         // 活跃教训被评价 3 次（2 有用 1 不利）、引用 3 次；退役教训的统计不进有用率。
         let mut active = lesson("l1", protocol::LessonStatus::Supported);
@@ -767,11 +784,12 @@ mod tests {
             personality_note: String::new(),
         });
         let wisdom = wisdom_summary(&s).expect("有记录时不该返回空");
-        assert_eq!(wisdom.outcome_count, 4);
+        assert_eq!(wisdom.outcome_count, 5);
         assert_eq!(wisdom.prediction_accuracy, 0.75);
+        assert_eq!(wisdom.prediction_known_count, 4);
         assert_eq!(wisdom.prediction_trend, 0.5);
-        assert_eq!(wisdom.goal_known_count, 3);
-        assert_eq!(wisdom.goal_advance_rate, 0.667);
+        assert_eq!(wisdom.goal_known_count, 4);
+        assert_eq!(wisdom.goal_advance_rate, 0.75);
         assert_eq!(wisdom.lesson_total, 2);
         assert_eq!(wisdom.lesson_active, 1);
         assert_eq!(wisdom.lesson_evaluated, 3);

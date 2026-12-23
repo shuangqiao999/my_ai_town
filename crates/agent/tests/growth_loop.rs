@@ -1082,6 +1082,104 @@ fn pending_candidates_skip_emotions_and_merge_similar_lessons() {
 }
 
 #[test]
+fn pending_similar_to_existing_lesson_folds_in_without_duplicate_or_float_id() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察");
+    s.lessons.insert(
+        "l4".into(),
+        structured_lesson(
+            "l4",
+            "到了饭点也不代表有人：进门前先探头看看柜台有没有人，没人就等一会儿或换个人问，别把希望押在\"这个点该有人\"上。",
+        ),
+    );
+    // 反思留下的短引语和整理扩写版是同一教训：折进证据，不再多一条重复候选。
+    s.pending_lessons.push(agent::session::PendingLesson {
+        text: "到了饭点不代表有人，当面问之前先确认现场有没有人。".into(),
+        source_outcome_id: "outcome:7".into(),
+        created_at: 2.0,
+        applied: false,
+        applied_at: None,
+        repeated: 1,
+        survival_context: false,
+        importance: 1.0,
+    });
+    s.pending_lessons.push(agent::session::PendingLesson {
+        text: "查档案得说清楚查哪一类资料，不然半小时只是站在柜子前面。".into(),
+        source_outcome_id: "outcome:8".into(),
+        created_at: 2.0,
+        applied: false,
+        applied_at: None,
+        repeated: 1,
+        survival_context: false,
+        importance: 1.0,
+    });
+    let candidates = s.candidate_lessons_from_pending(1890.5555555555538, false);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(s.lessons["l4"].evidence_for.len(), 1);
+    assert_eq!(s.lessons["l4"].status, protocol::LessonStatus::Candidate);
+    // 提升出来的教训 ID 用整数分钟，浮点尾数不该露在角色卡上。
+    assert_eq!(candidates[0].lesson_id, "lesson:pending:1891:1");
+}
+
+#[test]
+fn merge_revisions_skip_no_ops_and_keep_source_conditions() {
+    use agent::session::Session;
+    let mut s = Session::new(1, "r1", "先观察");
+    let mut source = structured_lesson("l_src", "到了饭点先看看柜台有没有人");
+    source
+        .applicable_when
+        .push(eq_condition("activity", json!("找人问事")));
+    s.lessons.insert("l_src".into(), source);
+    s.lessons.insert(
+        "l_other".into(),
+        structured_lesson("l_other", "先确认状态再行动"),
+    );
+    let no_op = protocol::LessonRevisionView {
+        lesson_id: "l_src".into(),
+        action: protocol::LessonRevisionAction::Merge,
+        source: protocol::LessonRevisionSource::Consolidation,
+        new_applicable_when: Vec::new(),
+        new_not_applicable_when: Vec::new(),
+        new_text: None,
+        split_into: Vec::new(),
+        merge_with: Vec::new(),
+        new_confidence: None,
+        rationale: "看起来差不多".into(),
+        evidence: Vec::new(),
+        survival_context: false,
+    };
+    // 什么都没改的合并：跳过并记原因，原教训不动，也不克隆一条重复的出来。
+    assert!(s.revision_allowed(&no_op).is_err());
+    s.apply_consolidation_v2(
+        "整理",
+        Vec::new(),
+        vec![no_op.clone()],
+        Vec::new(),
+        Vec::new(),
+        20.0,
+    );
+    let skipped = s.revision_history.last().expect("应有跳过记录");
+    assert_eq!(skipped.status, protocol::LessonRevisionStatus::Skipped);
+    assert!(skipped.rationale.contains("没有产生变化"));
+    assert_eq!(s.lessons["l_src"].status, protocol::LessonStatus::Candidate);
+    assert!(!s.lessons.keys().any(|id| id.ends_with(":merged")));
+    // 真合并：原教训与目标都退休，新教训沿用原教训的条件，记录里带上并入目标。
+    let mut real = no_op;
+    real.merge_with = vec!["l_other".into()];
+    s.apply_consolidation_v2("整理", Vec::new(), vec![real], Vec::new(), Vec::new(), 30.0);
+    let merged = s.lessons.get("l_src:merged").expect("合并后应有新教训");
+    assert_eq!(
+        merged.applicable_when,
+        vec![eq_condition("activity", json!("找人问事"))]
+    );
+    assert_eq!(s.lessons["l_src"].status, protocol::LessonStatus::Retired);
+    assert_eq!(s.lessons["l_other"].status, protocol::LessonStatus::Retired);
+    let applied = s.revision_history.last().expect("应有应用记录");
+    assert_eq!(applied.status, protocol::LessonRevisionStatus::Applied);
+    assert_eq!(applied.merge_with, vec!["l_other".to_string()]);
+}
+
+#[test]
 fn invalid_consolidation_revisions_are_rejected_individually() {
     use agent::session::Session;
     let mut s = Session::new(1, "r1", "先观察");

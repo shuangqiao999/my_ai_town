@@ -1279,7 +1279,12 @@ impl Session {
             {
                 continue;
             }
-            let id = self.unique_lesson_id(&format!("lesson:pending:{at}:{}", created.len() + 1));
+            // 分钟取整进 ID：浮点尾数会原样露在角色卡的教训 ID 上。
+            let id = self.unique_lesson_id(&format!(
+                "lesson:pending:{}:{}",
+                at.round() as i64,
+                created.len() + 1
+            ));
             created.push(protocol::LessonView {
                 lesson_id: id,
                 text: lesson.text.chars().take(160).collect(),
@@ -1537,6 +1542,32 @@ impl Session {
         }) {
             return Err("文本否认身份锚点，世界观护栏拦截".into());
         }
+        if revision.action == protocol::LessonRevisionAction::Merge {
+            // 文本、条件、把握和并入目标全都没改的合并是空转：跳过并留原因，
+            // 不把原教训退休再克隆一条一模一样的出来。
+            let text_unchanged = revision
+                .new_text
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(|text| text.chars().take(160).collect::<String>() == lesson.text)
+                .unwrap_or(true);
+            let same_conditions =
+                |new: &[protocol::LessonConditionView], old: &[protocol::LessonConditionView]| {
+                    new.is_empty() || new == old
+                };
+            if text_unchanged
+                && revision.merge_with.is_empty()
+                && revision.new_confidence.is_none()
+                && same_conditions(&revision.new_applicable_when, &lesson.applicable_when)
+                && same_conditions(
+                    &revision.new_not_applicable_when,
+                    &lesson.not_applicable_when,
+                )
+            {
+                return Err("合并没有产生变化：文本、适用条件与并入目标都没有改动".into());
+            }
+        }
         Ok(())
     }
 
@@ -1704,8 +1735,17 @@ impl Session {
                     protocol::LessonView {
                         lesson_id: id.clone(),
                         text: text.chars().take(160).collect(),
-                        applicable_when: revision.new_applicable_when.clone(),
-                        not_applicable_when: revision.new_not_applicable_when.clone(),
+                        // 修正没写新条件时沿用原教训的条件，别让合并悄悄清掉适用/反例情境。
+                        applicable_when: if revision.new_applicable_when.is_empty() {
+                            lesson.applicable_when.clone()
+                        } else {
+                            revision.new_applicable_when.clone()
+                        },
+                        not_applicable_when: if revision.new_not_applicable_when.is_empty() {
+                            lesson.not_applicable_when.clone()
+                        } else {
+                            revision.new_not_applicable_when.clone()
+                        },
                         confidence: revision
                             .new_confidence
                             .unwrap_or(lesson.confidence)
@@ -2263,6 +2303,7 @@ impl Session {
                     "教训库超过上限，淘汰最弱最旧的教训".into()
                 },
                 evidence: Vec::new(),
+                merge_with: Vec::new(),
                 survival_context: false,
             };
             self.push_revision_history(record);
@@ -3004,6 +3045,8 @@ fn compare_numbers(a: &Value, b: &Value) -> Option<i8> {
     })
 }
 
+/// 两段教训文本是不是同一教训，待审队列、教训库与整理候选的去重共用这一把尺子：
+/// 先看长度比与双字组合的 Jaccard，再用包含率兜底，让「短引语和它的扩写版」也算重复。
 pub(crate) fn lesson_similar(a: &str, b: &str) -> bool {
     let chars = |text: &str| -> Vec<char> {
         text.chars()
@@ -3018,7 +3061,8 @@ pub(crate) fn lesson_similar(a: &str, b: &str) -> bool {
         return a == b;
     }
     let ratio = a.len() as f64 / b.len() as f64;
-    if !(0.5..=2.0).contains(&ratio) {
+    // 短引语和它的扩写版长度能差两三倍，只排除相差超过三倍的。
+    if !(1.0 / 3.0..=3.0).contains(&ratio) {
         return false;
     }
     let grams = |text: &[char]| -> BTreeSet<(char, char)> {
@@ -3026,7 +3070,13 @@ pub(crate) fn lesson_similar(a: &str, b: &str) -> bool {
     };
     let (ga, gb) = (grams(&a), grams(&b));
     let common = ga.intersection(&gb).count();
-    common * 100 >= ga.union(&gb).count() * 55
+    if (0.5..=2.0).contains(&ratio) && common * 100 >= ga.union(&gb).count() * 55 {
+        return true;
+    }
+    // 包含率：短侧的双字组合近一半被长侧包住，就算同一教训的一短一长两种写法。
+    // 实测真实教训库：重复对包含率约 47%，不同教训最高约 19%，45% 两侧都留有余量。
+    let shorter = ga.len().min(gb.len());
+    shorter >= 10 && common * 100 >= shorter * 45
 }
 
 fn lesson_matches_calls(text: &str, calls: &[ToolCall]) -> bool {
@@ -3093,12 +3143,17 @@ fn revision_record(
         status,
         before,
         after,
-        rationale: if revision.rationale.trim().is_empty() {
+        // 被跳过的修正，跳过原因比模型原本的 rationale 更要紧，一律记原因。
+        rationale: if status == protocol::LessonRevisionStatus::Skipped
+            || revision.rationale.trim().is_empty()
+        {
             reason
         } else {
             revision.rationale.chars().take(160).collect()
         },
         evidence: revision.evidence.clone(),
+        // 合并类修正记下实际并入的教训，前端据此显示「并入了《…》」。
+        merge_with: revision.merge_with.clone(),
         survival_context: revision.survival_context,
     }
 }

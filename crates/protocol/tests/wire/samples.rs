@@ -252,6 +252,7 @@ fn detail_view() -> ResidentDetailView {
         wisdom: Some(WisdomSummaryView {
             outcome_count: 3,
             prediction_accuracy: 0.667,
+            prediction_known_count: 3,
             prediction_trend: 0.333,
             goal_known_count: 2,
             goal_advance_rate: 0.5,
@@ -377,6 +378,7 @@ fn detail_view() -> ResidentDetailView {
             after: Some(lesson_snapshot("先确认情境再行动")),
             rationale: "条件不足".into(),
             evidence: vec!["outcome:9".into()],
+            merge_with: vec![],
             survival_context: false,
         }],
         lesson_usage_records: vec![LessonUsageRecordView {

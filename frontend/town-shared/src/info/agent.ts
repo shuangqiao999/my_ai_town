@@ -191,6 +191,21 @@ const conditionFieldLabels: Record<string, string> = {
   type: '类型',
   target: '目标',
   value: '数值',
+  activity: '活动',
+  interaction_type: '互动类型',
+  acquaintance_level: '熟识程度',
+  familiarity: '熟悉程度',
+  topic: '话题',
+  time_limit: '时限',
+  meeting_time: '约定时间',
+  context: '情境',
+  action_stage: '行动阶段',
+  scene: '场景',
+  town_knowledge: '镇上见闻',
+  thirst: '口渴',
+  hunger: '饥饿',
+  water_level: '水分水平',
+  record_location_known: '地点是否已知',
 }
 
 const calibrationDimensionLabels: Record<string, string> = {
@@ -282,15 +297,30 @@ function localizedText(value: string): string {
   return playerText(text)
 }
 
+const conditionOperatorPrefixes: Record<string, string> = {
+  not_equal: '不为',
+  greater: '高于',
+  less: '低于',
+  not_in: '不属于',
+}
+
+function conditionValueText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(conditionValueText).filter(Boolean).join('、')
+  if (value === null || value === undefined || typeof value === 'object') return ''
+  return String(value)
+}
+
 function conditionLabel(condition: Lesson['applicable_when'][number]): string {
-  const fallback =
-    conditionFieldLabels[condition.field] ??
-    (/[A-Za-z]/.test(condition.field) ? '其他情境条件' : condition.field)
   if (condition.description?.trim()) {
     const description = localizedText(condition.description)
-    return /[A-Za-z]{3,}/.test(description) ? fallback : description
+    if (!/[A-Za-z]{3,}/.test(description)) return description
   }
-  return fallback
+  // 没映射的字段照原样显示字段名：把真实条件摆出来，好过一律盖成「其他情境条件」。
+  const field = conditionFieldLabels[condition.field] ?? condition.field
+  const values = conditionValueText(condition.value)
+  if (!values) return field
+  const prefix = conditionOperatorPrefixes[condition.operator]
+  return prefix ? `${field}（${prefix} ${values}）` : `${field}（${values}）`
 }
 const planStepStatusLabels = {
   pending: '待做',
@@ -439,15 +469,22 @@ function wisdomRow(w: Wisdom): HTMLElement {
   const pct = (value: number) => `${Math.round(value * 100)}%`
   const trend = w.prediction_trend
   const trendText = trend > 0.001 ? `↑${pct(trend)}` : trend < -0.001 ? `↓${pct(-trend)}` : '持平'
+  // 分母为 0 时不显示 0%，容易被读成「全不准 / 全不利」，改说暂无评价。
+  const predictionText = w.prediction_known_count
+    ? `预判准确 ${pct(w.prediction_accuracy)}（${w.prediction_known_count} 次已知 · 趋势${trendText}）`
+    : '预判准确 暂无评价'
+  const usefulText = w.lesson_evaluated
+    ? `有用率 ${pct(w.lesson_useful_rate)}（${w.lesson_evaluated} 次评价）`
+    : '有用率 暂无评价'
   row.append(
     text(
       'p',
-      `${w.outcome_count} 次回顾 · 预判准确 ${pct(w.prediction_accuracy)}（趋势${trendText}）${w.goal_known_count ? ` · 目标推进 ${pct(w.goal_advance_rate)}（${w.goal_known_count} 次已知）` : ''}`,
+      `${w.outcome_count} 次回顾 · ${predictionText}${w.goal_known_count ? ` · 目标推进 ${pct(w.goal_advance_rate)}（${w.goal_known_count} 次已知）` : ''}`,
       'dim'
     ),
     text(
       'p',
-      `教训 ${w.lesson_active}/${w.lesson_total} 活跃 · 有用率 ${pct(w.lesson_useful_rate)}${w.lesson_evaluated ? `（${w.lesson_evaluated} 次评价）` : ''} · 引用 ${w.lesson_referenced} 次`,
+      `教训 ${w.lesson_active}/${w.lesson_total} 活跃 · ${usefulText} · 引用 ${w.lesson_referenced} 次`,
       'dim'
     ),
     text(
@@ -527,6 +564,17 @@ function revisionRecordRow(record: RevisionRecord): HTMLElement {
       'dim'
     )
   )
+  // 合并类修正列出实际并入了哪些教训，「已应用」才不像应用了个寂寞。
+  if (record.action === 'merge' && record.merge_with?.length)
+    row.append(
+      text(
+        'p',
+        `并入了：${record.merge_with
+          .map((id) => `《${activeLessonTitles.get(id) ?? '一条教训'}》`)
+          .join('、')}`,
+        'dim'
+      )
+    )
   if (record.before || record.after) {
     const before = record.before
       ? `${localizedText(record.before.text)}（${Math.round(record.before.confidence * 100)}%）`
