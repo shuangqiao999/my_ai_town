@@ -2,9 +2,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const town = process.argv[2]
-if (!town) throw Error('用法：node scripts/diagnostics/social-overlap.mjs <小镇目录> [--out <日志路径>]')
+if (!town)
+  throw Error('用法：node scripts/diagnostics/social-overlap.mjs <小镇目录> [--out <日志路径>]')
 const outAt = process.argv.indexOf('--out')
-const out = outAt >= 0 ? process.argv[outAt + 1] : path.join(town, 'logs', `social-diagnostic-${Date.now()}.json`)
+const out =
+  outAt >= 0
+    ? process.argv[outAt + 1]
+    : path.join(town, 'logs', `social-diagnostic-${Date.now()}.json`)
 
 const world = JSON.parse(fs.readFileSync(path.join(town, 'world.json'), 'utf8'))
 const actors = Object.values(world.world?.actors ?? {}).map((actor) => ({
@@ -48,7 +52,12 @@ const event = (fact) => {
 }
 
 const historyDir = path.join(town, 'history')
-for (const file of fs.existsSync(historyDir) ? fs.readdirSync(historyDir).filter((name) => name.endsWith('.jsonl')).sort() : []) {
+for (const file of fs.existsSync(historyDir)
+  ? fs
+      .readdirSync(historyDir)
+      .filter((name) => name.endsWith('.jsonl'))
+      .sort()
+  : []) {
   for (const line of fs.readFileSync(path.join(historyDir, file), 'utf8').split(/\r?\n/)) {
     if (!line.trim()) continue
     let row
@@ -77,7 +86,10 @@ const report = {
     actor_count: actors.length,
     alive_count: actors.filter((actor) => !actor.dead).length,
     observed_pairs: pairs.size,
-    total_presence: [...pairs.values()].reduce((n, item) => n + item.presence_arrived + item.presence_left, 0),
+    total_presence: [...pairs.values()].reduce(
+      (n, item) => n + item.presence_arrived + item.presence_left,
+      0
+    ),
     total_speech: [...pairs.values()].reduce((n, item) => n + item.speech, 0),
     total_interactions: [...pairs.values()].reduce((n, item) => n + item.interaction, 0),
   },

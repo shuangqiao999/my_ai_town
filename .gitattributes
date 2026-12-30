@@ -6,7 +6,11 @@
 *.f32 binary
 *.rgba binary
 
-# Git 中统一换行，Windows 检出时保留批处理需要的 CRLF。
+# Git 中统一换行；检出时除批处理外一律 LF，不受本机 core.autocrlf 影响
+# （否则 Windows 上 prettier 的 format:check 会因 CRLF 检出全部报错）。
+* text=auto eol=lf
+
+# Windows 检出时保留批处理需要的 CRLF（*.bat 规则在 * 之后，优先生效）。
 *.bat text eol=crlf
 
 # 存档对象以原始字节的长度和 SHA-256 寻址，检出时不能转换换行。
