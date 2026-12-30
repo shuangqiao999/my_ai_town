@@ -1,9 +1,13 @@
-// 打包 Windows 版：在 Mac 上用 mingw 交叉编译成 x86_64 的 Windows 程序。构建前端与 Rust（世界进程、管理服务、
-// windows/ 的应用壳），带上 WebView2 的加载器，整理成文件夹再压成 zip：解压后双击「AI小镇.exe」，不用安装。
+// 打包 Windows 版：Mac 上用 mingw 交叉编译成 x86_64 的 Windows 程序，组装后压成 zip；
+// Windows 本机（MSVC 工具链）直接编译，组装后用 NSIS 打成 setup.exe 安装包。
+// 两边都是：构建前端与 Rust（世界进程、管理服务、windows/ 的应用壳），带上 WebView2 的
+// 加载器，整理成文件夹——exe 改名 AI小镇.exe，程序和数据进 resources\。
 // 用 scripts/builtin-model/build.mjs --windows 编过内置模型的推理程序时一起打进包；模型文件不进包，用到时下载。
-// 需要：rustup target add x86_64-pc-windows-gnu --toolchain 1.88.0；brew install mingw-w64。
+// 需要（Mac 交叉）：rustup target add x86_64-pc-windows-gnu --toolchain 1.88.0；brew install mingw-w64。
+// 需要（Windows 本机）：VS 生成工具 + Windows SDK（应用壳的资源用 SDK 的 rc.exe 编，见 windows/build.rs）；NSIS。
 // 用法：node scripts/windows/build.mjs [--skip-web] [--skip-rust]
-// 产物：target/windows/AI小镇/（解压出来的样子）与 target/windows/ai-town-<版本>-windows-x64.zip。
+// 产物：target/windows/AI小镇/ 与 target/windows/ai-town-<版本>-windows-x64.zip（Mac）；
+//       target/windows/winpkg/ 与 target/windows/ai-town-<版本>-windows-x64-setup.exe（Windows 本机）。
 // 没有代码签名：别的电脑第一次打开时 SmartScreen 会拦一下，点「更多信息 → 仍要运行」。
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -18,7 +22,9 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const out = path.join(root, 'target/windows')
 const work = path.join(out, 'work')
 const args = process.argv.slice(2)
-const TARGET = 'x86_64-pc-windows-gnu'
+/** Windows 本机打包用 MSVC 工具链直接编；Mac 上用 mingw 交叉编译 GNU 目标 */
+const NATIVE = process.platform === 'win32'
+const TARGET = NATIVE ? 'x86_64-pc-windows-msvc' : 'x86_64-pc-windows-gnu'
 const TOOLCHAIN = '1.88.0'
 const APP_NAME = 'AI小镇'
 /** 应用壳单独一个工作区（windows/），编译目录也分开 */
@@ -36,10 +42,14 @@ function run(command, list, extra = {}) {
 }
 
 function checkTools() {
-  const list = ['target', 'list', '--installed', '--toolchain', TOOLCHAIN]
+  // 本机打包用默认工具链编 MSVC 目标；交叉编译用固定的 1.88.0 编 GNU 目标。
+  const toolchain = NATIVE ? [] : ['--toolchain', TOOLCHAIN]
+  const list = ['target', 'list', '--installed', ...toolchain]
   const installed = execFileSync('rustup', list, { encoding: 'utf8' })
   if (!installed.split('\n').includes(TARGET))
-    throw Error(`缺少 Rust 的 Windows 目标：rustup target add ${TARGET} --toolchain ${TOOLCHAIN}`)
+    throw Error(`缺少 Rust 的 Windows 目标：rustup target add ${TARGET}${NATIVE ? '' : ` --toolchain ${TOOLCHAIN}`}`)
+  // 本机 MSVC 打包不需要 mingw；交叉编译才需要。
+  if (NATIVE) return
   try {
     execFileSync(`${MINGW}-gcc`, ['--version'], { stdio: 'ignore' })
   } catch {
@@ -48,6 +58,8 @@ function checkTools() {
 }
 
 function cargoEnv(extra = {}) {
+  // 本机 MSVC 编译用默认链接器；交叉编译才要指定 mingw 的。
+  if (NATIVE) return { ...process.env, ...extra }
   const key = TARGET.toUpperCase().replaceAll('-', '_')
   return {
     ...process.env,
@@ -63,11 +75,12 @@ function buildRust(version, icon) {
   const release = ['build', '--locked', '--release', '--target', TARGET]
   run('cargo', [...release, '-p', 'host', '--bin', 'host'], { env })
   run('cargo', [...release, '-p', 'manager', '--bin', 'town-manager'], { env })
+  // 交叉编译固定用 1.88.0；本机打包用默认工具链。
+  const shell = NATIVE ? release : [`+${TOOLCHAIN}`, ...release]
   run(
     'cargo',
     [
-      `+${TOOLCHAIN}`,
-      ...release,
+      ...shell,
       '--manifest-path',
       path.join(root, 'windows/Cargo.toml'),
       '--target-dir',
@@ -83,7 +96,7 @@ function webview2Loader() {
     execFileSync(
       'cargo',
       [
-        `+${TOOLCHAIN}`,
+        ...(NATIVE ? [] : [`+${TOOLCHAIN}`]),
         'metadata',
         '--format-version',
         '1',
@@ -123,7 +136,8 @@ function checkNames(files) {
  * 内置模型的推理程序放在自带数据的 app\builtin-model\，管理服务把这个目录告诉世界进程。
  */
 function assemble(splashIcon) {
-  const app = path.join(out, APP_NAME)
+  // 本机打包的文件夹名用 ASCII：NSIS 命令行传中文路径会出编码问题（见 installer.nsi 顶部说明）。
+  const app = NATIVE ? path.join(out, 'winpkg') : path.join(out, APP_NAME)
   fs.rmSync(app, { recursive: true, force: true })
   const resources = path.join(app, 'resources')
   fs.mkdirSync(resources, { recursive: true })
@@ -132,12 +146,12 @@ function assemble(splashIcon) {
     path.join(app, `${APP_NAME}.exe`)
   )
   fs.copyFileSync(webview2Loader(), path.join(app, 'WebView2Loader.dll'))
-  for (const [name, packed] of BINARIES)
-    run(`${MINGW}-strip`, [
-      '-o',
-      path.join(resources, packed),
-      path.join(root, 'target', TARGET, 'release', `${name}.exe`),
-    ])
+  for (const [name, packed] of BINARIES) {
+    const built = path.join(root, 'target', TARGET, 'release', `${name}.exe`)
+    // 交叉编译的 GNU 程序带 mingw 的调试段，strip 一下；本机 MSVC 产物直接拷。
+    if (NATIVE) fs.copyFileSync(built, path.join(resources, packed))
+    else run(`${MINGW}-strip`, ['-o', path.join(resources, packed), built])
+  }
   const files = stageAppBundle(resources)
   checkNames(files)
   fs.writeFileSync(path.join(resources, 'icon.png'), splashIcon)
@@ -197,23 +211,56 @@ function main() {
   fs.mkdirSync(work, { recursive: true })
   const icon = path.join(work, 'app.ico')
   const splashIcon = makeIcon(root, icon)
-  if (!args.includes('--skip-web')) run('corepack', ['pnpm', 'build'])
+  // 本机 pnpm 是全局装的 .cmd 包装；Node 24 起不允许直接 spawn .cmd（EINVAL），
+  // 经 cmd.exe 起。Mac 上按原样用 corepack。
+  if (!args.includes('--skip-web'))
+    run(NATIVE ? 'cmd.exe' : 'corepack', NATIVE ? ['/c', 'pnpm', 'build'] : ['pnpm', 'build'])
   if (!args.includes('--skip-rust')) buildRust(version, icon)
   const { app, files, builtin } = assemble(splashIcon)
   checkBundle(app)
-  checkDlls(app)
   console.log(
     builtin
       ? '已带上内置模型的推理程序'
       : '没有编内置模型的推理程序（node scripts/builtin-model/build.mjs --windows），这个包不能用内置模型'
   )
-  const zip = path.join(out, `ai-town-${version}-windows-x64.zip`)
-  fs.rmSync(zip, { force: true })
-  const zipped = zipFolder(app, zip)
-  const mb = (fs.statSync(zip).size / 1048576).toFixed(1)
-  console.log(`\n文件夹：${path.relative(root, app)}（数据包 ${files} 个文件）`)
-  console.log(`zip：${path.relative(root, zip)}（${mb} MB，${zipped} 个文件，版本 ${version}）`)
+  if (NATIVE) {
+    // DLL 依赖检查要 mingw 的 objdump，本机没有；Rust 的 MSVC 产物只依赖系统自带的
+    // DLL（UCRT 的 api-ms-win-crt-* 等），WebView2Loader.dll 已随包带上。
+    console.log('本机 MSVC 打包：跳过 DLL 依赖检查（需要 mingw objdump，只在 Mac 交叉流程里跑）')
+    const setup = installer(version, app, icon)
+    const mb = (fs.statSync(setup).size / 1048576).toFixed(1)
+    console.log(`\n文件夹：${path.relative(root, app)}（数据包 ${files} 个文件）`)
+    console.log(`安装包：${path.relative(root, setup)}（${mb} MB，版本 ${version}）`)
+  } else {
+    checkDlls(app)
+    const zip = path.join(out, `ai-town-${version}-windows-x64.zip`)
+    fs.rmSync(zip, { force: true })
+    const zipped = zipFolder(app, zip)
+    const mb = (fs.statSync(zip).size / 1048576).toFixed(1)
+    console.log(`\n文件夹：${path.relative(root, app)}（数据包 ${files} 个文件）`)
+    console.log(`zip：${path.relative(root, zip)}（${mb} MB，${zipped} 个文件，版本 ${version}）`)
+  }
   console.log('没有代码签名：别的电脑第一次打开时 SmartScreen 会拦一下，点「更多信息 → 仍要运行」')
+}
+
+/** NSIS 安装包：找 makensis（PATH → 常见安装位置），把组装好的文件夹打成 setup.exe */
+function installer(version, app, icon) {
+  const candidates = [
+    'C:\\Program Files (x86)\\NSIS\\Bin\\makensis.exe',
+    'C:\\Program Files\\NSIS\\Bin\\makensis.exe',
+  ]
+  const tool = candidates.find((p) => fs.existsSync(p)) ?? 'makensis'
+  const setup = path.join(out, `ai-town-${version}-windows-x64-setup.exe`)
+  fs.rmSync(setup, { force: true })
+  run(tool, [
+    `/DAPP_VERSION=${version}`,
+    `/DSRCDIR=${app}`,
+    `/DOUTFILE=${setup}`,
+    `/DAPPICON=${icon}`,
+    path.join(root, 'scripts', 'windows', 'installer.nsi'),
+  ])
+  if (!fs.existsSync(setup)) throw Error(`makensis 没有产出 ${setup}`)
+  return setup
 }
 
 main()
