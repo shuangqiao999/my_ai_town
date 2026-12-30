@@ -157,10 +157,12 @@ pub fn chat_response(
             })
         })
         .collect();
-    let finish = if !calls.is_empty() {
-        "tool_calls"
-    } else if truncated {
+    // 触顶一律报 length：就算已经切出完整的调用段，整条回复也可能缺了后半，
+    // 由解析侧统一按截断拒收，不在这里放行半截调用。
+    let finish = if truncated {
         "length"
+    } else if !calls.is_empty() {
+        "tool_calls"
     } else {
         "stop"
     };

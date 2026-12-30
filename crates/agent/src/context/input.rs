@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 /// 单份工具结果的 JSON 字节上限；不是模型 token 数。
 pub const ITEM_BYTES: usize = 8_000;
 pub const PAGE_CHARS: usize = 1_000;
+/// 来源在会话里保留的份数；长档不再无限攒。超出淘汰最旧的一份，
+/// 淘汰的不再能分页回查（消息里的预览仍在）；归档摘要引用的那份永远保留。
+pub const SOURCES_MAX: usize = 256;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InputState {
@@ -30,6 +33,18 @@ impl InputState {
         }
         self.next_source += 1;
         self.sources.insert(self.next_source, value);
+        while self.sources.len() > SOURCES_MAX {
+            let Some(oldest) = self
+                .sources
+                .keys()
+                .find(|id| Some(**id) != self.summary_source)
+                .copied()
+            else {
+                // 只剩归档摘要引用的那份，无法再淘汰。
+                break;
+            };
+            self.sources.remove(&oldest);
+        }
         self.next_source
     }
 

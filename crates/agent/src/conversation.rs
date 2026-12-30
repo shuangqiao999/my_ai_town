@@ -90,6 +90,12 @@ pub struct ModelReply {
 impl ModelReply {
     pub fn from_chat_completion(value: &Value) -> Result<Self, ModelError> {
         let bad = |message: &str| ModelError::Reply(message.into());
+        // 生成触顶就是截断：本地结构化解析器一律拒收，主回复路径也不能静默采纳
+        // 半截输出——心声被截会把残片段当完整回复，工具参数被截只会报 JSON 无效，
+        // 真实原因（输出上限）反而埋掉了。
+        if value["choices"][0]["finish_reason"] == "length" {
+            return Err(bad("模型回复被输出长度上限截断"));
+        }
         let message = value
             .pointer("/choices/0/message")
             .ok_or_else(|| bad("响应缺少 assistant 消息"))?;

@@ -106,6 +106,8 @@ impl ResidentRuntime {
 
     /// 模型请求失败（上下文超长另行处理）：连续失败达到额度里的次数就故障停止；
     /// 交谈轮次算一次没交出发言权；生活轮次隔一阵现实时间再试。
+    /// 没发出的请求（队列满、没有可用模型目标）不算模型服务的失败：不占故障额度，
+    /// 只退避等下一轮，免得本地背压被当成服务故障、连停几次要用户去查一个没坏的模型。
     pub(super) fn note_model_failure(
         &mut self,
         world: &mut World,
@@ -114,22 +116,26 @@ impl ResidentRuntime {
         failure: &ModelError,
     ) {
         let error = &failure.to_string();
-        s.streaks.model_failures = s.streaks.model_failures.saturating_add(1);
-        if s.streaks.model_failures >= self.state.limits.model_failures_before_pause {
-            // 有界重试用完：世界继续消耗身体时不能无限等模型，交给用户处理。
-            let reason = format!(
-                "模型连续 {} 次请求失败：{error}；请检查模型服务再继续",
-                s.streaks.model_failures
-            );
-            self.pause_fault_for(world, s, reason, Some(round.id), failure.cause());
-            return;
+        let not_sent = matches!(failure, ModelError::NotSent(_));
+        if !not_sent {
+            s.streaks.model_failures = s.streaks.model_failures.saturating_add(1);
+            if s.streaks.model_failures >= self.state.limits.model_failures_before_pause {
+                // 有界重试用完：世界继续消耗身体时不能无限等模型，交给用户处理。
+                let reason = format!(
+                    "模型连续 {} 次请求失败：{error}；请检查模型服务再继续",
+                    s.streaks.model_failures
+                );
+                self.pause_fault_for(world, s, reason, Some(round.id), failure.cause());
+                return;
+            }
         }
         if round.kind == super::RequestKind::Chat {
             self.spend_chat_attempt(world, s, round);
             return;
         }
-        let wait = (MODEL_RETRY_SECONDS * u64::from(s.streaks.model_failures))
-            .min(MODEL_RETRY_MAX_SECONDS);
+        // 退避至少隔一个重试间隔：没计数时靠 max(1) 兜住，避免原地热重试。
+        let attempts = s.streaks.model_failures.max(1);
+        let wait = (MODEL_RETRY_SECONDS * u64::from(attempts)).min(MODEL_RETRY_MAX_SECONDS);
         s.streaks.retry_at = self.wall_clock + wait;
         // 失败的请求什么也没做成，不占这次唤醒的调用数
         s.restart_wake_count();

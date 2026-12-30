@@ -423,7 +423,16 @@ impl ResidentRuntime {
         let mut requests = if running {
             let mut queued = std::mem::take(&mut self.queued_action_reflections);
             queued.append(&mut self.queued_growth_requests);
-            queued
+            let (dispatch, deferred) = self.filter_queued(world, queued);
+            if !deferred.is_empty() {
+                // 暂时不能发的放回各自的队列，下一拍再查。
+                let (reflections, growth): (Vec<_>, Vec<_>) = deferred
+                    .into_iter()
+                    .partition(|request| request.stamp.kind == RequestKind::ActionReflection);
+                self.queued_action_reflections.extend(reflections);
+                self.queued_growth_requests.extend(growth);
+            }
+            dispatch
         } else {
             Vec::new()
         };
@@ -466,6 +475,9 @@ impl ResidentRuntime {
                 && session.in_flight.is_none()
                 && session.pending.is_empty()
                 && session.pause_reason().is_none()
+                // 玩家附身时暂停成长链：主派发路径的 wants_request 也查附身，
+                // 这条旁路不查的话被附身的村民还会排新的成长请求。
+                && world.actor(&actor).is_none_or(|a| a.possession.is_none())
             {
                 self.finish_growth_chain(world, &mut session);
             }
@@ -491,10 +503,54 @@ impl ResidentRuntime {
             let (consolidations, rest): (Vec<_>, Vec<_>) = queued
                 .into_iter()
                 .partition(|request| request.stamp.kind == RequestKind::ConsolidationV2);
-            self.queued_growth_requests = rest;
-            requests.extend(consolidations);
+            let (dispatch, deferred) = self.filter_queued(world, consolidations);
+            self.queued_growth_requests.extend(rest);
+            self.queued_growth_requests.extend(deferred);
+            requests.extend(dispatch);
         }
         requests
+    }
+
+    /// 排队请求发出前复查：会话暂停或村民被附身时先不发，放回队列等下一拍；
+    /// 在途已不是这条请求（被玩家接管、会话重启等）就按丢弃结掉台账，不再发。
+    fn filter_queued(
+        &mut self,
+        world: &World,
+        queued: Vec<AgentRequest>,
+    ) -> (Vec<AgentRequest>, Vec<AgentRequest>) {
+        let mut dispatch = Vec::new();
+        let mut deferred = Vec::new();
+        for request in queued {
+            let Some(session) = self.state.sessions.get(&request.actor_id) else {
+                self.ledger_close(
+                    request.stamp.id,
+                    RequestStatus::Dropped,
+                    "会话已不在，排队的请求没有发出",
+                );
+                continue;
+            };
+            let active = session
+                .in_flight
+                .as_ref()
+                .is_some_and(|f| f.id == request.stamp.id);
+            let paused = session.pause_reason().is_some();
+            // session 的借用到此为止，下面才能改台账。
+            let possessed = world
+                .actor(&request.actor_id)
+                .is_some_and(|a| a.possession.is_some());
+            if !active {
+                self.ledger_close(
+                    request.stamp.id,
+                    RequestStatus::Dropped,
+                    "在途请求已不在，排队的请求没有发出",
+                );
+            } else if paused || possessed {
+                deferred.push(request);
+            } else {
+                dispatch.push(request);
+            }
+        }
+        (dispatch, deferred)
     }
 
     /// 轮到本人发言时立即唤醒；同一动作版本只唤醒一次。

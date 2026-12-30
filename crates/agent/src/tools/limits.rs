@@ -33,7 +33,8 @@ pub const GOAL_STEP_CHARS: usize = 160;
 /// 同时进行或暂停的目标数上限。
 pub const OPEN_GOALS_MAX: usize = 8;
 
-pub const ACTIONS_MAX: usize = 8;
+/// 一个动作组最多几项；与内核执行层的兜底上限是同一份定义，改哪边都同步生效。
+pub const ACTIONS_MAX: usize = kernel::action_state::GROUP_LIMIT;
 pub const ITEMS_MAX: usize = 40;
 pub const TAKE_QUANTITY_MAX: u32 = 40;
 pub const WRITING_TITLE_CHARS: usize = 80;

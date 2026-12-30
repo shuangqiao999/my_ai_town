@@ -24,6 +24,13 @@ impl ResidentRuntime {
                 RequestStatus::Controlled,
                 "玩家接管，迟到回复不执行；预留用量保留",
             );
+            // 排队中的自省/成长请求就是在途这一条：玩家正在操作本人，不再发出，
+            // 否则请求照发、回复到达时已在途已被清空，token 白花。
+            self.queued_action_reflections
+                .retain(|request| request.stamp.id != stamp.id);
+            self.queued_growth_requests
+                .retain(|request| request.stamp.id != stamp.id);
+            self.pending_action_reflections.remove(actor);
         }
         for pending in std::mem::take(&mut session.pending) {
             if let PendingTool::Wait { call, .. } = &pending {

@@ -708,6 +708,55 @@ fn repeated_model_failures_pause_the_town_after_bounded_retries() {
 }
 
 #[test]
+fn unsent_requests_back_off_without_counting_as_service_failures() {
+    let mut w = world();
+    let mut r = runtime(&mut w, Limits::default());
+    // 本地背压（队列满）不是模型服务的失败：重复多少次都不占故障额度、
+    // 不触发故障停止，只按重试间隔退避等下一轮。
+    let mut now = 1_000;
+    for _ in 1..=5 {
+        let mut requests = r.poll_at(&mut w, true, now);
+        assert_eq!(requests.len(), 1, "到了重试时刻就再发");
+        let q = requests.remove(0);
+        assert!(r.on_reply(
+            &mut w,
+            "r1",
+            q.stamp.id,
+            q.stamp.epoch,
+            Err(agent::completion::ModelError::NotSent(
+                "模型队列已满".into()
+            )),
+            0
+        ));
+        let s = r.session("r1").unwrap();
+        assert_eq!(s.streaks.model_failures, 0, "没发出的请求不计故障");
+        assert!(s.pause_reason().is_none(), "背压不触发故障停止");
+        w.step(60.0);
+        assert!(
+            r.poll_at(&mut w, true, now + 19).is_empty(),
+            "重试仍按现实时间隔开"
+        );
+        now += 20;
+    }
+    assert!(r.town_holds(&w).is_empty());
+}
+
+#[test]
+fn truncated_completions_are_rejected_instead_of_adopted() {
+    // 主回复路径和本地结构化解析器同一态度：生成触顶就是截断，拒收而不是
+    // 把半截心声当完整回复采纳。
+    let truncated = json!({
+        "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": "半截心声"}}]
+    });
+    let error = agent::conversation::ModelReply::from_chat_completion(&truncated).unwrap_err();
+    assert!(error.to_string().contains("截断"));
+    let whole = json!({
+        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "完整心声"}}]
+    });
+    assert!(agent::conversation::ModelReply::from_chat_completion(&whole).is_ok());
+}
+
+#[test]
 fn pending_action_and_goal_survive_compaction_and_process_recovery() {
     let mut w = world();
     let mut r = runtime(&mut w, Limits::default());

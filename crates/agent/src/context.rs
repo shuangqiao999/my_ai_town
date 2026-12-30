@@ -13,6 +13,10 @@ use summary::summarize;
 
 /// 会话折叠的累积摘要总长度上限；超过就一次丢掉最旧的几段到一半以下，原文仍在归档里。
 const FOLDED_SUMMARY_CHARS: usize = 6400;
+/// 折叠归档在会话里保留的份数；长档的内存与文件视图不再随折叠次数线性膨胀。
+/// 超出淘汰最旧的一份（要点已在累积摘要里）；盘上的旧文件由清单清理，
+/// 读档按清单装回，装回后下次折叠再收敛到上限。
+const ARCHIVES_MAX: usize = 16;
 
 /// 折叠一次之后摘要最多占的字节数：现有摘要加一段新摘录，不超过总上限。中文按 3 字节一字估。
 pub(crate) fn summary_bytes_after_fold(current: usize) -> u64 {
@@ -134,6 +138,12 @@ pub fn compact(session: &mut Session, keep_rounds: usize) -> Result<bool, String
     }
     session.folded.compacted = sections.join("\n\n");
     session.folded.archives.insert(id, folded);
+    while session.folded.archives.len() > ARCHIVES_MAX {
+        let Some(oldest) = session.folded.archives.keys().next().copied() else {
+            break;
+        };
+        session.folded.archives.remove(&oldest);
+    }
     session.folded.compactions = id;
     session.forget_shown();
     Ok(true)

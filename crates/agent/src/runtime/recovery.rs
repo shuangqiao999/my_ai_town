@@ -134,8 +134,9 @@ fn session_problem(
     let checks = [
         (input.ceiling != Some(0), "收紧后的输入额度为 0"),
         (
-            input.sources.len() as u64 == input.next_source,
-            "上下文来源数与来源编号不一致",
+            // 来源超出上限会淘汰最旧的，数量可以小于编号；编号仍须罩住保留的来源。
+            input.sources.len() as u64 <= input.next_source,
+            "上下文来源数超出来源编号",
         ),
         (
             input

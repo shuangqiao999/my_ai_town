@@ -1,5 +1,5 @@
 //! reflect 工具的提交：先全部校验，再一次写入；一次失败不留下半份摘要或推进游标。
-use super::{day_path, valid_path, NoteStatus, Page, ReflectionBatch};
+use super::{day_path, valid_path, NoteStatus, Page, ReflectionBatch, NOTE_HISTORY_MAX};
 use crate::worldview::{GuardOutcome, WorldviewGuard};
 use crate::{
     event,
@@ -429,6 +429,10 @@ fn replace(session: &mut Session, mut page: Page) {
     session.notebook.revision += 1;
     page.revision = session.notebook.revision;
     if let Some(old) = session.notebook.pages.insert(page.path.clone(), page) {
+        // 旧版本只留最近 NOTE_HISTORY_MAX 份：长档的存档、内存与文件视图不再无限增长。
+        if session.notebook.history.len() >= NOTE_HISTORY_MAX {
+            session.notebook.history.remove(0);
+        }
         session.notebook.history.push(old);
     }
 }

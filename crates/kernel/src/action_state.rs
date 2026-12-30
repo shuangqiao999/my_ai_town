@@ -7,8 +7,8 @@ use protocol::{ActionDraft, ActionGroup, ActionResult, VerbKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// 一个动作组最多几项。
-pub(crate) const GROUP_LIMIT: usize = 8;
+/// 一个动作组最多几项。内核兜底拒绝与 agent 工具校验共用这一份，两边不会漂移。
+pub const GROUP_LIMIT: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionBinding {

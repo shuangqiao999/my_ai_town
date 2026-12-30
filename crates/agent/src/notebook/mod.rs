@@ -15,6 +15,9 @@ pub use documents::{
 pub use reflection::{apply_reflection, ReflectionUpdate};
 
 pub(crate) const REFLECTION_BATCH: usize = 12;
+/// 主题页旧版本在笔记历史里保留的份数；超出淘汰最旧的一份。
+/// 存盘按条数增量写且条数只增不减（到顶后挤一条进一条），设上限不影响暂存。
+pub const NOTE_HISTORY_MAX: usize = 64;
 /// 两次整理之间至少间隔的模拟分钟数；整理失败或额度不足也按这个间隔重试。
 pub const REFLECTION_INTERVAL: f64 = 60.0;
 const ROUTINE_BATCH: usize = 6;
