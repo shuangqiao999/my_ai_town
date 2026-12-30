@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -209,7 +209,13 @@ impl Recorder {
             for handle in packing {
                 let _ = handle.join();
             }
-            return fs::remove_dir_all(&dir).map_err(|e| io_error(&dir, e));
+            fs::remove_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
+            // 开卷时已把地图按摘要拷进 recordings/maps/；这一卷没留下，
+            // 没有哪一卷再用着这份地图时就顺手清掉，不留孤儿。
+            if let Some(root) = dir.parent() {
+                prune_unused_maps(root);
+            }
+            return Ok(());
         }
         let flushed = self.out.flush().map_err(|e| self.io(e));
         self.header.ended_at = Some(now_ms());
@@ -298,10 +304,16 @@ struct Deck {
     failure: Option<String>,
 }
 
+/// 守录像状态的锁容忍中毒，与 persistence.rs、tasks.rs 的惯例一致：裸 unwrap 会让
+/// 下一次广播在模拟循环里跟着 panic，整个世界停摆。
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl Tape {
     /// 记一条广播；没在录时什么也不做。
     pub fn record(&self, msg: &ServerMsg, json: &str) {
-        let mut deck = self.0.lock().unwrap();
+        let mut deck = lock(&self.0);
         let Some(recorder) = deck.recorder.as_mut() else {
             return;
         };
@@ -316,7 +328,7 @@ impl Tape {
 
     /// 收起正在录的一卷（如果有），开新的一卷。
     pub fn start(&self, reel: Reel, opening: &[ServerMsg]) -> Result<(), HostError> {
-        let mut deck = self.0.lock().unwrap();
+        let mut deck = lock(&self.0);
         if let Some(old) = deck.recorder.take() {
             if let Err(error) = old.finish() {
                 eprintln!("[host] 收起上一卷录像失败：{error}");
@@ -330,7 +342,7 @@ impl Tape {
 
     /// 收起正在录的一卷；没在录时什么也不做。
     pub fn stop(&self) -> Result<(), HostError> {
-        let recorder = self.0.lock().unwrap().recorder.take();
+        let recorder = lock(&self.0).recorder.take();
         match recorder {
             Some(recorder) => {
                 let id = recorder.id().to_owned();
@@ -344,12 +356,12 @@ impl Tape {
 
     /// 正在录的一卷
     pub fn live(&self) -> Option<ReelView> {
-        self.0.lock().unwrap().recorder.as_ref().map(Recorder::view)
+        lock(&self.0).recorder.as_ref().map(Recorder::view)
     }
 
     /// 上次写不进去而停下的原因；取走后清空
     pub fn take_failure(&self) -> Option<String> {
-        self.0.lock().unwrap().failure.take()
+        lock(&self.0).failure.take()
     }
 }
 
@@ -516,7 +528,13 @@ pub fn delete(town_dir: &Path, id: &str) -> Result<(), HostError> {
         return Err(HostError::Rejected(format!("没有这一卷录像：{id}")));
     }
     fs::remove_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
-    let used: BTreeSet<String> = fs::read_dir(&root)
+    prune_unused_maps(&root);
+    Ok(())
+}
+
+/// 清掉 `recordings/maps/` 下没有哪一卷的 header 还在用着的地图副本。
+fn prune_unused_maps(root: &Path) {
+    let used: BTreeSet<String> = fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
@@ -533,7 +551,6 @@ pub fn delete(town_dir: &Path, id: &str) -> Result<(), HostError> {
             let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(())
 }
 
 /// 名册的变化；跟上一份一样时为空。写法见文件开头。

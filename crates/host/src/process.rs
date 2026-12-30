@@ -22,6 +22,11 @@ pub fn take_stop_request() -> bool {
     STOP.swap(false, Ordering::Relaxed)
 }
 
+/// 退出路径上存盘失败时把请求放回：主循环下一拍接着重试，不用等用户再按一次信号。
+pub fn restore_stop_request() {
+    STOP.store(true, Ordering::Relaxed);
+}
+
 /// 由管理进程启动时使用：管理进程握着本进程 stdin 的写端且从不写入，它一旦退出（包括被
 /// SIGKILL），管道关闭、这里读到 EOF，走与 SIGTERM 相同的保存退出流程，不留孤儿进程。
 pub fn stop_when_stdin_closes() {
@@ -160,9 +165,13 @@ pub fn still_running(pid: u32) -> bool {
                 != 0
     };
     unsafe { CloseHandle(process) };
-    let name = OsString::from_wide(&name[..len as usize]);
+    // 查询失败时 len 可能被置成更大的值或不可信，先退出再钳制，不能拿它直接切片。
+    if !running {
+        return false;
+    }
+    let name = OsString::from_wide(&name[..(len as usize).min(name.len())]);
     let file = |path: &Path| path.file_name().map(|n| n.to_ascii_lowercase());
-    running && file(Path::new(&name)) == file(&me)
+    file(Path::new(&name)) == file(&me)
 }
 
 /// 子进程不弹控制台窗口：Windows 版的应用壳没有控制台，它拉起的命令行程序默认会各开一个黑窗口。

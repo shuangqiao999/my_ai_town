@@ -904,6 +904,12 @@ impl Werewolf {
     fn start_night(&mut self, world: &mut World) {
         self.phase = Phase::Night;
         let now = world.minutes();
+        // 守卫上一夜没行动（到点被跳过、或没有守卫）时，last_guard 还是更早夜里的记录：
+        // 留着它，通知会谎报「昨晚守了谁」，也会误拒隔夜空了一夜之后再守同一人——
+        // 「不能连着两夜守同一人」只限连着。守的记录不跨守空的夜。
+        if self.night.guard.is_none() {
+            self.last_guard = None;
+        }
         self.night = Night {
             night: self.day,
             roles_until: now + ROLE_MINUTES,
@@ -1014,6 +1020,10 @@ impl Werewolf {
     }
 
     fn call_witch(&mut self, world: &mut World) {
+        // 行动期限已过（到点、或被强制天亮关上）：不再叫醒，免得发一份无法执行的通知。
+        if self.night.witch_done {
+            return;
+        }
         let witch = self.living_role(Role::Witch);
         let Some(&w) = witch.first() else {
             self.night.witch_done = true;
@@ -1217,13 +1227,15 @@ impl Werewolf {
             return true;
         }
         if now >= self.dawn_at(self.day + 1) {
+            // 天亮已到：先把女巫的行动期限关上，再补完狼人的选择——next_wolf 收尾会叫女巫，
+            // 期限已关就不会再发一份注定无法执行的通知（见 call_witch 的守卫）。
+            self.night.witch_done = true;
             if !self.night.wolves_done {
                 self.night.wolf_turn = None;
                 self.night.wolf_queue.clear();
                 self.night.wolf_round = 2;
                 self.next_wolf(world);
             }
-            self.night.witch_done = true;
             self.dawn(world);
             return true;
         }

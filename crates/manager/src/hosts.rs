@@ -67,7 +67,7 @@ impl Hosts {
     }
 
     pub fn is_running(&self, id: &str) -> bool {
-        let mut running = self.running.lock().unwrap();
+        let mut running = crate::lock(&self.running);
         // 已退出的记录保留到显式重开：列表查询不能吞掉异常退出，让稍后的 close 伪报成功。
         running
             .get_mut(id)
@@ -76,7 +76,7 @@ impl Hosts {
 
     /// 同时运行的小镇已经跑满（不算已经退出的）
     pub fn full(&self) -> bool {
-        let mut running = self.running.lock().unwrap();
+        let mut running = crate::lock(&self.running);
         running
             .values_mut()
             .map(|record| alive(&mut record.child))
@@ -87,7 +87,7 @@ impl Hosts {
 
     /// 除了 except 之外最久没人进过的运行中小镇
     pub fn least_recent(&self, except: &str) -> Option<String> {
-        let mut running = self.running.lock().unwrap();
+        let mut running = crate::lock(&self.running);
         running
             .iter_mut()
             .filter_map(|(id, record)| {
@@ -105,7 +105,7 @@ impl Hosts {
         let existing = self.is_running(id).then(|| self.endpoint(id)).flatten();
         if let Some(endpoint) = existing {
             let lease = crate::token();
-            if let Some(record) = self.running.lock().unwrap().get_mut(id) {
+            if let Some(record) = crate::lock(&self.running).get_mut(id) {
                 if record.closing.is_some() {
                     return Err(ApiError::bad("世界仍在保存关闭，请稍后重试关闭"));
                 }
@@ -190,7 +190,7 @@ impl Hosts {
             }
             std::thread::sleep(Duration::from_millis(80));
         };
-        self.running.lock().unwrap().insert(
+        crate::lock(&self.running).insert(
             id.to_owned(),
             Record {
                 child,
@@ -213,17 +213,13 @@ impl Hosts {
 
     /// 这次打开的凭证还是不是最新的
     pub fn holds(&self, id: &str, lease: &str) -> bool {
-        self.running
-            .lock()
-            .unwrap()
+        crate::lock(&self.running)
             .get(id)
             .is_some_and(|r| r.lease == lease)
     }
 
     fn endpoint(&self, id: &str) -> Option<String> {
-        self.running
-            .lock()
-            .unwrap()
+        crate::lock(&self.running)
             .get(id)
             .map(|r| r.endpoint.clone())
     }
@@ -233,7 +229,7 @@ impl Hosts {
     pub fn close(&self, id: &str) -> Result<(), ApiError> {
         let deadline = Instant::now() + CLOSE_TIMEOUT;
         loop {
-            let mut running = self.running.lock().unwrap();
+            let mut running = crate::lock(&self.running);
             let Some(record) = running.get_mut(id) else {
                 return Ok(());
             };
@@ -290,7 +286,7 @@ impl Hosts {
     }
 
     pub fn ids(&self) -> Vec<String> {
-        self.running.lock().unwrap().keys().cloned().collect()
+        crate::lock(&self.running).keys().cloned().collect()
     }
 }
 

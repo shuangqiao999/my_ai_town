@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{
     mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError},
-    Arc, Mutex,
+    Arc, Mutex, MutexGuard,
 };
 use std::{
     thread,
@@ -17,6 +17,12 @@ use tungstenite::{
     handshake::server::{Request, Response},
     Message, WebSocket,
 };
+
+/// 守连接表的锁容忍中毒：连接线程 panic 毒化的是类型参数，peers 本身结构完好。
+/// 裸 unwrap 会让模拟循环里下一次碰锁跟着 panic，整个世界停摆；panic 仍由默认钩子打出。
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// 每个连接最多积压这么多条待发消息（每拍至少广播一条名册）；超出说明客户端收不过来，断开这条连接。
 const OUTBOUND_QUEUE: usize = 1024;
@@ -73,20 +79,19 @@ pub(crate) enum NetworkEvent {
     Disconnected(u64),
 }
 pub(crate) fn send_to(clients: &Clients, connection: u64, message: &ServerMsg) {
-    let mut peers = clients.peers.lock().unwrap();
+    // 先编码再拿锁：encode 失败（理论上不会）也不能毒化 peers 锁，与 broadcast 的写法一致。
+    let json = encode(message);
+    let mut peers = lock(&clients.peers);
     if peers
         .get(&connection)
-        .is_some_and(|peer| !peer.deliver(connection, encode(message)))
+        .is_some_and(|peer| !peer.deliver(connection, json))
     {
         peers.remove(&connection);
     }
 }
 /// 取走各连接攒下的方向输入：连接编号、到达时刻、输入，同一连接的按先后排。
 pub(crate) fn take_inputs(clients: &Clients) -> Vec<(u64, Instant, ClientMsg)> {
-    clients
-        .peers
-        .lock()
-        .unwrap()
+    lock(&clients.peers)
         .iter_mut()
         .flat_map(|(id, p)| {
             std::mem::take(&mut p.inputs)
@@ -130,7 +135,7 @@ pub(crate) fn listen(
                     return;
                 };
                 let (tx, rx) = sync_channel::<String>(OUTBOUND_QUEUE);
-                peers.lock().unwrap().insert(
+                lock(&peers).insert(
                     id,
                     Peer {
                         sender: tx,
@@ -139,7 +144,7 @@ pub(crate) fn listen(
                     },
                 );
                 serve_connection(ws, rx, to_sim.clone(), id, &peers);
-                peers.lock().unwrap().remove(&id);
+                lock(&peers).remove(&id);
                 let _ = to_sim.send(NetworkEvent::Disconnected(id));
             });
             if let Err(error) = spawned {
@@ -213,7 +218,7 @@ fn serve_connection(
             Ok(Message::Text(txt)) => match serde_json::from_str::<ClientMsg>(&txt) {
                 Ok(msg) => {
                     if matches!(msg, ClientMsg::AvatarInput { .. }) {
-                        if let Some(peer) = peers.lock().unwrap().get_mut(&connection) {
+                        if let Some(peer) = lock(peers).get_mut(&connection) {
                             if peer.inputs.len() >= INPUT_QUEUE {
                                 peer.inputs.remove(0);
                             }
@@ -317,10 +322,6 @@ pub(crate) fn broadcast_event(clients: &Clients, world: &World, text: String, in
 
 pub(crate) fn broadcast(clients: &Clients, msg: &ServerMsg) {
     let json = encode(msg);
-    clients
-        .peers
-        .lock()
-        .unwrap()
-        .retain(|id, peer| peer.deliver(*id, json.clone()));
+    lock(&clients.peers).retain(|id, peer| peer.deliver(*id, json.clone()));
     clients.tape.record(msg, &json);
 }

@@ -1236,6 +1236,9 @@ impl Rules for Tide {
                 if !self.over {
                     self.last_call(world, &object);
                 }
+                // 最后一圈公布即终局：last_call 要么把离终点最近的活人带上船，要么宣布没人等到船，
+                // over 必置真，advance 之后不再进来。逐人的泡水检查到此没有意义，直接返回；
+                // 局里的人若还泡在水里，体力消耗照常走 rates，泡醒提醒只是玩法内的事，不再补发。
                 return;
             }
         }

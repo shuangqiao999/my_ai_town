@@ -19,11 +19,19 @@ impl Downloads {
         let running = self.running.clone();
         let config: PathBuf = config.to_path_buf();
         std::thread::spawn(move || {
+            // 不管下载怎么结束（包括中途 panic）都把标志放下：否则标志永远立着，
+            // 之后所有下载请求都被挡掉，内置模型再也下不了。
+            struct Reset(Arc<AtomicBool>);
+            impl Drop for Reset {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::SeqCst);
+                }
+            }
+            let _reset = Reset(running);
             match load_app(&config) {
                 Ok(app) => host::builtin_store::work(&app),
                 Err(e) => eprintln!("[town-manager] 内置模型下载没能开始：{}", e.message),
             }
-            running.store(false, Ordering::SeqCst);
         });
     }
 }

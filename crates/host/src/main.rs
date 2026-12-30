@@ -386,7 +386,8 @@ fn serve(mut runtime: Runtime, args: &Args, map_hash: String) -> Result<(), Host
     loop {
         let start = Instant::now();
         let mut request = control.as_ref().and_then(|c| c.next());
-        let stop = host::process::take_stop_request() || host::process::parent_gone();
+        let signaled = host::process::take_stop_request();
+        let stop = signaled || host::process::parent_gone();
         if stop || request.is_some() {
             // 最后一次抓取、提交与回执之间绝不处理玩家命令、推进或模型结果。
             // 失败仍持有整个 Runtime 和存档锁；修复磁盘后同一世界可以重试。
@@ -398,6 +399,13 @@ fn serve(mut runtime: Runtime, args: &Args, map_hash: String) -> Result<(), Host
                 break;
             }
             if host::process::parent_gone() {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            // 存盘失败：世界继续运行，进度保留在内存。信号退出请求放回去每秒重试
+            // （错误只在失败边界打一次日志，不刷屏）；管理通道由用户重试关闭，不放请求。
+            if signaled && !saved {
+                host::process::restore_stop_request();
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }

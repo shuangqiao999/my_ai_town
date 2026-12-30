@@ -207,9 +207,10 @@ impl Runtime {
                     .map(Some)
                     .map_err(HostError::Rejected);
             }
-            GameMode { choice } => self
-                .world
-                .set_game_mode(Some(&randomized_game_mode(choice)))?,
+            GameMode { choice } => {
+                self.world
+                    .set_game_mode(Some(&randomized_game_mode(choice)))?;
+            }
         }
         Ok(None)
     }

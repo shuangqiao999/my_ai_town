@@ -303,8 +303,12 @@ impl SaveStore {
 
     /// 只有不存在才返回 None；错误向上传递，阻止新世界覆盖旧档。
     pub fn restore_bundle(&mut self, world: &mut World) -> Result<Option<Restored>, HostError> {
-        // 读档只在开镇时做，照理没有写盘在途；有就等它写完再读
-        let _ = self.finish_writing(true);
+        // 读档只在开镇时做，照理没有写盘在途；有就等它写完再读。
+        // 在途的写失败了不在不确定状态下开镇：world.json 还是上一个完整提交，
+        // 但流水与记忆目录的进度没有落定，直接把失败报给用户。
+        if let Some(Err(e)) = self.finish_writing(true) {
+            return Err(e);
+        }
         let bytes = match fs::read(&self.path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -479,16 +483,30 @@ impl SaveStore {
         let mut dir = sidecar(&self.path, backup.suffix());
         // 内容升级可能连续发生；保留每一份原档，不覆盖更早的备份。
         if matches!(backup, Backup::Content) {
-            let target = dir.join(SAVE_FILE_NAME);
-            if target.exists()
-                && fs::read(&target)
-                    .map_err(|e| HostError::Save(format!("读取 {} 失败：{e}", target.display())))?
-                    != bytes
-            {
+            let same = |dir: &PathBuf| {
+                let target = dir.join(SAVE_FILE_NAME);
+                match fs::read(&target) {
+                    Ok(existing) => Ok(existing == bytes),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+                    Err(e) => Err(HostError::Save(format!(
+                        "读取 {} 失败：{e}",
+                        target.display()
+                    ))),
+                }
+            };
+            if !same(&dir)? {
+                // 同一秒内多次升级会撞同一个目录名：一直加编号直到找到空位或同内容的目录。
                 let stamp = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs());
-                dir = sidecar(&self.path, &format!("{}-{stamp}", backup.suffix()));
+                let mut candidate = sidecar(&self.path, &format!("{}-{stamp}", backup.suffix()));
+                for n in 1.. {
+                    if same(&candidate)? {
+                        break;
+                    }
+                    candidate = sidecar(&self.path, &format!("{}-{stamp}-{n}", backup.suffix()));
+                }
+                dir = candidate;
             }
         }
         lock(&self.disk).residents.backup(&dir, bytes, files)?;

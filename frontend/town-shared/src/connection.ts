@@ -189,10 +189,21 @@ export function createConnection(
         return
       }
       if (event.data instanceof Blob) {
-        event.data.text().then(receive, (error) => {
-          console.warn('[town] 服务端 WebSocket Blob 解码失败', error)
-          events.local('收到无法解析的服务端消息，已忽略', true)
-        })
+        // Blob 解码是异步的：兑现时连接可能已经断开、被停用或重连换了一条。
+        // 记下这条帧属于哪条连接，过期回调不再投递——否则迟到的消息照发，
+        // 迟到的 world_identity 甚至能把已停用的连接重新置为已核对。
+        const current = ws
+        event.data.text().then(
+          (text) => {
+            if (stopped || ws !== current) return
+            receive(text)
+          },
+          (error) => {
+            console.warn('[town] 服务端 WebSocket Blob 解码失败', error)
+            if (stopped || ws !== current) return
+            events.local('收到无法解析的服务端消息，已忽略', true)
+          }
+        )
         return
       }
       if (event.data instanceof ArrayBuffer) {
@@ -232,7 +243,11 @@ export function createConnection(
 /** 没有页面认领的回执与错误写进事件栏；放在外壳面板登记表的最后 */
 export function unclaimedReceipt(message: ServerMsg, local: ConnectionEvents['local']) {
   if (message.type === 'error') local(`✗ ${message.message}`, true)
-  else if (message.type === 'agent_saved' || message.type === 'config_saved')
+  else if (
+    message.type === 'agent_saved' ||
+    message.type === 'config_saved' ||
+    message.type === 'resident_appearance_saved'
+  )
     local(`${message.ok ? '✓' : '✗'} ${message.message}`, !message.ok)
   else return false
   return true

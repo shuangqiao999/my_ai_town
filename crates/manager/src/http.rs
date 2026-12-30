@@ -83,8 +83,18 @@ impl Response {
     }
 }
 
+/// 读请求失败的原因。对端断开或超时不值得回话；只有「过大」才回状态码。
+pub enum Reject {
+    /// 请求头超过上限。
+    HeadTooLarge,
+    /// 请求体超过上限。
+    BodyTooLarge,
+    /// 对端在读完请求前断开、超时或连接出错；回话也没有人收。
+    Dropped,
+}
+
 /// 读一个请求。连接在读到完整请求头之前关闭时返回 None。
-pub fn read_request(stream: &mut TcpStream) -> io::Result<Option<Request>> {
+pub fn read_request(stream: &mut TcpStream) -> Result<Option<Request>, Reject> {
     let mut buffer = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -92,9 +102,9 @@ pub fn read_request(stream: &mut TcpStream) -> io::Result<Option<Request>> {
             break end;
         }
         if buffer.len() > MAX_HEAD {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "请求头过大"));
+            return Err(Reject::HeadTooLarge);
         }
-        let n = stream.read(&mut chunk)?;
+        let n = stream.read(&mut chunk).map_err(|_| Reject::Dropped)?;
         if n == 0 {
             return Ok(None);
         }
@@ -114,11 +124,11 @@ pub fn read_request(stream: &mut TcpStream) -> io::Result<Option<Request>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     if length > MAX_BODY {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "请求过大"));
+        return Err(Reject::BodyTooLarge);
     }
     let mut body = buffer[head_end + 4..].to_vec();
     while body.len() < length {
-        let n = stream.read(&mut chunk)?;
+        let n = stream.read(&mut chunk).map_err(|_| Reject::Dropped)?;
         if n == 0 {
             break;
         }
@@ -204,6 +214,7 @@ fn reason(status: u16) -> &'static str {
         409 => "Conflict",
         413 => "Payload Too Large",
         416 => "Range Not Satisfiable",
+        431 => "Request Header Fields Too Large",
         501 => "Not Implemented",
         503 => "Service Unavailable",
         _ => "Error",

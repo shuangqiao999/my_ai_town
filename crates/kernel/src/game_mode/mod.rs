@@ -145,10 +145,13 @@ impl World {
     }
 
     /// 打开或关掉玩法（`None` 是关掉）。已经开着同一个玩法时不重来；换玩法时旧的直接关掉。
-    pub fn set_game_mode(&mut self, choice: Option<&GameModeChoice>) -> Result<()> {
+    /// 返回玩法状态是否真的变了：开成新玩法、关掉开着的玩法是 `true`；
+    /// 重开同一个玩法（旧局继续，新的种子与参数被丢弃）和关掉本来就没开的玩法是 `false`。
+    pub fn set_game_mode(&mut self, choice: Option<&GameModeChoice>) -> Result<bool> {
         let Some(choice) = choice else {
+            let was_open = self.game_mode.is_some();
             self.close_game_mode();
-            return Ok(());
+            return Ok(was_open);
         };
         let same = matches!(
             (choice, &self.game_mode),
@@ -164,7 +167,7 @@ impl World {
                 )
         );
         if same {
-            return Ok(());
+            return Ok(false);
         }
         // 先建好新玩法再换上：打不开时原来的玩法不受影响
         let mode = match choice {
@@ -188,7 +191,7 @@ impl World {
         };
         self.close_game_mode();
         self.game_mode = Some(mode);
-        Ok(())
+        Ok(true)
     }
 
     fn close_game_mode(&mut self) {

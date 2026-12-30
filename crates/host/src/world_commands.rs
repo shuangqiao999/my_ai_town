@@ -112,6 +112,7 @@ impl Runtime {
 
     /// 打开或关掉玩法（不带 choice 是关掉）。没给种子时随机取一个：潮水圈从下一个天亮起公布第一圈，
     /// 狼人杀按此刻镇上的村民发身份，执剑人之夜按此刻镇上的村民排座次、定身份。不暂停世界：玩法的公告到点会自己写进每个人的经历。
+    /// 已经开着同一个玩法时内核不重来（旧局继续、新种子丢弃），回执据实区分「已打开」与「已在进行」。
     pub(crate) fn save_game_mode(
         &mut self,
         request_id: String,
@@ -119,33 +120,32 @@ impl Runtime {
     ) -> Outcome {
         let choice = choice.map(randomized_game_mode);
         let result = self
-            .transact(|rt| {
-                rt.world.set_game_mode(choice.as_ref())?;
-                Ok::<_, HostError>(())
-            })
+            .transact(|rt| rt.world.set_game_mode(choice.as_ref()))
             .map_err(|aborted| aborted.to_string());
+        let message = match (&result, &choice) {
+            (Err(error), _) => error.clone(),
+            (Ok(false), Some(_)) => "这个玩法已经在进行，没有重开；要重开请先关掉它再打开".into(),
+            (Ok(true), Some(GameModeChoice::Tide { .. })) => {
+                "潮水圈已打开：下一个天亮公布第 1 圈，之后两天每天两圈，最后一圈公布时来船".into()
+            }
+            (Ok(true), Some(GameModeChoice::Werewolf { .. })) => {
+                "狼人杀已打开：身份已发下，天亮开局；每天 16:30 敲钟、17:00 议事".into()
+            }
+            (Ok(true), Some(GameModeChoice::Swordholder { .. })) => {
+                "执剑人之夜已打开：天亮开局，16:30 敲钟、17:00 演说和投票，19:00 交接".into()
+            }
+            (Ok(true), Some(GameModeChoice::Frostlight { .. })) => {
+                "霜灯镇已开局：安排燃料与粮食，维持热源，带着居民熬过风暴".into()
+            }
+            (Ok(true), None) => "玩法已关掉，世界恢复原样".into(),
+            (Ok(false), None) => "现在没有开着的玩法".into(),
+        };
         Outcome::none()
             .and_all(self.world_settings_msg())
             .and_reply(ServerMsg::WorldSettingsSaved {
                 request_id,
                 ok: result.is_ok(),
-                message: result.err().unwrap_or_else(|| match choice {
-                    Some(GameModeChoice::Tide { .. }) => {
-                        "潮水圈已打开：下一个天亮公布第 1 圈，之后两天每天两圈，最后一圈公布时来船"
-                            .into()
-                    }
-                    Some(GameModeChoice::Werewolf { .. }) => {
-                        "狼人杀已打开：身份已发下，天亮开局；每天 16:30 敲钟、17:00 议事".into()
-                    }
-                    Some(GameModeChoice::Swordholder { .. }) => {
-                        "执剑人之夜已打开：天亮开局，16:30 敲钟、17:00 演说和投票，19:00 交接"
-                            .into()
-                    }
-                    Some(GameModeChoice::Frostlight { .. }) => {
-                        "霜灯镇已开局：安排燃料与粮食，维持热源，带着居民熬过风暴".into()
-                    }
-                    None => "玩法已关掉，世界恢复原样".into(),
-                }),
+                message,
             })
     }
 

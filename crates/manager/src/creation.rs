@@ -110,7 +110,7 @@ impl Drafts {
             .unwrap_or_default()
             .to_owned();
         let id = format!("draft-{}", crate::token());
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = crate::lock(&self.entries);
         entries.retain(|d| d.expires > Instant::now());
         if entries.len() >= DRAFT_LIMIT {
             entries.remove(0);
@@ -137,7 +137,7 @@ impl Drafts {
             .filter(|r| r.len() <= MAX_REQUEST_ID)
             .ok_or_else(|| ApiError::bad("保存操作编号无效"))?;
         let (document, version) = {
-            let entries = self.entries.lock().unwrap();
+            let entries = crate::lock(&self.entries);
             let draft = entries
                 .iter()
                 .find(|d| d.id == draft_id && d.expires > Instant::now())
