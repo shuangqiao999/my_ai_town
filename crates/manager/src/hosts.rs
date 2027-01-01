@@ -224,6 +224,22 @@ impl Hosts {
             .map(|r| r.endpoint.clone())
     }
 
+    /// 收割已经退出的世界进程记录：进程已死，没有写入者、也没有进度可保护，
+    /// 直接把登记摘掉。delete/reset 在关闭之前先走这里——「最终进度已保存」
+    /// 是关闭操作的要求，不该当删除的前提；不收割的话崩溃过的小镇永远删不掉、
+    /// 重置不了，只能重启整个管理服务。还在运行的进程不收割，关闭照走保存流程。
+    pub fn drop_if_exited(&self, id: &str) -> Result<(), ApiError> {
+        let mut running = crate::lock(&self.running);
+        let exited = match running.get_mut(id) {
+            Some(record) => record.child.try_wait().ok().flatten().is_some(),
+            None => return Ok(()),
+        };
+        if exited {
+            running.remove(id);
+        }
+        Ok(())
+    }
+
     /// 仅「本次最终存档已确认」并且「正常退出」才算关闭成功。等待期间保留登记、stdin 和
     /// 控制连接；超时只报错，不杀世界，后续 close 继续等同一次请求，不能把晚到的回执误配给新请求。
     pub fn close(&self, id: &str) -> Result<(), ApiError> {

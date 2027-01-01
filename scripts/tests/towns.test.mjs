@@ -482,6 +482,35 @@ test('safe close: an unexpected host exit is not forgotten by status reads or re
   }
 })
 
+test('safe close: a crashed town can still be deleted without restarting the manager', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'town-crash-delete-'))
+  let m
+  try {
+    m = await startManager(root)
+    const town = await createTown(m, spec)
+    await m.api(`/${town.id}/open`, {})
+    const { pid } = JSON.parse(
+      await fs.readFile(path.join(root, 'towns', town.id, 'host-ready.json'), 'utf8')
+    )
+    process.kill(pid, 'SIGKILL')
+    await delay(100)
+    assert.equal((await m.api('')).towns.find((t) => t.id === town.id).running, false)
+    // 关闭仍然不能报「最终进度已保存」，但删除不能被它挡住：进程已死，没有写入者。
+    await assert.rejects(m.api(`/${town.id}/close`, {}), /意外退出.*无法确认/)
+    await m.api(`/${town.id}/delete`, {})
+    assert.equal(
+      (await m.api('')).towns.some((t) => t.id === town.id),
+      false
+    )
+    await assert.rejects(fs.access(path.join(root, 'towns', town.id)), { code: 'ENOENT' })
+    // 崩溃记录已收割，管理器正常退出不报错。
+    assert.equal(await m.stop(), 0, m.output())
+  } finally {
+    await m?.stop()
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
 test('safe close: manager shutdown reports failure and parent loss only gets a bounded rescue, never a hidden orphan', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'town-close-parent-'))
   let m

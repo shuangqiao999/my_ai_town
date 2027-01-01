@@ -195,6 +195,9 @@ fn api(app: &App, req: &Request, rest: &str, get: bool) -> Result<Response, ApiE
             if !app.storage.can_delete(id) {
                 return Err(ApiError::new(403, "内置地图不能删除"));
             }
+            // 已退出的世界没法「关闭成功」（最终进度无法确认），但删除的前提
+            // 已经满足：进程已死，没有写入者；先收割再关再删。
+            app.hosts.drop_if_exited(id)?;
             app.hosts.close(id)?;
             app.storage.remove(id, false)?;
             ok(json!({ "ok": true }))
@@ -205,6 +208,7 @@ fn api(app: &App, req: &Request, rest: &str, get: bool) -> Result<Response, ApiE
             if !id.starts_with("prefab-") {
                 return Err(ApiError::new(403, "只有预制小镇能重新开始"));
             }
+            app.hosts.drop_if_exited(id)?;
             app.hosts.close(id)?;
             app.storage.remove(id, true)?;
             ok(json!({ "ok": true }))
