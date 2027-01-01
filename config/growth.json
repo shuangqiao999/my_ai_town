@@ -1,9 +1,18 @@
+// 成长回路的独立数值配置：教训的时效、生命周期审计与「该用未用」信号的门槛。
+// 由 host 去掉注释后解析；不写入世界存档，缺失或损坏时按代码缺省值启动。
 {
+  // 人物最后已知位置超过这么多分钟算过时。
   "last_seen_staleness_minutes": 60,
+  // 每多少个整理周期运行一次教训生命周期审计。
   "lesson_lifecycle_periods": 3,
+  // 教训生命周期审计的间隔分钟数。
   "lesson_lifecycle_minutes": 1440,
+  // 同一整理周期最多触发多少次元学习复盘。
   "meta_learning_max_per_period": 3,
+  // Candidate 教训无第二证据、无反例时自动升级的等待分钟数。
   "candidate_acceleration_minutes": 300,
+  // 「该用未用」弱信号进入校准/整理题面的最少累积次数。
   "unapplied_signal_min_count": 2,
+  // 未应用信号进入元学习题面的更高阈值（需伴随失败/停滞证据）。
   "unapplied_signal_meta_min_count": 3
 }

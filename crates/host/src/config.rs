@@ -137,6 +137,56 @@ pub fn load_need_rules(path: &str) -> Result<protocol::NeedRules, HostError> {
     protocol::NeedRules::parse(&json).map_err(|e| HostError::Config(format!("{path}：{e}")))
 }
 
+/// 去掉 JSON 文本里的 `//` 行注释与 `/* */` 块注释，供手写用途说明用（serde_json 不认注释）。
+/// 字符串里的内容原样保留——端点里的 `//`、转义引号都不受影响；
+/// 未闭合的块注释一直删到结尾，交给 serde_json 报错。
+pub fn strip_json_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if c == '\\' {
+                if let Some(escaped) = chars.next() {
+                    out.push(escaped);
+                }
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            // 行注释：删到行尾，换行本身留着。
+            '/' if chars.peek() == Some(&'/') => {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        out.push(c);
+                        break;
+                    }
+                }
+            }
+            // 块注释：删到 `*/` 为止；补一个空格，免得两侧的记号粘在一起。
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                while let Some(c) = chars.next() {
+                    if c == '*' && chars.peek() == Some(&'/') {
+                        chars.next();
+                        break;
+                    }
+                }
+                out.push(' ');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,5 +206,28 @@ mod tests {
         let err = save_providers(path.to_str().unwrap(), &f).unwrap_err();
         assert!(matches!(err, HostError::Config(_)), "{err}");
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn json_comments_stripped_outside_strings() {
+        let text = r#"{
+  // 行注释
+  "url": "https://example.com//path", // 行尾注释
+  "note": "里边的 // 不是注释 /* 也不是 */",
+  /* 块
+     注释 */
+  "on": true
+}"#;
+        let stripped = strip_json_comments(text);
+        let value: serde_json::Value = serde_json::from_str(&stripped).unwrap();
+        assert_eq!(value["url"], "https://example.com//path");
+        assert_eq!(value["note"], "里边的 // 不是注释 /* 也不是 */");
+        assert_eq!(value["on"], true);
+    }
+
+    #[test]
+    fn json_comments_leave_plain_text_untouched() {
+        let text = r#"{"a": [1, 2], "b": "x\"y // z"}"#;
+        assert_eq!(strip_json_comments(text), text);
     }
 }

@@ -1,42 +1,86 @@
+// 功能开关：每项控制一个机制是否生效。关掉的项不出现对应的观察、工具与命令，
+// 世界行为退回该机制引入之前的样子。代码里的缺省是全关（文件缺失或损坏时的安全兜底），
+// 出厂配置在这里全部打开。本文件由 host 去掉注释后解析，注释只能写在 JSON 结构之外。
 {
+  // ── 基础机制 ──
+  // 资源采集：资源节点与补给。
   "resources": true,
+  // 所有权与租赁：物品、住宅归谁，能不能住。
   "ownership": true,
+  // 技能：熟练度随使用增长。
   "skills": true,
+  // 关系：村民之间的亲疏与纽带。
   "relationships": true,
+  // 情绪：心情与情绪反应。
   "emotions": true,
+  // 成长回路总开关：行动后对照与人格校准。
   "growth": true,
+  // 冲突：吵架与打架。
   "conflicts": true,
+  // 生命周期：增龄、成年/老年分段、到寿年迈而亡。
   "lifecycle": true,
+  // 文化：从反复发生的事里积累的共同规范与故事。
   "culture": true,
+  // 经济：钱包、工资与买卖；吃喝要花这笔钱。
   "economy": true,
+  // 金融：银行账户与贷款契约。
   "finance": true,
+
+  // ── 动作与生存 ──
+  // 动作目录、状态和场景裁剪框架；关闭时旧动作注入与执行不变。
   "actions_core": true,
-  "growth_intent_goal": true,
-  "growth_pending_lessons": true,
-  "growth_last_seen": true,
-  "growth_calibration_feedback": true,
-  "growth_permission_guard": true,
-  "action_enforcement": true,
+  // 生存紧急状态注入与 Pre 反思短路。
   "survival_short_circuit": true,
+  // 水分或饱腹紧急时直接执行前往补给点、饮水或进食。
   "survival_autopilot_eat_drink": true,
+  // 精力紧急时直接执行前往床铺睡觉，不经模型。
   "survival_autopilot_sleep": true,
+  // 空闲且没有新事件、需求平稳时，由代码代替模型推迟下一轮思考；有新事件立刻恢复。
   "idle_event_gate": true,
+  // 把疾病、受伤、中毒、寒冷和危险分级后放进观察。
   "survival_threats_observation": true,
+  // Pre 要求模型显式评估生存威胁，并在严重威胁下优先检查。
   "survival_threats_pre_assessment": true,
+  // 行动后由运行器判定并覆盖 survival_neglect。
   "survival_neglect_priority": true,
+  // 生存失败不污染主教训库；secondary 误用降权进整理。
   "survival_growth_boundary": true,
+
+  // ── 成长回路 ──
+  // 未登记意图提示与 set_goal 引导。
+  "growth_intent_goal": true,
+  // 已学到但未执行的教训追踪。
+  "growth_pending_lessons": true,
+  // 人物最后已知位置与过时判断。
+  "growth_last_seen": true,
+  // 校准结果进入生活决策与反思。
+  "growth_calibration_feedback": true,
+  // 动作权限元数据与反思前权限校验。
+  "growth_permission_guard": true,
+  // 连续空动作、重复想法与想法到动作的强制转换。
+  "action_enforcement": true,
+  // 意图未登记目标的连续检测与 set_goal 简化。
   "goal_registration_guard": true,
+  // 台词出现但没有邀请工具时的拦截与重试。
   "speech_invitation_guard": true,
+  // 停滞复盘与二阶学习最小成功样本保护。
   "growth_meta_guard": true,
+  // 周期性成长复盘（教训审计、整理、校准）只在确有新东西可学时触发；没有就跳过。
   "growth_worthwhile_gate": true,
+  // 二阶段学习第一组总开关，包含 A/B/C。
   "growth_stage1_enabled": true,
+  // Candidate 的加速升级路径。
   "growth_candidate_acceleration": true,
+  // Pre 对低置信 Candidate 的谨慎使用。
   "growth_low_confidence_lessons": true,
+  // 二阶学习各模块。
   "growth_post_review_v2": true,
   "growth_pre_reflection_v3": true,
   "growth_meta_learning": true,
   "growth_consolidation_v2": true,
   "growth_lesson_lifecycle": true,
+  // 生活主决策注入过滤后的结构化教训（适用条件、状态、置信度）。
   "growth_lesson_injection": true,
+  // 按玩法与地图处境注入策略要点、回合提醒并调整成长节奏。
   "strategy_layer": true
 }

@@ -1,12 +1,25 @@
+// 行为保护：连续空动作、重复想法与停滞锁定的轮数与阈值。
+// 村民原地打转时运行器据此提醒、拦截或强制等待；数值是「多少轮/多少分钟」的门槛。
+// 由 host 去掉注释后解析；缺失或损坏时按代码缺省值启动。
 {
+  // 连续几轮只有想法、没有提交工具调用后开始提醒，再多一轮强制等待。
   "max_empty_action_rounds": 2,
+  // 重复同一个想法几次后提醒「重复不会改变世界」。
   "max_repeated_thoughts": 3,
+  // 同一地点连续几轮只做查看或思考后进入停滞锁定，只接受真实行动。
   "max_same_place_lookup_rounds": 2,
+  // 一次醒来最多重试几次反思。
   "max_reflection_retries_per_wake": 1,
+  // 空闲几轮后强制给出目标。
   "force_goal_after_idle_rounds": 2,
+  // 生存参数降到此值算紧急（0–100）。
   "survival_emergency_threshold": 15,
+  // 生存参数降到此值算崩溃；不高于紧急阈值。
   "survival_critical_threshold": 10,
+  // 元学习门槛：终身累计成功结果至少这么多次才允许二阶学习。
   "meta_learning_min_outcomes": 10,
+  // 空闲事件门控：一次代模型推迟多少分钟。
   "idle_gate_minutes": 30,
+  // 空闲事件门控最多连续推迟几次，到了就发真请求。
   "idle_gate_max_consecutive": 6
 }

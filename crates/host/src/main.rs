@@ -134,7 +134,7 @@ fn load_economy_rules(document: &serde_json::Value) -> Result<protocol::EconomyR
 fn load_features(path: &str) -> protocol::FeatureFlags {
     std::fs::read_to_string(path)
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .and_then(|text| serde_json::from_str(&host::config::strip_json_comments(&text)).ok())
         .unwrap_or_default()
 }
 
@@ -146,8 +146,10 @@ fn load_growth_rules(path: &str) -> Result<agent::growth::GrowthRules, HostError
         }
         Err(error) => return Err(HostError::Config(format!("读取成长配置失败：{error}"))),
     };
-    let rules: agent::growth::GrowthRules = serde_json::from_str(&source)
-        .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
+    let rules: agent::growth::GrowthRules = serde_json::from_str(&host::config::strip_json_comments(
+        &source,
+    ))
+    .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
     rules
         .validate()
         .map_err(|e| HostError::Config(format!("成长配置无效：{e}")))?;
@@ -162,8 +164,10 @@ fn load_behavior_rules(path: &str) -> Result<agent::behavior::BehaviorRules, Hos
         }
         Err(error) => return Err(HostError::Config(format!("读取行为配置失败：{error}"))),
     };
-    let rules: agent::behavior::BehaviorRules = serde_json::from_str(&source)
-        .map_err(|e| HostError::Config(format!("行为配置无效：{e}")))?;
+    let rules: agent::behavior::BehaviorRules = serde_json::from_str(
+        &host::config::strip_json_comments(&source),
+    )
+    .map_err(|e| HostError::Config(format!("行为配置无效：{e}")))?;
     rules
         .validate()
         .map_err(|e| HostError::Config(format!("行为配置无效：{e}")))?;
