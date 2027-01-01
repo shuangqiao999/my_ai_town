@@ -243,7 +243,8 @@ fn shortest_path(
     targets: &[String],
     dest_locale: &str,
 ) -> Result<SearchPath> {
-    // Dijkstra，确定性 tiebreak：代价 → 节点 id 字典序。节点数在百量级，O(V²) 足矣。
+    // Dijkstra，确定性 tiebreak：代价 → 并列时取点按节点 id、松弛按前驱节点 id 的字典序。
+    // 节点数在百量级，O(V²) 足矣。
     let mut best: BTreeMap<String, Entry> = BTreeMap::new();
     for (i, seed) in seeds.iter().enumerate() {
         let n = &seed.node;

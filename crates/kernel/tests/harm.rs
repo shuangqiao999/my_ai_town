@@ -151,3 +151,61 @@ fn finding_a_body_tells_a_killing_from_other_deaths_once() {
     w.step(30.0);
     assert_eq!(found(&w, "ahua").len(), 2);
 }
+
+/// 健康机制关闭时数值冻结：凶器伤害与殴打都不再扣健康、不能致死，与推搡、
+/// 状况施加的把关一致；机制开着时照样能扣血、能致死。
+#[test]
+fn health_switch_off_freezes_instant_damage() {
+    let mut w = world();
+    put_knife(&mut w);
+    let health_of = |w: &World| {
+        w.actor("linxi")
+            .unwrap()
+            .needs
+            .track(protocol::Need::Health)
+            .value
+    };
+    // 先开着健康把林溪扣低一点，做出「低健康 + 开关关闭」的场景
+    common::run(
+        &mut w,
+        "aming",
+        "warmup",
+        json!({
+            "action_id": "strike", "intent": {"verb": "殴打"},
+            "params": {"target": "linxi", "intensity": "light"}, "recipient": "linxi"
+        }),
+    )
+    .unwrap();
+    common::finish(&mut w, "aming", "warmup");
+    let hurt = health_of(&w);
+    assert!(hurt < 100.0, "对照组：开着健康先要能扣血");
+    // 关掉健康：伤人的道具动作在校验层就被拒收（既有行为），殴打不再动数值
+    w.set_physiology(protocol::PhysiologySwitches {
+        health: false,
+        ..Default::default()
+    });
+    let err = stab(&mut w, "cold", Some("linxi")).unwrap_err();
+    assert!(err.contains("关掉了健康"), "{err}");
+    common::run(
+        &mut w,
+        "aming",
+        "hit",
+        json!({
+            "action_id": "strike", "intent": {"verb": "殴打"},
+            "params": {"target": "linxi", "intensity": "heavy"}, "recipient": "linxi"
+        }),
+    )
+    .unwrap();
+    common::finish(&mut w, "aming", "hit");
+    assert_eq!(health_of(&w), hurt, "健康关闭时数值冻结");
+    assert!(!w.actor("linxi").unwrap().needs.body.dead);
+    // 对照组：开着健康，菜刀照样能扣血、能致死
+    w.set_physiology(protocol::PhysiologySwitches {
+        health: true,
+        ..Default::default()
+    });
+    stab(&mut w, "again", Some("linxi")).unwrap();
+    common::finish(&mut w, "aming", "again");
+    assert!(health_of(&w) < hurt);
+    assert!(w.actor("linxi").unwrap().needs.body.dead);
+}

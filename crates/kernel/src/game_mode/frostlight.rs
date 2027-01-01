@@ -584,8 +584,12 @@ impl Frostlight {
         f64::from(self.survivors(world)) * 0.7 / 60.0 * if self.policies.soup { 0.65 } else { 1.0 }
     }
 
-    fn fuel_rate(&self) -> f64 {
-        [0.0, 3.0, 6.0, 10.0][self.heat.min(3) as usize] * self.people.len() as f64 / 6.0 / 60.0
+    /// 供热按「档位 × 存活人数」每人化计算，与食物的口径一致：
+    /// 死人不再取暖，燃料消耗随存活者下降。全员离场时为 0，调用方都容忍。
+    fn fuel_rate(&self, world: &World) -> f64 {
+        [0.0, 3.0, 6.0, 10.0][self.heat.min(3) as usize] * f64::from(self.survivors(world))
+            / 6.0
+            / 60.0
     }
 
     fn mood_rates(&self) -> (f64, f64) {
@@ -645,7 +649,7 @@ impl Frostlight {
             (self.cold_minutes + if warmth < -18.0 { dt } else { -dt * 2.0 }).max(0.0);
         self.hope = (self.hope + dt * hope_rate).clamp(0.0, 100.0);
         self.discontent = (self.discontent + dt * unrest_rate).clamp(0.0, 100.0);
-        self.fuel = (self.fuel - self.fuel_rate() * dt).max(0.0);
+        self.fuel = (self.fuel - self.fuel_rate(world) * dt).max(0.0);
         self.food = (self.food - self.food_rate(world) * dt).max(0.0);
         self.stress = (self.stress + dt * if heat == 3 { 0.8 } else { -0.35 }).clamp(0.0, 100.0);
         if self.fuel <= EPS && self.heat > 0 {
@@ -695,7 +699,7 @@ impl Rules for Frostlight {
             }
         };
         if self.fuel > EPS && self.heat > 0 {
-            consider(self.fuel / self.fuel_rate());
+            consider(self.fuel / self.fuel_rate(world));
         }
         if self.food > EPS {
             consider(self.food / self.food_rate(world));
@@ -973,7 +977,7 @@ impl Rules for Frostlight {
             policies.join("、")
         };
         let remaining = (self.ends_at - world.minutes()).max(0.0);
-        let fuel_need = self.fuel_rate() * remaining;
+        let fuel_need = self.fuel_rate(world) * remaining;
         let food_need = self.food_rate(world) * remaining;
         let balance = if fuel_need > self.fuel || food_need > self.food {
             format!(
@@ -992,7 +996,7 @@ impl Rules for Frostlight {
             phase: phase.into(), me: format!("{}，{}，已完成{}项贡献", p.name, p.role, p.contribution),
             goal: "和其他居民一起熬过风暴，准备暖灯晚宴。按短缺情况分工，可以先协商再开工；政策和热源强度由玩家决定。".into(),
             now: format!("室外 {:.0}°C，避难所 {:.0}°C；距黎明 {:.0} 分钟。希望 {:.0}/100，不满 {:.0}/100。", self.temperature(), self.warmth(), (self.ends_at - world.minutes()).max(0.0), self.hope, self.discontent),
-            resources: format!("公共燃料 {:.1}、食物 {:.1}、建材 {:.1}；供热{}档、保温{}级、压力{:.0}%。当前全镇每小时消耗燃料{:.2}、食物{:.2}（食物每人{:.3}）；生效法令：{}。严寒或缺粮会使希望下降。{balance}", self.fuel, self.food, self.materials, self.heat, self.insulation, self.stress, self.fuel_rate() * 60.0, self.food_rate(world) * 60.0, if self.policies.soup { 0.455 } else { 0.7 }, policies),
+            resources: format!("公共燃料 {:.1}、食物 {:.1}、建材 {:.1}；供热{}档、保温{}级、压力{:.0}%。当前全镇每小时消耗燃料{:.2}、食物{:.2}（食物每人{:.3}）；生效法令：{}。严寒或缺粮会使希望下降。{balance}", self.fuel, self.food, self.materials, self.heat, self.insulation, self.stress, self.fuel_rate(world) * 60.0, self.food_rate(world) * 60.0, if self.policies.soup { 0.455 } else { 0.7 }, policies),
             stations: self.stations.iter().map(|s| format!("{}：{}，编号{}，余量{:.0}", s.id, world.topo.locale_name(&s.locale), s.locale, s.available)).collect(),
             actions, news: self.news.iter().rev().take(4).rev().map(|n| n.text.clone()).collect(),
         }))

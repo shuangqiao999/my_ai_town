@@ -191,25 +191,44 @@ impl World {
             .get(&trap.owner)
             .map(|a| a.name.clone())
             .unwrap_or_default();
-        let lost = self.actor_mut(actor).needs.lose_health(12.0);
-        let _ = self.apply_condition(
+        // 健康机制关闭时数值冻结：不扣健康、不挂伤势（与推搡、身体用途的把关一致）；
+        // 陷阱照踩照消耗，只是不伤人。
+        let hurt = self.actors[actor].needs.on(protocol::Need::Health);
+        let lost = if hurt {
+            let lost = self.actor_mut(actor).needs.lose_health(12.0);
+            let _ = self.apply_condition(
+                actor,
+                protocol::BodyConditionKind::Injury,
+                1.0,
+                &format!("{}的{}", owner_name, trap.kind),
+            );
+            let _ = self.apply_state(
+                actor,
+                CharacterState::new(
+                    StateKind::Injured,
+                    format!("触发{}", trap.kind),
+                    now,
+                    Some(60.0),
+                    Some(trap.owner.clone()),
+                ),
+            );
+            lost
+        } else {
+            0.0
+        };
+        let text = if hurt {
+            format!("{name}触发了{}布置的{}，受伤 {lost}", owner_name, trap.kind)
+        } else {
+            format!("{name}触发了{}布置的{}", owner_name, trap.kind)
+        };
+        self.notify(
             actor,
-            protocol::BodyConditionKind::Injury,
-            1.0,
-            &format!("{}的{}", owner_name, trap.kind),
+            if hurt {
+                format!("你触发了{}，受伤 {lost}", trap.kind)
+            } else {
+                format!("你触发了{}", trap.kind)
+            },
         );
-        let _ = self.apply_state(
-            actor,
-            CharacterState::new(
-                StateKind::Injured,
-                format!("触发{}", trap.kind),
-                now,
-                Some(60.0),
-                Some(trap.owner.clone()),
-            ),
-        );
-        let text = format!("{name}触发了{}布置的{}，受伤 {lost}", owner_name, trap.kind);
-        self.notify(actor, format!("你触发了{}，受伤 {lost}", trap.kind));
         self.log(EventInfo::about(actor, &name), text.clone());
         Some(text)
     }
@@ -315,6 +334,10 @@ impl World {
             for id in self.actor_ids() {
                 if self.actors[&id].locus.locale != fire.locale || self.actors[&id].needs.body.dead
                 {
+                    continue;
+                }
+                // 健康机制关闭时数值冻结：火不扣健康、不挂伤势。
+                if !self.actors[&id].needs.on(protocol::Need::Health) {
                     continue;
                 }
                 let damage = 0.35 * fire.intensity * step;

@@ -108,3 +108,44 @@ fn fire_damages_people_in_the_room_and_expires() {
     w.step(200.0);
     assert!(w.environment().fires.is_empty());
 }
+
+/// 健康机制关闭时数值冻结：陷阱与火都不再扣健康、不挂伤势；陷阱照踩照消耗。
+/// 机制开着时照样能伤人（见上面两个测试）。
+#[test]
+fn health_off_freezes_trap_and_fire() {
+    let mut w = world();
+    w.set_physiology(protocol::PhysiologySwitches {
+        health: false,
+        ..Default::default()
+    });
+    let health_of = |w: &World, who: &str| {
+        w.actor(who)
+            .unwrap()
+            .needs
+            .track(protocol::Need::Health)
+            .value
+    };
+    let mut trap = action("set_trap", "布置陷阱");
+    trap.params.insert("trap_type".into(), "尖刺".into());
+    run(&mut w, "r1", "trap", trap).unwrap();
+    let mut go = action("goto", "前往");
+    go.intent.locale = Some("loc_a".into());
+    run(&mut w, "r2", "go", go).unwrap();
+    w.step(1.0);
+    assert!(w.environment().traps.is_empty(), "陷阱照踩照消耗");
+    let mut ignite = action("ignite", "点火");
+    ignite.params.insert("target".into(), "干草".into());
+    run(&mut w, "r1", "fire", ignite).unwrap();
+    let before = (health_of(&w, "r1"), health_of(&w, "r2"));
+    w.step(20.0);
+    for (who, before) in [("r1", before.0), ("r2", before.1)] {
+        assert_eq!(health_of(&w, who), before, "{who} 的健康被冻结");
+        assert!(!w.actor(who).unwrap().needs.body.dead);
+        assert!(
+            !w.states(who)
+                .iter()
+                .any(|state| state.kind == kernel::state::StateKind::Injured),
+            "{who} 不应挂上伤势"
+        );
+    }
+}

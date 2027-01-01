@@ -349,29 +349,41 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
                 .to_owned();
             let target_name = actor_ref(w, &target)?.name.clone();
             let heavy = param(draft, "intensity") == Some("heavy");
-            let lost = w
-                .actor_mut(&target)
-                .needs
-                .lose_health(if heavy { 18.0 } else { 6.0 });
-            w.apply_condition(
-                &target,
-                protocol::BodyConditionKind::Injury,
-                if heavy { 2.0 } else { 1.0 },
-                &format!("{me}殴打"),
-            )?;
-            w.apply_state(
-                &target,
-                CharacterState::new(
-                    StateKind::Stunned,
-                    format!("{me}殴打"),
-                    minutes,
-                    Some(if heavy { 3.0 } else { 1.0 }),
-                    None,
-                ),
-            )?;
+            // 健康机制关闭时数值冻结：殴打动作照发生，但不扣健康、不挂伤势与眩晕
+            // （与推搡的把关一致）。
+            let hurt = actor_ref(w, &target)?.needs.on(protocol::Need::Health);
+            let lost = if hurt {
+                let lost = w
+                    .actor_mut(&target)
+                    .needs
+                    .lose_health(if heavy { 18.0 } else { 6.0 });
+                w.apply_condition(
+                    &target,
+                    protocol::BodyConditionKind::Injury,
+                    if heavy { 2.0 } else { 1.0 },
+                    &format!("{me}殴打"),
+                )?;
+                w.apply_state(
+                    &target,
+                    CharacterState::new(
+                        StateKind::Stunned,
+                        format!("{me}殴打"),
+                        minutes,
+                        Some(if heavy { 3.0 } else { 1.0 }),
+                        None,
+                    ),
+                )?;
+                lost
+            } else {
+                0.0
+            };
             w.adjust_relationship(&target, actor_id, -20.0, -25.0, 8.0);
             let locale = actor_ref(w, actor_id)?.locus.locale.clone();
-            w.notify(&target, format!("{me}打了你，损失健康 {lost}"));
+            if hurt {
+                w.notify(&target, format!("{me}打了你，损失健康 {lost}"));
+            } else {
+                w.notify(&target, format!("{me}打了你"));
+            }
             w.onlookers(
                 &locale,
                 &[actor_id, &target],
@@ -382,7 +394,11 @@ pub(crate) fn finish(w: &mut World, actor_id: &str, draft: &ActionDraft) -> Resu
                 EventInfo::about(actor_id, &me),
                 format!("{me}殴打了{target_name}"),
             );
-            Ok(vec![format!("打了{target_name}，造成伤害 {lost}")])
+            Ok(vec![if hurt {
+                format!("打了{target_name}，造成伤害 {lost}")
+            } else {
+                format!("打了{target_name}")
+            }])
         }
         "sprint" => {
             let destination = draft

@@ -1221,7 +1221,9 @@ impl Rules for Tide {
                     text = format!("{text}{line}");
                 }
             }
-            // 公布新一圈时提一句还剩谁：第二局 834 条心声里只有 4 条想到「只活一个」
+            // 公布新一圈时提一句还剩谁：第二局 834 条心声里只有 4 条想到「只活一个」。
+            // 注意：死亡标记（fell）要到本圈末尾的 check_players 才补，两片之间倒下的人
+            // 会先被这里多数一个，下一圈即修正；只影响这句文案，胜负判定用的是 fell。
             if node % 3 == 0 && !self.players.is_empty() {
                 let alive = self.alive();
                 text = format!(

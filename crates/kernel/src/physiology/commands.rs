@@ -531,6 +531,10 @@ impl World {
         let mut changes = Vec::new();
         for e in effects {
             match e {
+                // 健康机制关闭时数值冻结：急救药之类的即时恢复也不生效。
+                InstantEffect::Restore { need, .. }
+                    if matches!(*need, Need::Health)
+                        && !self.actors[target].needs.on(Need::Health) => {}
                 InstantEffect::Restore { need, amount } => {
                     let scale = if matches!(*need, Need::Water | Need::Fullness) {
                         self.actors[target].needs.tuning.restore_scale
@@ -554,6 +558,9 @@ impl World {
                     self.cure_condition(target, *condition, source)?;
                     changes.push(crate::outcome::condition_cured(condition.label()));
                 }
+                // 健康机制关闭时数值冻结：不扣健康（与推搡、状况的把关一致）；
+                // 死没死、是不是遇害，由 finish_body_use 随后统一结算。
+                InstantEffect::Harm { .. } if !self.actors[target].needs.on(Need::Health) => {}
                 // 只扣健康；死没死、是不是遇害，由 finish_body_use 随后统一结算。
                 InstantEffect::Harm { amount, wound } => {
                     let lost = self.actor_mut(target).needs.lose_health(*amount);

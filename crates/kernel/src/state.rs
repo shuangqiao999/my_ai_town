@@ -177,6 +177,8 @@ impl World {
             .retain(|old| !(old.kind == state.kind && old.target == state.target));
         a.states.push(state);
         a.states.sort_by_key(|s| (s.kind, s.target.clone()));
+        // 16 是防病态堆积的兜底（按 (kind,target) 去重后，9 种状态要挂满多个不同
+        // 目标才可能触顶；到期清理每拍都在跑）。触顶时逐出排序首项，属兜底而非策略。
         if a.states.len() > 16 {
             a.states.remove(0);
         }
