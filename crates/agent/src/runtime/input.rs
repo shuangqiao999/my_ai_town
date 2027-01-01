@@ -277,6 +277,10 @@ impl ResidentRuntime {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::GOAL_REGISTRATION_RULE);
         }
+        if world.features().economy {
+            prompt.push_str("\n\n");
+            prompt.push_str(prompts::ECONOMY_SURVIVAL_RULE);
+        }
         if world.features().speech_invitation_guard {
             prompt.push_str("\n\n");
             prompt.push_str(prompts::SPEECH_INVITATION_RULE);

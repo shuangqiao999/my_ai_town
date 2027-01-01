@@ -82,12 +82,14 @@ impl ResidentRuntime {
                     after_cursor,
                     event,
                     invitation,
+                    gated,
                 } => self.settle_wait(
                     world,
                     s,
                     call,
                     (*until, *after_cursor, *event),
                     invitation.as_deref(),
+                    *gated,
                 ),
             };
             if settled {
@@ -238,6 +240,7 @@ impl ResidentRuntime {
         call: &ToolCall,
         (until, after_cursor, event): (f64, u64, Option<protocol::FactKind>),
         invitation: Option<&str>,
+        gated: bool,
     ) -> bool {
         let Some(actor) = world.actor(&s.actor_id) else {
             return false;
@@ -246,6 +249,12 @@ impl ResidentRuntime {
             || super::arrivals::relevant_arrival(world, s, after_cursor);
         if world.minutes() < until && !occurred && !world.chat_turn(&s.actor_id) {
             return false;
+        }
+        if gated {
+            // 空闲门控的等待是代码代模型放的：结束时不写回执、不污染会话历史。
+            // 有新事件或轮到发言就静默解除，主循环接着发真请求；
+            // 什么都没发生也静默解除，由主循环决定续排还是发请求。
+            return true;
         }
         let mut value = json!({
             "ok": true,

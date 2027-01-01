@@ -15,6 +15,20 @@ pub struct BehaviorRules {
     pub survival_critical_threshold: f64,
     /// 元学习门槛：终身累计成功结果至少这么多次才允许二阶学习（看 lifetime_successful_outcomes）。
     pub meta_learning_min_outcomes: u32,
+    /// 空闲事件门控：一次代模型推迟多少分钟。
+    #[serde(default = "default_idle_gate_minutes")]
+    pub idle_gate_minutes: f64,
+    /// 空闲事件门控最多连续推迟几次，到了就发真请求。
+    #[serde(default = "default_idle_gate_max_consecutive")]
+    pub idle_gate_max_consecutive: u32,
+}
+
+fn default_idle_gate_minutes() -> f64 {
+    30.0
+}
+
+fn default_idle_gate_max_consecutive() -> u32 {
+    6
 }
 
 impl Default for BehaviorRules {
@@ -28,6 +42,8 @@ impl Default for BehaviorRules {
             survival_emergency_threshold: 15.0,
             survival_critical_threshold: 10.0,
             meta_learning_min_outcomes: 3,
+            idle_gate_minutes: default_idle_gate_minutes(),
+            idle_gate_max_consecutive: default_idle_gate_max_consecutive(),
         }
     }
 }
@@ -50,6 +66,12 @@ impl BehaviorRules {
             || self.survival_critical_threshold > self.survival_emergency_threshold
         {
             return Err("生存阈值须在 0–100，且崩溃阈值不高于紧急阈值".into());
+        }
+        if !self.idle_gate_minutes.is_finite() || self.idle_gate_minutes <= 0.0 {
+            return Err("空闲门控时长必须大于 0 分钟".into());
+        }
+        if self.idle_gate_max_consecutive == 0 {
+            return Err("空闲门控连续上限必须大于 0".into());
         }
         Ok(())
     }

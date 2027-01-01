@@ -1091,6 +1091,7 @@ fn execute_interaction(
             after_cursor: me(ctx.world, &actor)?.journal.cursor(),
             event: Some(protocol::FactKind::Interaction),
             invitation: Some(result.id),
+            gated: false,
         }));
     }
     // 台词已经在观察和事件里，回执只带状态和轮次。
@@ -1401,5 +1402,6 @@ fn wait_for(ctx: &mut ToolContext, call: &ToolCall) -> Result<ToolOutcome, ToolE
         after_cursor: ctx.session.cursors.delivered,
         event: args.event,
         invitation: None,
+        gated: false,
     }))
 }

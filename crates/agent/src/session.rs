@@ -264,6 +264,10 @@ pub enum PendingTool {
         /// 发出交谈邀请后的等待：结束时把这个邀请的状态一并返回。
         #[serde(default)]
         invitation: Option<String>,
+        /// 空闲门控：代码代替模型放的等待。结束时不给会话写回执，
+        /// 有新事件或轮到发言就交回主循环发真请求，什么都没发生就继续空闲。
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        gated: bool,
     },
 }
 impl PendingTool {
@@ -593,6 +597,12 @@ pub struct Session {
     /// 连续由运行器判定为 survival_neglect 的次数，只用于审计。
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub survival_neglect_streak: u32,
+    /// 空闲事件门控连续推迟的次数；发出一次真请求就清零。
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub idle_gates: u32,
+    /// 上次教训生命周期审计时的「值得审计」摘要；相同说明没有新东西可审计。
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub lifecycle_last_signature: u64,
     /// 本人最后一次看见某人的位置；有界，旧存档为空。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_seen: BTreeMap<String, LastSeen>,
@@ -718,6 +728,8 @@ impl Session {
             autopilot: AutopilotState::default(),
             autopilot_thoughts: Vec::new(),
             survival_neglect_streak: 0,
+            idle_gates: 0,
+            lifecycle_last_signature: 0,
             last_seen: BTreeMap::new(),
             lessons: BTreeMap::new(),
             lesson_modes: BTreeMap::new(),
@@ -819,6 +831,8 @@ impl Session {
             autopilot: self.autopilot.clone(),
             autopilot_thoughts: self.autopilot_thoughts.clone(),
             survival_neglect_streak: self.survival_neglect_streak,
+            idle_gates: self.idle_gates,
+            lifecycle_last_signature: self.lifecycle_last_signature,
             last_seen: self.last_seen.clone(),
             lessons: self.lessons.clone(),
             lesson_modes: self.lesson_modes.clone(),
@@ -1165,6 +1179,42 @@ impl Session {
         elapsed || self.lifecycle_due(periods)
     }
 
+    /// 教训生命周期审计值不值得做：教训库里有条目、有不稳定标记或有待审的修正，
+    /// 而且相比上次审计有了新变化。全空或没变化就没有新东西可学，跳过这一轮审计。
+    pub fn lifecycle_audit_pending(&self) -> bool {
+        let worthwhile = !self.lessons.is_empty()
+            || !self.meta_unstable_flags.is_empty()
+            || !self.pending_lessons.is_empty()
+            || !self.pending_revisions.is_empty()
+            || !self.pending_meta_lessons.is_empty();
+        worthwhile && self.lifecycle_signature() != self.lifecycle_last_signature
+    }
+
+    /// 当前教训库内容的摘要：每条教训的状态、置信度、更新时间与使用评估，
+    /// 加上不稳定标记和待审条目数。与上次审计时相同说明没有新东西可审计。
+    pub fn lifecycle_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.lessons.len().hash(&mut hasher);
+        for (id, lesson) in &self.lessons {
+            id.hash(&mut hasher);
+            format!("{:?}", lesson.status).hash(&mut hasher);
+            lesson.confidence.to_bits().hash(&mut hasher);
+            lesson.updated_at.to_bits().hash(&mut hasher);
+            lesson.speculative.hash(&mut hasher);
+            lesson.usage_stats.helpful.hash(&mut hasher);
+            lesson.usage_stats.neutral.hash(&mut hasher);
+            lesson.usage_stats.harmful.hash(&mut hasher);
+        }
+        for flag in &self.meta_unstable_flags {
+            flag.hash(&mut hasher);
+        }
+        self.pending_lessons.len().hash(&mut hasher);
+        self.pending_revisions.len().hash(&mut hasher);
+        self.pending_meta_lessons.len().hash(&mut hasher);
+        hasher.finish()
+    }
+
     pub fn note_lifecycle_failed(&mut self, now: f64) {
         self.lifecycle_failures = self.lifecycle_failures.saturating_add(1);
         let delay = (self.lifecycle_failures as f64 * 10.0).min(120.0);
@@ -1234,6 +1284,7 @@ impl Session {
         self.lifecycle_periods = 0;
         self.lifecycle_failures = 0;
         self.lifecycle_retry_at = 0.0;
+        self.lifecycle_last_signature = self.lifecycle_signature();
         self.reset_meta_learning_period();
         self.prune_lessons(at);
         self.push_lifecycle(record.clone());
@@ -3161,6 +3212,10 @@ fn revision_record(
 }
 
 fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 

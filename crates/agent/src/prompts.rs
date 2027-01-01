@@ -164,6 +164,9 @@ pub const SPEECH_INVITATION_RULE: &str = "想跟某人说话，必须先调用 o
 /// 目标登记守卫：持续行动必须落到 set_goal。
 pub const GOAL_REGISTRATION_RULE: &str = "当你要做一件有持续性的行动（去某地、完成某事、帮助某人），先用 set_goal 登记，再执行。set_goal 和 run_actions 放在同一回复的 calls 里，顺序是 set_goal 在前。不要只在 internal_thought 里说“我要去做”，那不会进入目标系统。登记目标和执行动作不需要分开两轮，一次回复可以带多个工具调用。多步目标在 plan_steps 里写 2–4 步短计划（每步一个可执行动作），之后按计划推进，不要每轮重新规划。若本轮出现 goal_enforcement，这一轮必须调用 set_goal。";
 
+/// 经济生存规则：经济开关开启时追加到生活请求。
+pub const ECONOMY_SURVIVAL_RULE: &str = "在这个镇子里吃饭、喝咖啡、买货品都要花钱：observation.wallet 是你的现金余额，动作目录和道具详情里标着价格、日薪和售价（price/wage/sell_price）。饿了渴了先查钱包：有钱就去餐饮处买着吃；没钱先想赚钱——做工和劳作动作能挣工钱，可以和人在场的人签雇佣合同（employment）按日结薪，也可以卖东西、接活。银行柜台用 bank 工具存取、借款、还款，借款有利息，欠了要记得还；转钱给人在场的人用 pay_money。买不起会被系统直接拒绝，不要硬试。你可以与人合作共赢、互通有无，也可以为利益争吵甚至动手，选什么由你定。";
+
 /// 断点 1：持续行动先登记目标。只在 growth_intent_goal 开启时追加到生活请求。
 pub const INTENT_GOAL_RULE: &str = "持续目标规则：当你要做一件有持续性的行动（去某地、完成某事、帮助某人、看顾某处），先在同一回复里用 set_goal 登记，再执行 run_actions。调用顺序 set_goal 在前；不要只在想法里说“我要去做”。多步目标在 plan_steps 里写 2–4 步短计划，一次只推进当前一步，做完再更新下一步。observation 的 intent_without_goal 是系统发现但还没登记目标的意图，看到它时优先补登记；不要为登记目标而登记没有实际动作的空目标。";
 

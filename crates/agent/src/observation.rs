@@ -2,7 +2,7 @@
 use crate::{interaction, prompts, resident, AgentError};
 use kernel::{
     intent::BuiltinVerb,
-    props::{Action, Condition, InstantEffect},
+    props::{Action, Condition, Completion, InstantEffect},
     topology::Prop,
     world::ActKind,
     World,
@@ -62,6 +62,8 @@ struct Supply {
     usable: bool,
     /// 供餐时段说明；只在不限时以外的食物动作上有。
     serving: Option<String>,
+    /// 完成这个动作要花多少钱：动作价按地图倍率折算；免费或经济没开时为 0。
+    price: i64,
     here: bool,
     home: bool,
 }
@@ -125,6 +127,24 @@ fn with_conditions(view: &mut Value, world: &World, actor: &str, locale: &str, a
         if let Some(serving) = serving_text(world) {
             view["serving"] = json!(serving);
         }
+    }
+}
+
+/// 给动作视图补上实付价钱：价格、工资与出售价都按地图倍率折算；
+/// 经济没开或动作没有这个字段时不写，模型看到的其余内容不变。
+fn with_money(view: &mut Value, world: &World, action: &Action) {
+    if !world.features().economy {
+        return;
+    }
+    let rules = world.economy_rules();
+    if let Some(base) = action.price {
+        view["price"] = json!(rules.price(base));
+    }
+    if let Some(base) = action.wage {
+        view["wage"] = json!(rules.price(base));
+    }
+    if let Some(base) = action.sell_price {
+        view["sell_price"] = json!(rules.price(base));
     }
 }
 
@@ -220,6 +240,12 @@ fn known_supplies(world: &World, actor: &str, a: &kernel::world::Actor) -> Vec<S
                     .filter(|action| action.portion_name.is_some() && action.supply.is_some())
                     .map(|action| (Some(action.id.clone()), action.portion_name.clone()))
                     .unwrap_or((None, None));
+                let price = spot
+                    .action
+                    .as_ref()
+                    .filter(|_| world.features().economy)
+                    .and_then(|action| action.price)
+                    .map_or(0, |base| world.economy_rules().price(base));
                 supplies.push(Supply {
                     kind,
                     condition,
@@ -235,6 +261,7 @@ fn known_supplies(world: &World, actor: &str, a: &kernel::world::Actor) -> Vec<S
                     serving: (kind == SupplyKind::Food)
                         .then(|| food_serving(world, spot))
                         .flatten(),
+                    price,
                     here: locale == here,
                     home,
                 });
@@ -292,6 +319,9 @@ fn supply_index(world: &World, actor: &str, a: &kernel::world::Actor) -> Vec<Val
         }
         if let Some(serving) = &s.serving {
             view["serving"] = json!(serving);
+        }
+        if s.price > 0 {
+            view["price"] = json!(s.price);
         }
         out.push(view);
         if out.len() >= SUPPLY_HINTS_MAX {
@@ -383,6 +413,9 @@ fn survival_hints(world: &World, actor: &str, a: &kernel::world::Actor) -> Optio
                 hint["open"] = json!(serving_open(world, Some(serving)));
                 hint["serving"] = json!(serving);
             }
+        }
+        if s.price > 0 {
+            hint["price"] = json!(s.price);
         }
         if s.here {
             hint["here"] = json!(true);
@@ -968,6 +1001,7 @@ fn prop_view(world: &World, actor: &str, p: &kernel::topology::Prop) -> Value {
             });
             if let Some(action) = &v.action {
                 with_conditions(&mut view, world, actor, &p.locale, action);
+                with_money(&mut view, world, action);
             }
             view
         })
@@ -1522,6 +1556,7 @@ pub fn inspect(world: &World, actor: &str, id: &str) -> Result<Value, AgentError
                 }
                 if let Some(definition) = &v.action {
                     with_conditions(&mut action, world, actor, &prop.locale, definition);
+                    with_money(&mut action, world, definition);
                 }
                 Some(action)
             })
@@ -1587,6 +1622,8 @@ pub fn autopilot_supply(
     known_supplies(world, actor, a)
         .into_iter()
         .filter(|supply| supply.kind == kind && supply.usable)
+        // 买不起的补给不去：自动吃喝也不花超出余额的钱。
+        .filter(|supply| supply.price <= a.wallet.max(0))
         .filter(|supply| {
             supply.kind != SupplyKind::Food || serving_open(world, supply.serving.as_deref())
         })
@@ -1608,4 +1645,56 @@ pub fn autopilot_supply(
             verb: supply.verb,
             here: supply.here,
         })
+}
+
+/// 睡觉自动航路的床：完成方式是睡觉的道具。先看当前地点，再自己家，
+/// 再其他记得的地方（不进别人家）；同档取路程最近的。没有可用的床返回 None。
+pub fn autopilot_sleep(
+    world: &World,
+    actor: &str,
+    a: &kernel::world::Actor,
+) -> Option<AutopilotSupply> {
+    let here = a.locus.locale.as_str();
+    let locales: Vec<String> = match world.known_places(actor) {
+        Some(places) => places.into_iter().map(|p| p.id).collect(),
+        None => world.topo.places.iter().map(|p| p.locale.clone()).collect(),
+    };
+    let mut best: Option<((bool, bool, f64), AutopilotSupply)> = None;
+    for locale in locales {
+        let home = a.home.as_deref() == Some(locale.as_str());
+        if !home && world.topo.place_of(&locale).is_some_and(|p| p.residential) {
+            continue;
+        }
+        let Some(travel) = world.travel_minutes(actor, &locale) else {
+            continue;
+        };
+        for spot in world.affordances.options(&locale) {
+            if !world.sees_prop(actor, &spot.prop) {
+                continue;
+            }
+            let Some(action) = spot.action.as_ref() else {
+                continue;
+            };
+            if action.completion != Completion::Sleep {
+                continue;
+            }
+            if world.props().supply_remaining(&spot.prop, action) == Some(0) {
+                continue;
+            }
+            let at_home_here = locale == here;
+            let key = (!at_home_here, !home, travel);
+            if best.as_ref().is_none_or(|(best_key, _)| key < *best_key) {
+                best = Some((
+                    key,
+                    AutopilotSupply {
+                        locale: locale.clone(),
+                        prop_id: spot.prop.clone(),
+                        verb: spot.verb.clone(),
+                        here: at_home_here,
+                    },
+                ));
+            }
+        }
+    }
+    best.map(|(_, supply)| supply)
 }

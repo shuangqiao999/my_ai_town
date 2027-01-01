@@ -11,7 +11,9 @@ use serde_json::json;
 
 impl ResidentRuntime {
     pub(super) fn autopilot_tick(&mut self, world: &mut World, s: &mut Session) -> bool {
-        if !world.features().survival_autopilot_eat_drink {
+        let eat_drink = world.features().survival_autopilot_eat_drink;
+        let sleep_auto = world.features().survival_autopilot_sleep;
+        if !eat_drink && !sleep_auto {
             if s.autopilot.active {
                 s.autopilot.active = false;
                 s.autopilot.cooldown_until = None;
@@ -20,7 +22,7 @@ impl ResidentRuntime {
                     s,
                     Trace::new(
                         "autopilot_interrupted",
-                        json!({"reason": "自动吃喝开关已关闭"}),
+                        json!({"reason": "自动生存开关已关闭"}),
                     ),
                 );
             }
@@ -64,12 +66,25 @@ impl ResidentRuntime {
         } else {
             100.0
         };
-        let critical = actor.needs.incapacitated()
-            || (switches.water && water <= self.behavior_rules.survival_critical_threshold)
-            || (switches.fullness && fullness <= self.behavior_rules.survival_critical_threshold);
+        let energy = if switches.energy {
+            actor.needs.energy.value
+        } else {
+            100.0
+        };
+        let critical = eat_drink
+            && (actor.needs.incapacitated()
+                || (switches.water && water <= self.behavior_rules.survival_critical_threshold)
+                || (switches.fullness && fullness <= self.behavior_rules.survival_critical_threshold));
+        // 睡觉自动航路：精力紧急就自己去找床，不经模型。
+        let sleep_urgent = sleep_auto
+            && switches.energy
+            && energy <= self.behavior_rules.survival_emergency_threshold;
         let urgent = critical
-            || (switches.water && water <= self.behavior_rules.survival_emergency_threshold)
-            || (switches.fullness && fullness <= self.behavior_rules.survival_emergency_threshold);
+            || (eat_drink
+                && ((switches.water && water <= self.behavior_rules.survival_emergency_threshold)
+                    || (switches.fullness
+                        && fullness <= self.behavior_rules.survival_emergency_threshold)))
+            || sleep_urgent;
         let can_move = actor.needs.can_move();
         let cursor = actor.journal.cursor();
         let name = actor.name.clone();
@@ -99,7 +114,7 @@ impl ResidentRuntime {
                 s,
                 Trace::new(
                     "autopilot_triggered",
-                    json!({"water": water, "fullness": fullness, "critical": critical}),
+                    json!({"water": water, "fullness": fullness, "energy": energy, "critical": critical, "sleep": sleep_urgent}),
                 ),
             );
         } else {
@@ -118,14 +133,23 @@ impl ResidentRuntime {
                 return true;
             }
         }
-        let Some(need) = choose_need(
-            water,
-            fullness,
-            critical,
-            switches.water,
-            switches.fullness,
-            self.behavior_rules.survival_emergency_threshold,
-        ) else {
+        let need = if eat_drink {
+            choose_need(
+                water,
+                fullness,
+                critical,
+                switches.water,
+                switches.fullness,
+                self.behavior_rules.survival_emergency_threshold,
+            )
+        } else {
+            None
+        };
+        let Some(need) = need else {
+            // 吃喝不紧急（或开关关了）：精力紧急就自己去找床。
+            if sleep_urgent {
+                return self.autopilot_sleep(world, s);
+            }
             if critical {
                 return self.autopilot_wait_help(world, s, "无法判断可执行的吃喝补给，等待救助");
             }
@@ -156,6 +180,46 @@ impl ResidentRuntime {
         if !target.here && !can_move {
             return self.autopilot_wait_help(world, s, "无法移动到补给点，等待救助");
         }
+        let (call, label) = self.autopilot_target_call(world, s, &target);
+        match self.run_autopilot_call(world, s, call, &label) {
+            Ok(()) => true,
+            Err(()) if critical => self.autopilot_wait_help(world, s, "补给动作失败，等待救助"),
+            Err(()) => self.interrupt_autopilot(world, s, "补给动作失败"),
+        }
+    }
+
+    /// 睡觉自动航路：精力紧急时前往床铺执行睡觉动作，不经模型。
+    /// 没有可用的床就中断，交回模型自己想办法。
+    fn autopilot_sleep(&mut self, world: &mut World, s: &mut Session) -> bool {
+        let Some(actor) = world.actor(&s.actor_id) else {
+            return false;
+        };
+        let can_move = actor.needs.can_move();
+        let Some(target) = observation::autopilot_sleep(world, &s.actor_id, actor) else {
+            s.autopilot.active = false;
+            return self.interrupt_autopilot(world, s, "没有可用的床");
+        };
+        s.autopilot.target_locale = Some(target.locale.clone());
+        s.autopilot.target_prop = Some(target.prop_id.clone());
+        s.autopilot.target_verb = Some(target.verb.clone());
+        s.autopilot.target_need = Some("energy".into());
+        if !target.here && !can_move {
+            return self.autopilot_wait_help(world, s, "无法移动到床铺，等待救助");
+        }
+        let (call, label) = self.autopilot_target_call(world, s, &target);
+        match self.run_autopilot_call(world, s, call, &label) {
+            Ok(()) => true,
+            Err(()) => self.interrupt_autopilot(world, s, "睡觉动作失败"),
+        }
+    }
+
+    /// 自动航路的目标动作：就地执行，或先前往目的地。
+    fn autopilot_target_call(
+        &self,
+        world: &World,
+        s: &Session,
+        target: &observation::AutopilotSupply,
+    ) -> (ToolCall, String) {
         let call = if target.here {
             ToolCall {
                 id: format!("autopilot-{}-{}", s.id, world.minutes() as u64),
@@ -183,11 +247,7 @@ impl ResidentRuntime {
         } else {
             format!("前往 {}", target.locale)
         };
-        match self.run_autopilot_call(world, s, call, &label) {
-            Ok(()) => true,
-            Err(()) if critical => self.autopilot_wait_help(world, s, "补给动作失败，等待救助"),
-            Err(()) => self.interrupt_autopilot(world, s, "补给动作失败"),
-        }
+        (call, label)
     }
 
     fn interrupt_autopilot(&mut self, world: &World, s: &mut Session, reason: &str) -> bool {

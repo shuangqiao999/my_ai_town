@@ -2588,6 +2588,9 @@ impl ResidentRuntime {
                 self.growth_rules.lesson_lifecycle_minutes,
                 self.growth_rules.lesson_lifecycle_periods,
             )
+            // 值得审计才发起：教训库空、没有不稳定标记与待审信号、或相比上次
+            // 审计没有新变化时跳过，省掉这次「到点就整理」的模型调用。
+            && (!world.features().growth_worthwhile_gate || s.lifecycle_audit_pending())
         {
             if !self.begin_lesson_lifecycle(world, s) {
                 s.note_lifecycle_failed(world.minutes());

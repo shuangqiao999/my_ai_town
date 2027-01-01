@@ -220,5 +220,5 @@ fn disabling_the_feature_clears_an_active_autopilot() {
         .drain_trace()
         .iter()
         .any(|record| record.event == "autopilot_interrupted"
-            && record.data["reason"] == "自动吃喝开关已关闭"));
+            && record.data["reason"] == "自动生存开关已关闭"));
 }

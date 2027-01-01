@@ -41,6 +41,7 @@ intent.verb 用道具支持的原样动词，prop_id 填眼前道具 ID；prop_i
 饮水：{"actions":[{"intent":{"verb":"饮水"},"prop_id":"水桶ID"}]}
 吃干粮：{"actions":[{"intent":{"verb":"吃干粮"},"prop_id":"干粮袋ID"}]}
 一次多个动作：{"actions":[{"intent":{"verb":"饮水"},"prop_id":"水桶ID"},{"intent":{"verb":"吃干粮"},"prop_id":"干粮袋ID"}]}
+多个动作有先后依赖时写进同一组 run_actions，后一步用 depends_on 填前一步的序号，不要拆成多轮。
 
 示例里的 ID 要换成本轮 visible_props 列出的 id，没列出就回看最近一次带 id 的观察；不要凭记忆或人设猜。verb 照抄该道具 verbs 里的原样动词。道具带 in_use 是别人正在用：一般等用完或先做别的，但水桶、干粮袋这类共用补给可同时领取一份，不必等对方用完。动作完成后按真实结果用 set_goal 更新目标。
 

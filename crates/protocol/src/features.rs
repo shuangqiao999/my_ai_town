@@ -34,6 +34,10 @@ pub struct FeatureFlags {
     pub survival_short_circuit: bool,
     /// 水分或饱腹紧急时直接执行前往补给点、饮水或进食。
     pub survival_autopilot_eat_drink: bool,
+    /// 精力紧急时直接执行前往床铺睡觉，不经模型。
+    pub survival_autopilot_sleep: bool,
+    /// 空闲且没有新事件、需求平稳时，由代码代替模型推迟下一轮思考；有新事件立刻恢复。
+    pub idle_event_gate: bool,
     /// 把疾病、受伤、中毒、寒冷和危险分级后放进观察。
     pub survival_threats_observation: bool,
     /// Pre 要求模型显式评估生存威胁，并在严重威胁下优先检查。
@@ -48,6 +52,8 @@ pub struct FeatureFlags {
     pub speech_invitation_guard: bool,
     /// 停滞复盘与二阶学习最小成功样本保护。
     pub growth_meta_guard: bool,
+    /// 周期性成长复盘（教训审计、整理、校准）只在确有新东西可学时触发；没有就跳过。
+    pub growth_worthwhile_gate: bool,
     /// 二阶段学习第一组总开关，包含 A/B/C。
     pub growth_stage1_enabled: bool,
     /// Candidate 的加速升级路径。

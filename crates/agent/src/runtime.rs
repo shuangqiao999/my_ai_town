@@ -1,7 +1,7 @@
 //! 村民 Agent 运行器：无网络、无线程；host 负责发送请求并交回同一个编号。
 use crate::{
     budget::{Account, Limits},
-    conversation::{estimate_tokens, wire_bytes, Message, Role},
+    conversation::{estimate_tokens, wire_bytes, Message, Role, ToolCall},
     memory::MemoryIndex,
     notebook::{Documents, DocumentsCache, ReflectionBatch, REFLECTION_INTERVAL},
     observation, prompts, resident,
@@ -487,14 +487,21 @@ impl ResidentRuntime {
                 && in_flight < self.state.limits.max_concurrent
                 && self.awake(world, &mut session)
             {
-                match self.prepare(world, &mut session) {
-                    Ok(Some(request)) => {
-                        self.state.last_dispatched = Some(actor.clone());
-                        in_flight += 1;
-                        requests.push(request);
+                if self.place_idle_gate(world, &mut session) {
+                    // 空闲门控代模型推迟了这一轮；有新事件或轮到发言时会再发真请求。
+                } else {
+                    match self.prepare(world, &mut session) {
+                        Ok(Some(request)) => {
+                            session.idle_gates = 0;
+                            self.state.last_dispatched = Some(actor.clone());
+                            in_flight += 1;
+                            requests.push(request);
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            self.pause_fault(world, &mut session, error.to_string(), None)
+                        }
                     }
-                    Ok(None) => {}
-                    Err(error) => self.pause_fault(world, &mut session, error.to_string(), None),
                 }
             }
             self.state.sessions.insert(actor, session);
@@ -595,6 +602,63 @@ impl ResidentRuntime {
         if s.sleep().is_some() {
             s.wake_up();
         }
+        true
+    }
+
+    /// 空闲事件门控：村民闲着、没有模型还没看过的事件、需求平稳时，代码代模型放一段
+    /// 等待推迟下一轮思考，省下这次请求。轮到发言、有邀请在等、需求紧急、自动航行中、
+    /// 或有连续推迟上限到了，都不门控，交回主循环发真请求。返回 true 表示已代放等待。
+    fn place_idle_gate(&mut self, world: &World, s: &mut Session) -> bool {
+        if !world.features().idle_event_gate || s.autopilot.active {
+            return false;
+        }
+        let Some(actor) = world.actor(&s.actor_id) else {
+            return false;
+        };
+        // 交谈与邀请是真实请求，不门控。
+        if world.chat_turn(&s.actor_id) || world.interactions().has_talk_invitation(&s.actor_id) {
+            return false;
+        }
+        // 需求紧急不门控：生存优先。
+        let restless = actor
+            .needs
+            .states()
+            .iter()
+            .any(|state| matches!(state.band, protocol::NeedBand::Urgent | protocol::NeedBand::Collapse));
+        if restless {
+            return false;
+        }
+        // 有模型还没看过的事件不门控。
+        if actor.journal.cursor() > s.cursors.delivered {
+            return false;
+        }
+        // 连续门控到上限就发真请求，免得一直闲等。
+        if s.idle_gates >= self.behavior_rules.idle_gate_max_consecutive {
+            return false;
+        }
+        let minutes = self.behavior_rules.idle_gate_minutes;
+        let call = ToolCall {
+            id: format!("idle-gate-{}-{}", s.id, world.minutes() as u64),
+            name: "wait_for".into(),
+            arguments: json!({"minutes": minutes, "reason": "眼下没有新动静，先歇一会儿"}),
+        };
+        s.pending.push(crate::session::PendingTool::Wait {
+            call,
+            until: world.minutes() + minutes,
+            after_cursor: actor.journal.cursor(),
+            event: None,
+            invitation: None,
+            gated: true,
+        });
+        s.idle_gates = s.idle_gates.saturating_add(1);
+        self.record(
+            world,
+            s,
+            Trace::new(
+                "idle_gate",
+                json!({"minutes": minutes, "consecutive": s.idle_gates}),
+            ),
+        );
         true
     }
 
