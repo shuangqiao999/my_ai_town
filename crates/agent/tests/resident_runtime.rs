@@ -833,6 +833,147 @@ fn bounded_concurrency_dispatches_other_residents_fairly() {
     assert!(r.poll(&mut w, false).is_empty());
 }
 
+fn draft_read_board(
+    r: &mut ResidentRuntime,
+    w: &mut kernel::World,
+    q: &agent::runtime::AgentRequest,
+) {
+    reply(
+        r,
+        w,
+        q,
+        "run_actions",
+        json!({"actions":[{"intent":{"verb":"阅读公告"},"prop_id":"board"}]}),
+    );
+}
+
+/// 回行动前自省：照草案确认执行。
+fn confirm_reflection(
+    r: &mut ResidentRuntime,
+    w: &mut kernel::World,
+    q: &agent::runtime::AgentRequest,
+) {
+    let body: serde_json::Value =
+        serde_json::from_str(&q.messages.last().unwrap().content).unwrap();
+    let confirm = body["draft"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!({"action_id": call["name"], "action_params": call["arguments"]}))
+        .collect::<Vec<_>>();
+    assert!(reply_with(
+        r,
+        w,
+        q,
+        "",
+        vec![tool_call(
+            "self-review",
+            "submit_action_reflection",
+            json!({
+                "internal_thought": "先去读公告。",
+                "reflection": {
+                    "self_question": "现在就去读吗？",
+                    "predicted_outcome": "会读到公告。",
+                    "goal_alignment": "high",
+                    "risk": "low",
+                    "risk_note": "没有危险。",
+                    "alternative_considered": "无",
+                    "correction_needed": false
+                },
+                "decision": {"calls": confirm, "confidence": 0.9, "reason": "按计划走。"},
+                "memory_note": ""
+            }),
+        )],
+    ));
+}
+
+/// 并发上限同样要管住排队的跟进请求：几个会话在同一拍里各自排上事后复盘，
+/// 下一拍也只能发出 max_concurrent 条，多出的扣到名额空出来再发。
+#[test]
+fn queued_follow_ups_respect_the_concurrency_cap() {
+    let mut w = world();
+    w.spawn("r2", "阿禾", "loc_a").unwrap();
+    w.spawn("r3", "阿林", "loc_a").unwrap();
+    let mut r = runtime(
+        &mut w,
+        Limits {
+            max_concurrent: 2,
+            ..Limits::default()
+        },
+    );
+    r.register(&mut w, "r2", "喜欢看书").unwrap();
+    r.register(&mut w, "r3", "喜欢手工").unwrap();
+    for who in ["r1", "r2", "r3"] {
+        r.set_action_reflection(who, true);
+    }
+    // 第一拍上限只放两个人进生活轮；回草案后各自排上行动前自省。
+    let first = r.poll(&mut w, true);
+    assert_eq!(first.len(), 2);
+    for q in &first {
+        draft_read_board(&mut r, &mut w, q);
+    }
+    // 第二拍：排队的自省照发（恰好两条，不越限）。
+    let reflections = r.poll(&mut w, true);
+    assert_eq!(reflections.len(), 2);
+    for q in &reflections {
+        confirm_reflection(&mut r, &mut w, q);
+    }
+    w.step(3.0);
+    // 第三拍：先开始的两个人动作到达终态、各排一条事后复盘；主路径趁空档
+    // 给第三个人发生活轮。
+    let late = r.poll(&mut w, true);
+    assert_eq!(late.len(), 1, "第三个人的生活轮补上名额");
+    let late_actor = late[0].actor_id.clone();
+    draft_read_board(&mut r, &mut w, &late[0]);
+    // 第四拍：第三个人的自省与两条事后复盘一起排队——三条跟进请求，
+    // 只许发出两条。
+    let batch = r.poll(&mut w, true);
+    assert_eq!(batch.len(), 2, "排队的跟进不能压破并发上限");
+    let deferred = ["r1", "r2", "r3"]
+        .into_iter()
+        .find(|who| !batch.iter().any(|q| &q.actor_id == who))
+        .expect("应有一条被扣下");
+    assert_ne!(deferred, late_actor);
+    for q in &batch {
+        match q.stamp.kind {
+            protocol::RequestKind::ActionReflection => {
+                confirm_reflection(&mut r, &mut w, q);
+            }
+            protocol::RequestKind::PostActionReview => {
+                assert!(reply_with(
+                    &mut r,
+                    &mut w,
+                    q,
+                    "",
+                    vec![tool_call(
+                        "post",
+                        "submit_post_review",
+                        json!({
+                            "outcome_record": {
+                                "summary": "读了公告。",
+                                "prediction_accuracy": "accurate",
+                                "goal_progress": "advanced",
+                                "goal_note": "离目标更近了。",
+                                "unexpected_effects": [],
+                                "lesson": "先确认再走更稳。",
+                                "confidence_delta": 0.05
+                            },
+                            "memory_candidate": {"text": "", "importance": 0.6, "tags": []}
+                        }),
+                    )],
+                ));
+            }
+            kind => panic!("意外的请求种类：{kind:?}"),
+        }
+    }
+    // 名额空出来后，被扣下的一条不能丢。
+    let rest = r.poll(&mut w, true);
+    assert!(
+        rest.iter().any(|q| q.actor_id == deferred),
+        "被扣下的排队请求应在名额空出后发出：{rest:?}"
+    );
+}
+
 #[test]
 fn local_model_action_shapes_still_move_and_complete_the_requested_work() {
     let mut w = world();

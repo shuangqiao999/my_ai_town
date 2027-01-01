@@ -423,7 +423,8 @@ impl ResidentRuntime {
         let mut requests = if running {
             let mut queued = std::mem::take(&mut self.queued_action_reflections);
             queued.append(&mut self.queued_growth_requests);
-            let (dispatch, deferred) = self.filter_queued(world, queued);
+            let budget = self.queued_budget(&queued);
+            let (dispatch, deferred) = self.filter_queued(world, queued, budget);
             if !deferred.is_empty() {
                 // 暂时不能发的放回各自的队列，下一拍再查。
                 let (reflections, growth): (Vec<_>, Vec<_>) = deferred
@@ -500,10 +501,12 @@ impl ResidentRuntime {
         }
         if running && !self.queued_growth_requests.is_empty() {
             let queued = std::mem::take(&mut self.queued_growth_requests);
+            // 主循环可能又发了一些，重新数在途余量再发整理请求。
+            let budget = self.queued_budget(&queued);
             let (consolidations, rest): (Vec<_>, Vec<_>) = queued
                 .into_iter()
                 .partition(|request| request.stamp.kind == RequestKind::ConsolidationV2);
-            let (dispatch, deferred) = self.filter_queued(world, consolidations);
+            let (dispatch, deferred) = self.filter_queued(world, consolidations, budget);
             self.queued_growth_requests.extend(rest);
             self.queued_growth_requests.extend(deferred);
             requests.extend(dispatch);
@@ -511,15 +514,37 @@ impl ResidentRuntime {
         requests
     }
 
+    /// 排队请求还能发的名额：并发上限扣除没在排队里的在途请求。排队请求创建时
+    /// 就占着在途名额（台账与主循环补发都看它），本身不占新发额度。
+    fn queued_budget(&self, queued: &[AgentRequest]) -> usize {
+        let queued_ids: std::collections::BTreeSet<u64> =
+            queued.iter().map(|r| r.stamp.id).collect();
+        let others = self
+            .state
+            .sessions
+            .values()
+            .filter(|s| {
+                s.in_flight
+                    .as_ref()
+                    .is_some_and(|f| !queued_ids.contains(&f.id))
+            })
+            .count();
+        self.state.limits.max_concurrent.saturating_sub(others)
+    }
+
     /// 排队请求发出前复查：会话暂停或村民被附身时先不发，放回队列等下一拍；
     /// 在途已不是这条请求（被玩家接管、会话重启等）就按丢弃结掉台账，不再发。
+    /// `budget` 是本次还能发的名额：用尽的先不发，放回队列下一拍再查，
+    /// 免得压破 `max_concurrent`。
     fn filter_queued(
         &mut self,
         world: &World,
         queued: Vec<AgentRequest>,
+        budget: usize,
     ) -> (Vec<AgentRequest>, Vec<AgentRequest>) {
         let mut dispatch = Vec::new();
         let mut deferred = Vec::new();
+        let mut sent = 0usize;
         for request in queued {
             let Some(session) = self.state.sessions.get(&request.actor_id) else {
                 self.ledger_close(
@@ -544,9 +569,10 @@ impl ResidentRuntime {
                     RequestStatus::Dropped,
                     "在途请求已不在，排队的请求没有发出",
                 );
-            } else if paused || possessed {
+            } else if paused || possessed || sent >= budget {
                 deferred.push(request);
             } else {
+                sent += 1;
                 dispatch.push(request);
             }
         }

@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     conversation::{Message, ModelError, ModelReply, Role, ToolCall, Usage},
+    notebook::REFLECTION_INTERVAL,
     observation, prompts,
     session::{KnownPrefix, RequestStamp, Session},
     tools::{self, ToolContext, ToolError, ToolErrorKind, ToolName, ToolOutcome},
@@ -1747,6 +1748,10 @@ impl ResidentRuntime {
         }
         if !round.reflecting() {
             self.note_outdated(world, s, round, OutdatedCause::Revision);
+        } else {
+            // 整理轮被外部作废也要退避，否则下一拍立即重排同一批经历，
+            // 安排反复变动时每拍都要烧一次模型调用（与失败路径同一口径）。
+            s.notebook.retry_after = world.minutes() + REFLECTION_INTERVAL;
         }
         self.ledger_close(
             round.id,

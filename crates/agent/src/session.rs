@@ -656,7 +656,9 @@ pub struct Session {
     pub needs_consolidation_v2: bool,
     #[serde(default)]
     pub consolidation_retries: u32,
-    #[serde(skip)]
+    /// 一次整理周期只给一次修复机会。随存档保存：周期中途重启不再多给一次，
+    /// 整理成功落地时清零（与 consolidation_retries 同进退）。
+    #[serde(default)]
     pub consolidation_repair_done: bool,
     #[serde(default)]
     pub behavior: crate::behavior::BehaviorGuard,

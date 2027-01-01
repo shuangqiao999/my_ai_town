@@ -546,8 +546,7 @@ impl ResidentRuntime {
                             "信息可能过时"
                         } else {
                             "已离开，去向未知"
-                        },
-                        "staleness_minutes": staleness
+                        }
                     })
                 })
                 .collect();
