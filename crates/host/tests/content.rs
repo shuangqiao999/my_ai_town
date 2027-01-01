@@ -1,5 +1,5 @@
-//! 仓库里发布的内容能被 host 正常加载：HD-2D 地图、内置道具库与内置村民库。
-//! 只有这一个用例读真实内容，其余用例都用 tests/fixtures 下的夹具。
+//! 仓库里发布的内容能被 host 正常加载：HD-2D 地图、内置道具库、内置村民库与带注释的出厂配置。
+//! 只有这些用例读真实内容，其余用例都用 tests/fixtures 下的夹具。
 use crate::support::*;
 use host::application::{
     COMPATIBILITY_PATH, LEGACY_PROP_CATALOG_PATH, PROP_CATALOG_PATH, SCENE_ASSETS_PATH,
@@ -84,4 +84,26 @@ fn published_maps_props_and_library_load_in_the_host() {
         let outcome = join(&mut ws, template, None);
         assert_eq!(outcome["ok"], true, "{path}：{outcome}");
     }
+}
+
+/// 带注释的出厂配置去掉注释后必须解析得过：features 解析失败会静默退回全关，
+/// behavior/growth 直接拒绝启动——注释写坏语法会悄悄改变出厂行为，这里守住。
+#[test]
+fn shipped_configs_parse_after_comment_stripping() {
+    let stripped = |relative: &str| {
+        let source = std::fs::read_to_string(repo_root().join(relative)).unwrap();
+        host::config::strip_json_comments(&source)
+    };
+    let features: protocol::FeatureFlags =
+        serde_json::from_str(&stripped("config/features.json")).unwrap();
+    assert!(
+        features.population_refill,
+        "出厂配置开着去世自动补充人口"
+    );
+    let behavior: agent::behavior::BehaviorRules =
+        serde_json::from_str(&stripped("config/behavior.json")).unwrap();
+    behavior.validate().unwrap();
+    let growth: agent::growth::GrowthRules =
+        serde_json::from_str(&stripped("config/growth.json")).unwrap();
+    growth.validate().unwrap();
 }

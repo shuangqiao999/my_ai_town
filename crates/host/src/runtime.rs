@@ -603,6 +603,8 @@ impl Runtime {
         if let Err(error) = self.driver.receive(&mut self.world, clients) {
             eprintln!("[host] {error}");
         }
+        // 模型回复带来的死亡也在这里结算之后：有人去世就补一位新人（见 refill.rs）。
+        self.refill_population(clients);
         let requests = self.driver.runtime.poll(&mut self.world, running);
         self.hold_if_needed(clients);
         // 周期存盘：到点才抓一份状态交给后台线程写，这一拍不等它。失败只在刚开始失败时通知

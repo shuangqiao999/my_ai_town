@@ -62,6 +62,23 @@ pub struct Population {
     pub joins: BTreeMap<String, JoinRecord>,
     #[serde(default)]
     pub next_order: u64,
+    /// 建镇以来活人的最高数；自动补充人口（population_refill）的上限。只增不减；
+    /// 旧档没有这一项，读入后由启动流程按当前活人数补上。
+    #[serde(default)]
+    pub peak_population: u64,
+}
+
+/// 世界里的活人数：不算化身，也不算已去世的。自动补充人口拿它和历史峰值比较。
+pub fn living_count(world: &World) -> usize {
+    world
+        .actor_ids()
+        .into_iter()
+        .filter(|id| {
+            world
+                .actor(id)
+                .is_some_and(|a| !a.is_avatar() && !a.needs.body.dead)
+        })
+        .count()
 }
 
 pub fn new_world_id() -> String {
@@ -87,6 +104,7 @@ impl Population {
             residents: BTreeMap::new(),
             joins: BTreeMap::new(),
             next_order: 0,
+            peak_population: 0,
         }
     }
 

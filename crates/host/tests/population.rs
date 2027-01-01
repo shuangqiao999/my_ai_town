@@ -1,4 +1,5 @@
-//! 多村民 V1：没有默认村民，运行中从村民库加入、空村、旧档迁移、重置清空、住宅决定上限而不是人数。
+//! 多村民 V1：没有默认村民，运行中从村民库加入、空村、旧档迁移、重置清空、住宅决定上限而不是人数；
+//! 去世后自动补充一位（开关与上限见 refill.rs）。
 use crate::support::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -369,4 +370,112 @@ fn join_receipts(ws: &mut tungstenite::WebSocket<std::net::TcpStream>, id: &str)
         .iter()
         .filter(|r| r["text"].as_str().unwrap().contains("来到小镇"))
         .count()
+}
+
+/// 自动补充人口：居民去世后从村民库再请一位——死者住宅腾给新人，活人数不超过建镇以来的
+/// 最高值（补满就不再补）；玩法进行中不补。开关写在带注释的 features.json 里，
+/// 顺带验证 host 能解析带注释的 JSON 配置。
+#[test]
+fn a_dead_resident_is_replaced_by_one_from_the_library() {
+    let mut town = Town::new();
+    // 霜灯镇要燃料林场、粮仓与工坊：门口改名「林场粮仓工坊」，广场作热源。
+    let mut topology = read_json(&town.dir.join("topology.json"));
+    for locale in topology["locales"].as_array_mut().unwrap() {
+        if locale["id"].as_str() == Some("gate") {
+            locale["name"] = json!("林场粮仓工坊");
+        }
+    }
+    town.write("topology.json", topology);
+    // 村民库多备一份模板：村里三份都用过时，补充还得有新人可请。
+    let mut spare = read_json(&fixture("library/tpl_c.json"));
+    spare["template_id"] = json!("tpl_d");
+    spare["builtin"] = json!(false);
+    spare["fields"]["name"] = json!("阿可");
+    town.write("library/tpl_d.json", spare);
+
+    let mut ws = town.start();
+    let first = join(&mut ws, "tpl_a", None);
+    let second = join(&mut ws, "tpl_b", None);
+    let third = join(&mut ws, "tpl_c", None);
+    for outcome in [&first, &second, &third] {
+        assert_eq!(outcome["ok"], true, "{outcome}");
+    }
+    let dead = first["resident_id"].as_str().unwrap().to_string();
+    let dead_home = first["home"].as_str().unwrap().to_string();
+    town.shutdown();
+    drop(ws);
+
+    // 把去世写进存档（健康与健康值一致才过存档校验）；带注释打开补充开关。
+    let mut save: Value = read_json(&town.save());
+    save["world"]["actors"][&dead]["needs"]["body"]["dead"] = json!(true);
+    save["world"]["actors"][&dead]["needs"]["health"]["value"] = json!(0.0);
+    fs::write(town.save(), serde_json::to_vec(&save).unwrap()).unwrap();
+    fs::write(
+        town.dir.join("config/features.json"),
+        "// 这个开关只为测试用例打开\n{\n  // 去世补一人，不超过历史峰值\n  \"population_refill\": true\n}\n",
+    )
+    .unwrap();
+
+    let mut ws = town.start();
+    let world_id = reply(
+        &mut ws,
+        json!({"type":"get_world_settings"}),
+        "world_settings",
+    )["state"]["world_id"]
+        .clone();
+    // 先停着开玩法，再走表：否则还没开玩法就先补上了。
+    let opened = reply(
+        &mut ws,
+        json!({"type":"set_game_mode","request_id":"open-frostlight","world_id":world_id,
+            "game_mode":{"kind":"frostlight","seed":7,"duration_hours":6}}),
+        "world_settings_saved",
+    );
+    assert_eq!(opened["ok"], true, "{opened}");
+    send(
+        &mut ws,
+        json!({"type":"set_speed","request_id":"run","speed":20}),
+    );
+    let busy = received_until(&mut ws, |m| {
+        m["type"] == "roster" && m["sim_minutes"].as_f64().unwrap() > 30.0
+    });
+    assert!(
+        busy.iter().all(|m| m["type"] != "resident_joined"),
+        "玩法进行中不补：{busy:?}"
+    );
+    let population =
+        reply(&mut ws, json!({"type":"get_population"}), "population")["population"].clone();
+    assert_eq!(population["residents"].as_array().unwrap().len(), 3);
+
+    // 玩法关掉就补：新人住进死者的房子，活人数回到峰值。
+    let closed = reply(
+        &mut ws,
+        json!({"type":"set_game_mode","request_id":"close-frostlight","world_id":world_id}),
+        "world_settings_saved",
+    );
+    assert_eq!(closed["ok"], true, "{closed}");
+    let joined = until(&mut ws, |m| {
+        m["type"] == "resident_joined" && m["outcome"]["ok"] == true
+    })["outcome"]
+        .clone();
+    let new_id = joined["resident_id"].as_str().unwrap().to_string();
+    assert_ne!(new_id, dead, "来的是另一个人");
+    assert_eq!(joined["home"], dead_home, "死者的住宅腾给新人");
+
+    // 死者留在登记里（不再占房）；活人补回峰值后不再补：登记共四人，两个原住者、一位去世者、一位新人。
+    let population =
+        reply(&mut ws, json!({"type":"get_population"}), "population")["population"].clone();
+    let residents = population["residents"].as_array().unwrap();
+    assert_eq!(residents.len(), 4, "两位原住者、一位去世者、一位新人，没有再补");
+    let deceased = residents.iter().find(|r| r["id"] == dead).unwrap();
+    assert!(deceased["home"].is_null(), "死者登记不再占房");
+    let newcomer = residents.iter().find(|r| r["id"] == new_id).unwrap();
+    assert_eq!(newcomer["home"], dead_home);
+
+    // 存档里两边一致：住宅都清掉，峰值记着三。
+    town.shutdown();
+    drop(ws);
+    let disk: Value = read_json(&town.save());
+    assert!(disk["world"]["actors"][&dead]["home"].is_null());
+    assert!(disk["population"]["residents"][&dead]["home"].is_null());
+    assert_eq!(disk["population"]["peak_population"], json!(3));
 }

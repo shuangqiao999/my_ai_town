@@ -82,5 +82,10 @@
   // 生活主决策注入过滤后的结构化教训（适用条件、状态、置信度）。
   "growth_lesson_injection": true,
   // 按玩法与地图处境注入策略要点、回合提醒并调整成长节奏。
-  "strategy_layer": true
+  "strategy_layer": true,
+
+  // ── 人口 ──
+  // 居民去世后自动从村民库再请一位入住：死者住宅腾给新人，活人数不超过建镇以来的最高值；
+  // 玩法进行中不补。
+  "population_refill": true
 }

@@ -70,4 +70,6 @@ pub struct FeatureFlags {
     pub growth_lesson_injection: bool,
     /// 按玩法与地图处境注入策略要点、回合提醒并调整成长节奏。
     pub strategy_layer: bool,
+    /// 居民去世后自动从村民库再请一位入住：死者住宅腾给新人，活人数不超过建镇以来的最高值；玩法进行中不补。
+    pub population_refill: bool,
 }

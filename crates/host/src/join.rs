@@ -35,7 +35,7 @@ pub(crate) struct JoinRequest {
 }
 
 impl JoinRequest {
-    fn fingerprint(&self) -> u64 {
+    pub(crate) fn fingerprint(&self) -> u64 {
         let version = self.template_version.to_string();
         let mut parts = vec![
             self.world_id.as_str(),
@@ -60,7 +60,7 @@ impl JoinRequest {
 }
 
 /// 检查通过、尚未安置的新人：编号、姓名、住宅、出生位置与采用的模板。
-struct JoinPlan {
+pub(crate) struct JoinPlan {
     id: String,
     name: String,
     home: Option<String>,
@@ -71,7 +71,7 @@ struct JoinPlan {
     persona: String,
 }
 
-enum JoinError {
+pub(crate) enum JoinError {
     /// 规则不通过：记入操作记录，同号重试返回同一结果。
     Rejected(String),
     /// 中途失败（会话、需求参数）：不记录，允许重试。
@@ -473,7 +473,7 @@ impl Runtime {
     }
 
     /// 预览通过后抽一次出生位置、分配编号；不改任何状态。
-    fn plan_join(&self, req: &JoinRequest) -> Result<JoinPlan, String> {
+    pub(crate) fn plan_join(&self, req: &JoinRequest) -> Result<JoinPlan, String> {
         let preview = self.preview(
             &req.template_id,
             Some(req.template_version),
@@ -537,7 +537,7 @@ impl Runtime {
     }
 
     /// 事务里的改动：安置到世界、登记会话与人口、记下操作结果。安置被内核规则拒绝算规则不通过。
-    fn admit(
+    pub(crate) fn admit(
         &mut self,
         plan: &JoinPlan,
         req: &JoinRequest,
@@ -587,6 +587,11 @@ impl Runtime {
             needs: self.world.default_tuning(),
             order: 0,
         });
+        // 活人最高值只增不减：自动补充人口以它为上限。
+        self.population.peak_population = self
+            .population
+            .peak_population
+            .max(host::population::living_count(&self.world) as u64);
         let outcome = JoinOutcome {
             op_id: req.op_id.clone(),
             ok: true,

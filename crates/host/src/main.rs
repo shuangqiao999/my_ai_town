@@ -17,6 +17,7 @@ mod network;
 mod prefab_commands;
 mod prop_commands;
 mod recording_commands;
+mod refill;
 mod resident_detail;
 mod resident_driver;
 mod runtime;
@@ -256,6 +257,10 @@ fn build_runtime(
     world.avatar_leave()?;
     // 新世界一律空村：没有种子村民，居民只能从村民库加入。
     let mut population = saved.population.unwrap_or(fresh_population);
+    // 旧档没有历史峰值：按当前活人数补上，自动补充人口以此为上限。
+    population.peak_population = population
+        .peak_population
+        .max(host::population::living_count(&world) as u64);
     startup::migrate_needs_tuning(&mut world, &mut population);
     if world.walk_map.is_some() && world.weather().is_none() {
         return Err(HostError::Save("2D 世界存档缺少已启用的天气状态".into()));

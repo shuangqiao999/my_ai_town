@@ -138,6 +138,30 @@ impl World {
         Ok(())
     }
 
+    /// 腾退已去世居民的住宅：遗体留在世界里（看得到、记得住），住宅回到可分配的空房。
+    /// host 必须同时把对应登记的 home 置空，两边不一致存档校验过不了；只有去世的人才腾退。
+    pub fn vacate_home(&mut self, id: &str) -> Result<()> {
+        let Some(actor) = self.actors.get(id) else {
+            return Err(KernelError::NoSuchActor(id.into()));
+        };
+        ensure!(!actor.is_avatar(), KernelError::population("化身的住宅不腾退"));
+        ensure!(
+            actor.needs.body.dead,
+            KernelError::population("只有去世的居民才腾退住宅")
+        );
+        let Some(home) = actor.home.as_deref() else {
+            return Err(KernelError::population("这位居民没有住宅可腾退"));
+        };
+        let info = actor.event_info();
+        let name = actor.name.clone();
+        let home_name = self.topo.locale_name(home);
+        if let Some(actor) = self.actors.get_mut(id) {
+            actor.home = None;
+        }
+        self.log(info, format!("{name}的住宅「{home_name}」已空出，等待新居民入住"));
+        Ok(())
+    }
+
     /// 入口存在；有住宅时住宅须可分配、未被占用、从入口可达。
     fn entry_problems(&self, entry: &Entry, home: Option<&str>, problems: &mut Vec<String>) {
         if !self.topo.is_dwell(entry.locale) {

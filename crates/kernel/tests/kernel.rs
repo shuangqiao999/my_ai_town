@@ -27,6 +27,7 @@ mod ownership;
 mod perception;
 mod permission;
 mod physiology;
+mod population;
 mod precise_navigation;
 mod props;
 mod readable_props;
