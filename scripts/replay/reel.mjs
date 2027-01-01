@@ -1,7 +1,7 @@
 // 读录像：crates/host/src/recording.rs 写的那种。一卷是 header.json 加一段段 NNN.jsonl(.gz)，
 // 每行 {t, m|k|d}：m 是原样的广播，k 是完整名册，d 是名册跟上一份不同的地方。这里把名册还原成
 // 每一份完整的，按 t 的先后交出 {t, msg}。只用纯 JS，浏览器（重演画面）和 Node（拍摄工具）共用；
-// 解压由调用方做（浏览器 DecompressionStream，Node zlib）。
+// 解压由调用方做（Node zlib；重演页面拿到的是拍摄工具解压好的文本，不碰 .gz）。
 
 /** 录像格式号，和 recording.rs 的 FORMAT 一致；2 在名册变化里把身体单独记（b）；3 的名册里每个人只带
  *  每拍要用的 Agent 状态，不再带整份角色卡细节。1、2 的录像照样读 */

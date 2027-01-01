@@ -5,10 +5,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { root } from './support.mjs'
 import { FORMAT, createRosterState, messages, parseSegment, segmentFiles } from '../replay/reel.mjs'
+import { loadReel, segmentsFor } from '../replay/reels.mjs'
 
 const target = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target')
 const sample = path.join(target, 'tmp/recording-sample')
@@ -62,6 +64,37 @@ test('录下的一卷读回来，页面当时收到的名册和世界日志一�
   }
   const last = reel.at(-1) && JSON.parse(reel.at(-1))
   assert.equal(header.to_clock, last.clock)
+})
+
+test('换段首行没写完就被杀的一卷照样读得动：半行那一段不参与，好段照选', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-crash-'))
+  const previous = process.env.AI_TOWN_HOME
+  process.env.AI_TOWN_HOME = home
+  try {
+    const dir = path.join(home, 'towns', 'crash-town', 'recordings', 'reel-1')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'header.json'),
+      JSON.stringify({ format: FORMAT, started_at: 0 })
+    )
+    // 第一段正常；第二段写到首行一半进程被杀，盘上只剩半行、没有收尾。
+    fs.writeFileSync(path.join(dir, '000.jsonl'), '{"t":100,"m":{"type":"world_settings"}}\n')
+    fs.writeFileSync(path.join(dir, '001.jsonl'), '{"t":200,"k":{"locales":[{"l')
+    const reel = loadReel('crash-town')
+    // 半行那一段没有可用的内容、起始时刻也解析不出：不进列表，也不让整卷读不动。
+    assert.equal(reel.segments.length, 1)
+    assert.equal(reel.segments[0].name, '000.jsonl')
+    assert.equal(reel.segments[0].start, 100)
+    // 选段照旧：起始时刻的先后不受影响，覆盖得到的好段照常给出。
+    assert.deepEqual(
+      segmentsFor(reel, 150, 300).map((s) => s.name),
+      ['000.jsonl']
+    )
+  } finally {
+    if (previous === undefined) delete process.env.AI_TOWN_HOME
+    else process.env.AI_TOWN_HOME = previous
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('格式 3 以前的录像：名册里带着整份角色卡细节，画面要的两个记号照当时的找法补上', () => {

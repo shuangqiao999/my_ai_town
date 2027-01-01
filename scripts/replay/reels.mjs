@@ -45,12 +45,22 @@ export function loadReel(town, reel) {
   const header = JSON.parse(fs.readFileSync(path.join(dir, 'header.json'), 'utf8'))
   if (!FORMATS.includes(header.format))
     throw Error(`录像格式 ${header.format} 读不了（只认 ${FORMATS.join('、')}）`)
-  const segments = segmentFiles(fs.readdirSync(dir)).map((name) => {
-    const raw = fs.readFileSync(path.join(dir, name))
-    const text = (name.endsWith('.gz') ? zlib.gunzipSync(raw) : raw).toString('utf8')
-    const first = text.slice(0, text.indexOf('\n'))
-    return { name, text, start: first ? JSON.parse(first).t : 0 }
-  })
+  const segments = segmentFiles(fs.readdirSync(dir))
+    .map((name) => {
+      const raw = fs.readFileSync(path.join(dir, name))
+      const text = (name.endsWith('.gz') ? zlib.gunzipSync(raw) : raw).toString('utf8')
+      // 换段首行没写完就被杀的进程留下半行（写方收尾才截不完整的行）：这一段
+      // 没有可用的内容、起始时刻也解析不出，不进列表——整卷不该因此读不动，
+      // 下次开镇时补收尾会接管修它。
+      const first = text.slice(0, text.indexOf('\n'))
+      if (!first) return null
+      try {
+        return { name, text, start: JSON.parse(first).t }
+      } catch {
+        return null
+      }
+    })
+    .filter(Boolean)
   return { id, dir, header, segments }
 }
 
