@@ -108,6 +108,10 @@ impl World {
         let mut actor = Actor::waiting(id, name, &locale, station, self.minutes);
         actor.home = a.home.map(str::to_string);
         actor.needs.switches = self.physiology;
+        // 经济开着时按地图经济规则发初始钱包；规则默认 0，旧档与无经济地图不受影响。
+        if self.features.economy {
+            actor.wallet = self.economy_rules.starting_balance.max(0);
+        }
         let log = match (&entry_name, &home_name) {
             (Some(entry_name), Some(home_name)) => {
                 // 日志和记忆页会原样显示这一句：用第三人称、不写地点编号（观察里另有 home）

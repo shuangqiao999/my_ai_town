@@ -172,6 +172,78 @@ impl World {
         self.default_overdue_loans();
     }
 
+    /// 天亮结算雇佣工资：到期的合同结束并通知双方；生效中的由雇主按日付薪，
+    /// 雇主拿不出钱时雇员知道但钱不扣。先收集再结算，避免边迭代边改。
+    pub(crate) fn settle_employment_wages(&mut self) {
+        if !self.features.economy {
+            return;
+        }
+        let day = crate::calendar::day_index(self.minutes);
+        let mut expired: Vec<(String, String, String)> = Vec::new();
+        let mut wages: Vec<(String, String, i64)> = Vec::new();
+        for contract in self.employments.values() {
+            if contract.status != crate::contract::ContractStatus::Active {
+                continue;
+            }
+            if day >= contract.until_day {
+                expired.push((
+                    contract.id.clone(),
+                    contract.employer.clone(),
+                    contract.employee.clone(),
+                ));
+            } else {
+                wages.push((
+                    contract.employer.clone(),
+                    contract.employee.clone(),
+                    contract.wage,
+                ));
+            }
+        }
+        let name = |world: &Self, id: &str| {
+            world
+                .actors
+                .get(id)
+                .map_or_else(|| id.to_string(), |a| a.name.clone())
+        };
+        for (id, employer, employee) in expired {
+            if let Some(contract) = self.employments.get_mut(&id) {
+                contract.status = crate::contract::ContractStatus::Ended;
+            }
+            let (employer_name, employee_name) = (name(self, &employer), name(self, &employee));
+            self.notify(
+                &employer,
+                format!("与{employee_name}的雇佣合同到期结束了。"),
+            );
+            self.notify(
+                &employee,
+                format!("与{employer_name}的雇佣合同到期结束了。"),
+            );
+        }
+        let currency = self.economy_rules.currency.clone();
+        for (employer, employee, wage) in wages {
+            let employer_has = self
+                .actors
+                .get(&employer)
+                .is_some_and(|a| a.wallet >= wage);
+            if employer_has {
+                if let Some(from) = self.actors.get_mut(&employer) {
+                    from.wallet -= wage;
+                }
+                if let Some(to) = self.actors.get_mut(&employee) {
+                    to.wallet += wage;
+                }
+                let employer_name = name(self, &employer);
+                self.notify(&employee, format!("收到{employer_name}发的工资 {wage} {currency}。"));
+                self.notify(&employer, format!("支付了雇员工资 {wage} {currency}。"));
+            } else {
+                self.notify(
+                    &employee,
+                    format!("雇主今天拿不出 {wage} {currency} 的工资。"),
+                );
+            }
+        }
+    }
+
     pub fn treasury(&self) -> i64 {
         self.economy.treasury
     }

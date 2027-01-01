@@ -6,6 +6,20 @@
   "origin": "builtin",
   "style_id": "svg-town-v1",
   "style_version": 1,
+  "economy": {
+    "currency": "币",
+    "starting_balance": 30,
+    "treasury": 500,
+    "price_multiplier": 1,
+    "tax_percent": 10,
+    "wage_per_labor_minute": 1,
+    "bank": {
+      "enabled": true,
+      "deposit_daily_percent": 0.5,
+      "loan_daily_percent": 1,
+      "credit_limit": 100
+    }
+  },
   "topology": {
     "schema_version": 1,
     "source": "scripts/maps/default-town.mjs",
@@ -5688,7 +5702,7 @@
       },
       {
         "id": "espresso_machine_north__barista_use",
-        "definition": "core:coffee_machine@2",
+        "definition": "core:coffee_machine@3",
         "name": "花房咖啡馆咖啡机",
         "locale": "indoor_flower_cafe"
       },
@@ -5730,13 +5744,13 @@
       },
       {
         "id": "dining_table_west__inspect_north",
-        "definition": "core:dining_table@2",
+        "definition": "core:dining_table@3",
         "name": "公共食堂餐桌东端",
         "locale": "indoor_dining_hall"
       },
       {
         "id": "dining_table_west__inspect_south",
-        "definition": "core:dining_table@2",
+        "definition": "core:dining_table@3",
         "name": "公共食堂西侧餐桌",
         "locale": "indoor_dining_hall"
       },
@@ -58049,5 +58063,5 @@
       }
     ]
   },
-  "content_hash": "cfbedee641185aa4f752abdf5e81336fb19073fe3f5d6940da5c704a07d78aa3"
+  "content_hash": "510bd81da0124066f5d7b8f1e3960a556a09032fb3e8c5a76c3e84e7af0b3c5d"
 }

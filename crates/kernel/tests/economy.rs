@@ -97,3 +97,31 @@ fn economy_hides_wallet_and_prices_when_flag_is_off() {
     assert_eq!(w.wallet("r1"), Some(1));
     assert!(w.wallet_view("r1").is_none());
 }
+
+#[test]
+fn admit_grants_starting_balance_only_with_economy() {
+    let mut w = world();
+    w.set_economy_rules(EconomyRules {
+        starting_balance: 30,
+        ..Default::default()
+    });
+    let admit = |w: &mut World, id: &str, name: &str| {
+        w.admit(kernel::population::Admission {
+            id,
+            name,
+            home: None,
+            entry: Some(kernel::population::Entry {
+                locale: "loc_a",
+                station: None,
+            }),
+        })
+        .unwrap();
+    };
+    admit(&mut w, "r3", "小满");
+    assert_eq!(w.wallet("r3"), Some(30));
+
+    // 经济关着不发初始钱包：旧档与无经济地图的行为不变。
+    w.set_features(FeatureFlags::default());
+    admit(&mut w, "r4", "小秋");
+    assert_eq!(w.wallet("r4"), Some(0));
+}

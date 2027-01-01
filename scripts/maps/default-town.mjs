@@ -47,6 +47,22 @@ const town = townMap({
   height: H,
   source,
   roads: 'outdoor_road_01',
+  // 生存经济：每人入住发 30 块初始钱包；吃饭、咖啡、买货品都要花钱，饮用水免费；
+  // 镇公所柜台存取借款还款，做工和受雇能赚钱。字段与内核 EconomyRules 一致。
+  economy: {
+    currency: '币',
+    starting_balance: 30,
+    treasury: 500,
+    price_multiplier: 1,
+    tax_percent: 10,
+    wage_per_labor_minute: 1,
+    bank: {
+      enabled: true,
+      deposit_daily_percent: 0.5,
+      loan_daily_percent: 1,
+      credit_limit: 100,
+    },
+  },
 })
 
 // ---- 地形 ----

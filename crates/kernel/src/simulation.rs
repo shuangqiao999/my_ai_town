@@ -188,6 +188,7 @@ impl World {
         self.settle_emotions();
         self.settle_grievances();
         self.settle_bank_day();
+        self.settle_employment_wages();
         self.decay_skills();
         self.settle_aging();
     }

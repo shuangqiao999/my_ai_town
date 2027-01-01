@@ -303,7 +303,7 @@ function contentsOf(source, locale) {
  * source 是搬内景和户外道具的那份地图文档。roads 是「小镇道路」这处地点的编号：路口和房门外都算在它里面。
  * script 是生成这张图的脚本（记在拓扑的 source 里）；environment 是地图风格、worldview 是随图带的世界观（见文件头）；
  * survival 是生存节奏（abundant 或 scarce，不写是 abundant）；entry 是化身出生点（{ locale, station }），
- * meals 是三餐（菜单见设计脚本）。
+ * meals 是三餐（菜单见设计脚本）；economy 是生存经济规则（初始钱包、税、银行等，不写用内核默认）。
  */
 export function townMap({
   id,
@@ -319,6 +319,7 @@ export function townMap({
   survival,
   entry,
   meals,
+  economy,
 }) {
   const regions = [],
     buildings = [],
@@ -480,6 +481,7 @@ export function townMap({
         survival,
         entry,
         meals,
+        economy,
         island,
         regions,
         buildings,
@@ -909,6 +911,7 @@ function assemble(m) {
     ...(m.environment ? { environment: m.environment } : {}),
     ...(m.worldview ? { worldview: m.worldview } : {}),
     ...(m.survival ? { survival: m.survival } : {}),
+    ...(m.economy ? { economy: m.economy } : {}),
     topology,
     layout,
   }

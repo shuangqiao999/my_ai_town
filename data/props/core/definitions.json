@@ -1515,6 +1515,38 @@
     ]
   },
   {
+    "id": "core:dining_table",
+    "version": 3,
+    "name": "餐桌东端",
+    "description": "食堂的饭要花钱买；一份饭补饱腹 90 点。",
+    "actions": [
+      {
+        "id": "eat",
+        "label": "吃饭",
+        "duration_minutes": 30,
+        "during": [],
+        "completion": "meal",
+        "conditions": [
+          "meal_window"
+        ],
+        "on_complete": [
+          {
+            "kind": "restore",
+            "need": "fullness",
+            "amount": 90.0
+          }
+        ],
+        "price": 8,
+        "portion_name": "一份饭",
+        "supply": {
+          "initial": 100,
+          "cost": 1
+        },
+        "recipient": true
+      }
+    ]
+  },
+  {
     "id": "core:coffee_machine",
     "version": 2,
     "name": "咖啡机",
@@ -1539,6 +1571,40 @@
             "amount": 15
           }
         ],
+        "portion_name": "一杯咖啡",
+        "supply": {
+          "initial": 50,
+          "cost": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": "core:coffee_machine",
+    "version": 3,
+    "name": "咖啡机",
+    "description": "一杯咖啡要花钱买；提神为主，补水有限。",
+    "actions": [
+      {
+        "id": "action_0ae1669a",
+        "label": "喝咖啡",
+        "duration_minutes": 20,
+        "during": [],
+        "completion": "activity",
+        "conditions": [],
+        "on_complete": [
+          {
+            "kind": "restore",
+            "need": "energy",
+            "amount": 25
+          },
+          {
+            "kind": "restore",
+            "need": "water",
+            "amount": 15
+          }
+        ],
+        "price": 5,
         "portion_name": "一杯咖啡",
         "supply": {
           "initial": 50,

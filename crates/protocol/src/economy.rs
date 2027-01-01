@@ -1,4 +1,5 @@
-//! 经济规则：金额都用整数；地图可覆盖默认值，居民初始现金始终为 0。
+//! 经济规则：金额都用整数；地图可覆盖默认值；居民初始现金取 `starting_balance`（默认 0），
+//! 入住时发放。
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
