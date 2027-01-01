@@ -199,6 +199,8 @@ impl Recorder {
     }
 
     /// 收尾：写完缓冲、记下结束时刻，关上最后一段再压好，等后台的压缩都做完。
+    /// 缓冲写不成就不记结束时刻：这一卷保持「没收尾」，下次开镇由补收尾按契约
+    /// 截掉不完整的行再压好；照记结束时刻会让它绕过崩溃补救，丢掉的尾巴找不回来。
     /// 开头以后什么也没录到（世界一直暂停着就关了）的一卷不留，免得列表里一串空卷。
     pub fn finish(mut self) -> Result<(), HostError> {
         if !self.eventful {
@@ -218,7 +220,9 @@ impl Recorder {
             return Ok(());
         }
         let flushed = self.out.flush().map_err(|e| self.io(e));
-        self.header.ended_at = Some(now_ms());
+        if flushed.is_ok() {
+            self.header.ended_at = Some(now_ms());
+        }
         let header = self.write_header();
         let last = self.header.segments - 1;
         let Recorder {
