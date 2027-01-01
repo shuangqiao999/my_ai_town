@@ -47,7 +47,9 @@ function checkTools() {
   const list = ['target', 'list', '--installed', ...toolchain]
   const installed = execFileSync('rustup', list, { encoding: 'utf8' })
   if (!installed.split('\n').includes(TARGET))
-    throw Error(`缺少 Rust 的 Windows 目标：rustup target add ${TARGET}${NATIVE ? '' : ` --toolchain ${TOOLCHAIN}`}`)
+    throw Error(
+      `缺少 Rust 的 Windows 目标：rustup target add ${TARGET}${NATIVE ? '' : ` --toolchain ${TOOLCHAIN}`}`
+    )
   // 本机 MSVC 打包不需要 mingw；交叉编译才需要。
   if (NATIVE) return
   try {
